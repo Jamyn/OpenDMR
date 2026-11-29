@@ -52,6 +52,7 @@ def check_require(config):
 
 def need(name, why):
     """skip this test because `name` is missing, or fail it when OPENDMR_REQUIRE names it"""
+    __tracebackhide__ = True  # a skip or failure is reported at the test, not here
     message = '%s\n  %s' % (why, HINTS.get(name, {}).get(platform(), 'python3 -m pip install ' + name))
     if name in required():
         pytest.fail(message + '\n  (OPENDMR_REQUIRE=%s)' % os.environ['OPENDMR_REQUIRE'], pytrace=False)
@@ -59,11 +60,13 @@ def need(name, why):
 
 
 def need_module(module):
+    __tracebackhide__ = True  # a skip or failure is reported at the test, not here
     if importlib.util.find_spec(module) is None:
         need(module, 'Python module %s is missing for %s' % (module, sys.executable))
 
 
 def need_path(path, name, why):
     """need(name, why) unless `path` exists (a file a submodule or a download brings)"""
+    __tracebackhide__ = True  # a skip or failure is reported at the test, not here
     if not Path(path).exists():
         need(name, why)

@@ -3,7 +3,7 @@ build and run a C test program. Helpers are in tests/lib/testlib."""
 import pytest
 
 import testlib
-from testlib.cc import BuildError, NoCompiler, build_c, find_gcc, run_c
+from testlib.cc import BuildError, NoCompiler, build_c, find_gcc, require_compiler, run_c
 
 pytest_plugins = ['pytester']  # tests/selftest runs small pytest sessions of its own
 
@@ -32,10 +32,7 @@ def pytest_report_header(config):
 
 @pytest.fixture(scope='session')
 def compiler():
-    cc = _compiler()
-    if isinstance(cc, NoCompiler):
-        testlib.need('gcc', str(cc))
-    return cc
+    return require_compiler(_compiler())
 
 
 @pytest.fixture(scope='session')

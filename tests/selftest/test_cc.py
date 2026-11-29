@@ -62,3 +62,32 @@ def test_sanitizers_catch_an_out_of_bounds_write(compiler, tmp_path):
         pytest.skip('%s has no address/undefined sanitizers' % compiler.path)
     prog = program(tmp_path, 'int a[2];\nint main(int c, char **v) { (void)v; a[c + 1] = 1; return 0; }\n')
     assert run_c(compiler, build_c(compiler, prog, tmp_path)).returncode != 0
+
+
+REQUIRE_COMPILER = 'from testlib.cc import NoCompiler, require_compiler\n\ndef test_it():\n' \
+                   '    require_compiler(NoCompiler("probe said no"))\n'
+
+
+def test_a_compiler_that_was_asked_for_fails_instead_of_skipping(inner, monkeypatch):
+    monkeypatch.setenv('GCC', '/no/such/gcc')
+    result = inner(REQUIRE_COMPILER)
+    result.assert_outcomes(failed=1)
+    assert 'GCC=/no/such/gcc' in result.stdout.str() and 'apt install' not in result.stdout.str()
+
+
+def test_no_compiler_at_all_skips_with_the_hint(inner, monkeypatch):
+    monkeypatch.delenv('GCC', raising=False)
+    inner(REQUIRE_COMPILER).assert_outcomes(skipped=1)
+
+
+def test_a_probe_file_that_cannot_be_removed_is_left_behind(compiler, monkeypatch):
+    # on Windows an antivirus scanner may still hold the probe .exe just after it ran
+    real_unlink = os.unlink
+
+    def locked(path, *args, **kwargs):
+        if os.path.basename(str(path)).startswith('probe'):
+            raise PermissionError(13, 'locked by another process', str(path))
+        return real_unlink(path, *args, **kwargs)
+    monkeypatch.setattr(os, 'unlink', locked)
+    monkeypatch.setenv('GCC', compiler.path)
+    assert find_gcc().path == compiler.path

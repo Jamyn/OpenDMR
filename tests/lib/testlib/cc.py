@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from testlib import ROOT
+from testlib import ROOT, need
 
 MSYS_GCC = 'C:/msys64/ucrt64/bin/gcc.exe'
 EXE = '.exe' if os.name == 'nt' else ''
@@ -50,7 +50,8 @@ class BuildError(Exception):
 
 def _probe(path, env, flags):
     """None when a program built with `flags` runs and returns 42, else what went wrong"""
-    with tempfile.TemporaryDirectory() as tmp:
+    tmp = tempfile.mkdtemp(prefix='opendmr-probe-')
+    try:
         src, exe = Path(tmp, 'probe.c'), Path(tmp, 'probe' + EXE)
         src.write_text('int main(void) { return 42; }\n')
         try:
@@ -67,6 +68,8 @@ def _probe(path, env, flags):
         if ran != 42:
             return ('%s builds programs this computer cannot run (%s): set GCC to a gcc for this computer, not the '
                     'firmware cross compiler' % (path, ran))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)  # Windows: a virus scanner may still hold the probe .exe
     return None
 
 
@@ -106,3 +109,13 @@ def run_c(cc, exe, args=(), timeout=300):
                               errors='replace', timeout=timeout)
     except subprocess.TimeoutExpired:
         pytest.fail('%s did not finish in %g s' % (Path(exe).stem, timeout), pytrace=False)
+
+
+def require_compiler(found):
+    """the Compiler, else: fail when GCC named one (it was asked for, so a skip would hide the mistake), skip with the
+    install hint when nothing was found"""
+    if isinstance(found, Compiler):
+        return found
+    if os.environ.get('GCC'):
+        pytest.fail('GCC=%s: %s' % (os.environ['GCC'], found), pytrace=False)
+    need('gcc', str(found))

@@ -28,3 +28,8 @@ def test_unknown_require_name_stops_the_run(inner):
 
 def test_need_module_present_is_silent(inner):
     inner('from testlib import need_module\n\ndef test_it():\n    need_module("sys")\n').assert_outcomes(passed=1)
+
+
+def test_a_skip_names_the_test_not_the_helper(inner):
+    result = inner(NEEDS_NUMPY)
+    assert 'test_it.py:4' in result.stdout.str()

@@ -18,10 +18,10 @@ jobs:
     env:
       OPENDMR_REQUIRE: all
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: gcc (MSYS2 UCRT64)
@@ -32,7 +32,7 @@ jobs:
           echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
       - run: python -m pip install pytest numpy
       - run: python -m pytest -v --junitxml=results.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: results-${{ matrix.os }}-${{ matrix.python }}
@@ -49,7 +49,7 @@ jobs:
     env:
       OPENDMR_REQUIRE: all
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

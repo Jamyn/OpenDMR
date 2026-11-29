@@ -1,0 +1,45 @@
+# The host tests (python -m pytest) on Ubuntu, macOS and Windows; OPENDMR_REQUIRE=all so a missing prerequisite
+# fails the run instead of skipping. Windows uses MSYS2's UCRT64 gcc, the one the README names.
+name: host tests
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: '3.9'}
+          - {os: ubuntu-latest, python: '3.x'}
+          - {os: macos-latest, python: '3.x'}
+          - {os: windows-latest, python: '3.x'}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPENDMR_REQUIRE: all
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: gcc (MSYS2 UCRT64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc"
+          echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
+      - run: python -m pip install pytest numpy
+      - run: python -m pytest -v --junitxml=results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}-${{ matrix.python }}
+          path: results.xml
+      - name: nothing written in the tree
+        run: |
+          rm -f results.xml
+          git status --porcelain
+          test -z "$(git status --porcelain)"

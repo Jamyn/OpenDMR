@@ -8,7 +8,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: '3.9'}
           - {os: ubuntu-latest, python: '3.x'}
           - {os: macos-latest, python: '3.x'}
           - {os: windows-latest, python: '3.x'}
@@ -41,5 +40,22 @@ jobs:
       - name: nothing written in the tree
         run: |
           rm -f results.xml
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+  oldest-python:
+    # the oldest Python the tests support; setup-python no longer has 3.9 for the current Ubuntu, its image does
+    runs-on: ubuntu-latest
+    container: python:3.9
+    env:
+      OPENDMR_REQUIRE: all
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: python -m pip install pytest numpy
+      - run: python -m pytest -v
+      - name: nothing written in the tree
+        run: |
           git status --porcelain
           test -z "$(git status --porcelain)"

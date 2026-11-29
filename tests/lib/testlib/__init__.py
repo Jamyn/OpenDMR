@@ -61,3 +61,9 @@ def need(name, why):
 def need_module(module):
     if importlib.util.find_spec(module) is None:
         need(module, 'Python module %s is missing for %s' % (module, sys.executable))
+
+
+def need_path(path, name, why):
+    """need(name, why) unless `path` exists (a file a submodule or a download brings)"""
+    if not Path(path).exists():
+        need(name, why)

@@ -1,41 +1,18 @@
-// The DTMF timing read from the codeplug (src/services/codeplug.c codeplug_get_dtmf_durations()), PC test. The flash is
-// an array here; everything else is the firmware's own code. Run with python -m pytest -k dtmf, or from the root:
-//   gcc -O2 -Wall -Wextra -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal -Isrc/freertos/include
-//       -Isrc/freertos/portable/CK803 -o dtmf_timing_test tests/codeplug/dtmf_timing_test.c src/services/codeplug.c
+// The DTMF timing read from the codeplug (src/services/codeplug.c codeplug_get_dtmf_durations()), PC test. The flash
+// is an array here (flash_stub.c); everything else is the firmware's own code. pytest -k dtmf, or from the root:
+//   gcc -O2 -Wall -Wextra -Itests/codeplug -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
+//       -Isrc/freertos/include -Isrc/freertos/portable/CK803 -o dtmf_timing_test tests/codeplug/dtmf_timing_test.c
+//       tests/codeplug/flash_stub.c src/services/codeplug.c
 //   ./dtmf_timing_test
 #include <stdio.h>
 #include <string.h>
 
 #include "codeplug.h"
-#include "flash.h"
+#include "flash_stub.h"
 
 // The OpenGD77 signalling settings at 0x1400, their DTMF durations at 0x72, one octet each in this order
 #define DURATIONS 0x1472
 enum { DELAY, FIRST, OTHER, RATE, TAIL };
-
-// ---- the flash and the RTOS, as far as codeplug.c needs them ----
-static uint8_t flash[0x2000]; // the start of the codeplug; read as 0xFF past it, like erased flash
-static bool flash_fails;      // flash_read() returns false (an SPI error)
-
-bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
-{
-    for (uint32_t i = 0; i < length; i++) {
-        data[i] = (address + i < sizeof(flash)) ? flash[address + i] : 0xFF;
-    }
-    return !flash_fails;
-}
-
-bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
-{
-    (void)address, (void)data, (void)length;
-    return true;
-}
-
-void flash_batch_start(void) {}
-bool flash_batch_end(void) { return true; }
-void power_off_save_register(void (*save)(void)) { (void)save; }
-void vPortEnterCritical(void) {}
-void vPortExitCritical(void) {}
 
 // ---- the checks: in what the user hears (ms, digits a second), as tx_screen.c turns the octets into time ----
 // The ranges are the ones our CPS offers (va3bpf/opendmr-cps#20): rate 1 - 10 a second, the rest 0 - 1000 ms.
@@ -47,9 +24,9 @@ static void read_timing(const char *name, const uint8_t octets[5], int delay_ms,
 {
     codeplug_dtmf_durations_t d;
 
-    memset(flash, 0xFF, sizeof(flash));
+    flash_stub_erase();
     if (octets) {
-        memcpy(&flash[DURATIONS], octets, 5);
+        flash_stub_put(DURATIONS, octets, 5);
     }
     codeplug_get_dtmf_durations(&d);
     int got[5] = {d.first_digit_delay * 100, d.first_duration * 10, d.other_duration * 10, d.rate, d.tail * 100};
@@ -89,11 +66,11 @@ int main(void)
     // The flash read failing: 5 digits a second ("an unread one", codeplug.c) and no time above 1 s, whatever the
     // flash or the caller's variable held
     codeplug_dtmf_durations_t d;
-    memset(flash, 0xFF, sizeof(flash));
+    flash_stub_erase();
     memset(&d, 0xFF, sizeof(d));
-    flash_fails = true;
+    flash_stub_fails = true;
     codeplug_get_dtmf_durations(&d);
-    flash_fails = false;
+    flash_stub_fails = false;
     if ((d.rate != 5) || (d.first_digit_delay > 10) || (d.first_duration > 100) || (d.other_duration > 100) ||
         (d.tail > 10)) {
         printf("FAIL flash read fails: wait %d ms, extras %d / %d ms, rate %d, hold %d ms (expected rate 5, all <= "

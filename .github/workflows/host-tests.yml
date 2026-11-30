@@ -51,6 +51,7 @@ jobs:
           files: ${{ runner.temp }}/coverage.xml
           disable_search: true  # its own search would run gcov in the checkout and leave .gcov files there
           use_oidc: true
+          cleanup: true  # the Codecov CLI downloaded to a temporary directory, not the checkout
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -1,0 +1,37 @@
+# Tests
+
+`python3 -m pytest` from the repository root (Windows: `py -3 -m pytest`) runs every test here. Setup: README,
+"Testing". These tests need no radio, serial port, SDR or firmware cross compiler: only a gcc for the PC and Python.
+
+## Where a test lives
+
+One folder per area of the radio a user would name. A new folder is added when its first test is.
+
+| Folder | What it covers |
+|---|---|
+| `codeplug/` | what the firmware reads from and keeps in the codeplug flash: the custom data area (key settings), the DTMF timing |
+| `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |
+| `modules/` | a submodule's own tests (`p25`) |
+| `tools/` | PC tools that ship with the firmware (the release tool) |
+| `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`) |
+| `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program |
+
+An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_soft/c/`) stays there with its own
+`run.py` or build line. Its wrapper here only names its sources, so both ways run the same C file.
+
+## Adding a regression test
+
+1. Write a C program next to its wrapper (`tests/<area>/<name>_test.c`). Link the firmware's own `.c` files and stub
+   only what is below them: the flash, the RTOS calls. `tests/codeplug/dtmf_timing_test.c` is a small example.
+   It prints `FAIL <case>: <what> is <got>, expected <want>` and exits 1, or exits 0.
+2. Give the cases that come from a reported bug a comment naming the issue (`va3bpf/OpenDMR#177`), what broke,
+   and where the expected value comes from: the issue, the maintainer, a spec or the manual. Do not copy it from the
+   code under test.
+3. Add `tests/<area>/test_<name>.py` with a `CProgram` (sources and includes from the root) and `check_c`.
+4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)
+   and see the `FAIL` lines name the bug.
+
+## Hardware
+
+Nothing here needs hardware yet. Tests that do will carry a pytest marker (`radio`, `two_radios`, `sdr`) and run
+only when you name the device. The radio tests in `tools/debug/tests/` are run by hand for now.

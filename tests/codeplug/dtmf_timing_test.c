@@ -38,6 +38,8 @@ void vPortEnterCritical(void) {}
 void vPortExitCritical(void) {}
 
 // ---- the checks: in what the user hears (ms, digits a second), as tx_screen.c turns the octets into time ----
+// The ranges are the ones our CPS offers (va3bpf/opendmr-cps#20): rate 1 - 10 a second, the rest 0 - 1000 ms.
+#define IN_RANGE (-1) // an expected value: any time from 0 to 1000 ms, where nothing says which one
 static int failures;
 
 static void read_timing(const char *name, const uint8_t octets[5], int delay_ms, int first_ms, int other_ms, int rate,
@@ -56,8 +58,9 @@ static void read_timing(const char *name, const uint8_t octets[5], int delay_ms,
                                   "* and # longer by (ms)", "digits a second", "hold after the last digit (ms)"};
 
     for (int i = 0; i < 5; i++) {
-        if (got[i] != want[i]) {
-            printf("FAIL %s: %s is %d, expected %d\n", name, what[i], got[i], want[i]);
+        if ((want[i] == IN_RANGE) ? ((got[i] < 0) || (got[i] > 1000)) : (got[i] != want[i])) {
+            printf("FAIL %s: %s is %d, expected %s%d\n", name, what[i], got[i], (want[i] == IN_RANGE) ? "0 to " : "",
+                   (want[i] == IN_RANGE) ? 1000 : want[i]);
             failures++;
         }
     }
@@ -69,17 +72,18 @@ int main(void)
     // waited 25.5 s before the first tone, then sent * 2.55 s long (#182), at a rate it took as 2 a second (#192), so
     // an AllStar node did not take "*" and a node number. Expected, as the maintainer set it there: at most 1 s for
     // the wait and the extra times (out of range: 500 ms wait, no extra), 5 digits a second without a valid rate.
-    read_timing("erased codeplug (#177)", NULL, 500, 0, 0, 5, 500);
+    read_timing("erased codeplug (#177)", NULL, 500, 0, 0, 5, IN_RANGE);
 
     // Every value in range is used as the codeplug has it (our CPS writes these: Radio settings, DTMF)
     read_timing("longest in range", (const uint8_t[5]){10, 100, 100, 10, 10}, 1000, 1000, 1000, 10, 1000);
     read_timing("shortest in range", (const uint8_t[5]){0, 0, 0, 1, 0}, 0, 0, 0, 1, 0);
-    read_timing("our CPS's defaults", (const uint8_t[5]){5, 0, 0, 5, 5}, 500, 0, 0, 5, 500);
+    read_timing("our CPS's defaults (opendmr-cps#20)", (const uint8_t[5]){5, 1, 1, 5, 5}, 500, 10, 10, 5, 500);
 
     // One step past each limit: the default, never more than 1 s
-    read_timing("one past each limit (#182)", (const uint8_t[5]){11, 101, 101, 11, 11}, 500, 0, 0, 5, 500);
+    read_timing("one past each limit (#182)", (const uint8_t[5]){11, 101, 101, 11, 11}, 500, 0, 0, 5, IN_RANGE);
     read_timing("rate 0 (#192: 1000 / (2 x rate) in tx_screen.c)", (const uint8_t[5]){5, 0, 0, 0, 5}, 500, 0, 0, 5,
                 500);
+    // Today's choice for a hold out of range, from the comment in codeplug.c (the old default codeplugs had 128)
     read_timing("the old default tail of 128", (const uint8_t[5]){0, 0, 0, 5, 128}, 0, 0, 0, 5, 500);
 
     // The flash read failing: 5 digits a second ("an unread one", codeplug.c) and no time above 1 s, whatever the

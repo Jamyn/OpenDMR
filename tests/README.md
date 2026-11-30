@@ -33,5 +33,6 @@ An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_sof
 
 ## Hardware
 
-Nothing here needs hardware yet. Tests that do will carry a pytest marker (`radio`, `two_radios`, `sdr`) and run
+Nothing here needs hardware yet. Tests that do will carry a pytest marker (`radio`, `two_radios`, `sdr`; see
+`pytest --markers`) and run
 only when you name the device. The radio tests in `tools/debug/tests/` are run by hand for now.

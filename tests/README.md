@@ -32,6 +32,15 @@ An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_sof
 4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)
    and see the `FAIL` lines name the bug.
 
+## Coverage
+
+CI's Ubuntu leg reports to Codecov which firmware lines the C tests run. To see it locally (`pip install gcovr`):
+
+    OPENDMR_COVERAGE=1 python3 -m pytest --basetemp=/tmp/pt
+    gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' /tmp/pt
+
+Only files a test compiles are counted, so firmware that no test builds is missing from the total, not at 0%.
+
 ## Hardware
 
 Nothing here needs hardware yet. Tests that do will carry a pytest marker (`radio`, `two_radios`, `sdr`; see

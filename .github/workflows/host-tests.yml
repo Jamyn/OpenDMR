@@ -1,5 +1,6 @@
 # The host tests (python -m pytest) on Ubuntu, macOS and Windows; OPENDMR_REQUIRE=all so a missing prerequisite
 # fails the run instead of skipping. Windows uses MSYS2's UCRT64 gcc, the one the README names.
+# The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (.github/codecov.yml).
 name: host tests
 on: [push, pull_request, workflow_dispatch]
 jobs:
@@ -8,10 +9,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, python: '3.x'}
+          - {os: ubuntu-latest, python: '3.x', coverage: true}
           - {os: macos-latest, python: '3.x'}
           - {os: windows-latest, python: '3.x'}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write  # Codecov upload signed with GitHub's OIDC token, no secret needed
     defaults:
       run:
         shell: bash
@@ -30,8 +34,23 @@ jobs:
         run: |
           C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc"
           echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
-      - run: python -m pip install pytest numpy
-      - run: python -m pytest -v --junitxml=results.xml
+      - run: python -m pip install pytest numpy ${{ matrix.coverage && 'gcovr' || '' }}
+      # basetemp outside the checkout: the C test programs, and with coverage their .gcno/.gcda files, are built there
+      - run: python -m pytest -v --junitxml=results.xml --basetemp="$RUNNER_TEMP/pt"
+        env:
+          OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
+      - name: coverage report
+        if: matrix.coverage
+        # the firmware code only: not the test drivers (tests/, *_test.c, */test/) or the host tools and their stubs
+        run: >-
+          gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/'
+          --xml "$RUNNER_TEMP/coverage.xml" --print-summary "$RUNNER_TEMP/pt"
+      - uses: codecov/codecov-action@v7
+        if: matrix.coverage
+        with:
+          files: ${{ runner.temp }}/coverage.xml
+          disable_search: true  # its own search would run gcov in the checkout and leave .gcov files there
+          use_oidc: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

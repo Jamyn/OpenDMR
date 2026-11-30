@@ -18,6 +18,8 @@ MSYS_GCC = 'C:/msys64/ucrt64/bin/gcc.exe'
 EXE = '.exe' if os.name == 'nt' else ''
 WARNINGS = ('-O2', '-Wall', '-Wextra', '-Werror')
 SANITIZE = ('-fsanitize=address,undefined', '-fno-sanitize-recover=undefined')  # where the compiler has them
+# OPENDMR_COVERAGE=1: gcov counters in each test program; the .gcno/.gcda files land beside it, under pytest's basetemp
+COVERAGE = ('--coverage',) if os.environ.get('OPENDMR_COVERAGE') == '1' else ()
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ def find_gcc():
 
 def build_c(cc, prog, out_dir):
     exe = Path(out_dir) / (prog.name + EXE)
-    cmd = [cc.path, *WARNINGS, *(SANITIZE if cc.sanitize else ()), *prog.flags,
+    cmd = [cc.path, *WARNINGS, *(SANITIZE if cc.sanitize else ()), *COVERAGE, *prog.flags,
            *(a for d in prog.includes for a in ('-I', str(ROOT / d))), '-o', str(exe),
            *(str(ROOT / s) for s in prog.sources), '-lm']
     try:

@@ -1,0 +1,12 @@
+# Codecov settings. The coverage comes from the Ubuntu leg of .github/workflows/host-tests.yml.
+codecov:
+  branch: testing  # the branch the host tests live on, shown by default
+coverage:
+  status:  # reported on each commit, never a failing check
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment: false

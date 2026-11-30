@@ -80,6 +80,26 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 声码器由 `src/Makefile` 直接从 `vocoder/c/ambe/` 编进来。中文字库文件：`py tools/fonts/mkfont_pack.py` → `tools/fonts/build/cjk.bin`；语言和字库由 CPS（或
 `tools/lang/lang_tool.py`）写入，见 [docs/i18n.md](docs/i18n.md)。
 
+## 测试
+
+`tests/` 里的测试用电脑上的 gcc 编译 C 测试程序并运行，不需要电台，也不在仓库里写任何文件。
+
+1. 第一次：`py -3 -m pip install pytest numpy`，再装一个电脑用的 gcc：MSYS2（<https://www.msys2.org>），在它的
+   UCRT64 终端里运行 `pacman -S mingw-w64-ucrt-x86_64-gcc`（会自动找到 `C:\msys64\ucrt64\bin\gcc.exe`；
+   要用别的 gcc，设 `$env:GCC`）。Ubuntu：`sudo apt install gcc python3-pytest python3-numpy`；macOS：`xcode-select --install`。
+
+2. 在仓库根目录：
+
+   ```powershell
+   py -3 -m pytest                    # 全部测试（Linux、macOS：python3 -m pytest）
+   py -3 -m pytest -k sms             # 只跑名字里有 "sms" 的
+   py -3 -m pytest tests\firmware     # 只跑一个目录
+   ```
+
+在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取 `p25` 子模块）会跳过，最后的汇总写明缺什么、怎么装。
+设 `$env:OPENDMR_REQUIRE = "all"`（或 `gcc,numpy` 这样的列表）时这些算失败，给不允许靠跳过通过的 CI 用。
+`tools\radio_fsm\run.py` 这类脚本照样可以单独运行。
+
 ## 刷机（开发时）
 
 下面命令里的 `COM6` 换成你的写频线的端口：插上写频线，在「设备管理器 → 端口 (COM 和 LPT)」里看是哪个 COM 口。

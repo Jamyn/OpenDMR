@@ -88,6 +88,28 @@ update mode). The vocoder is built straight from `vocoder/c/ambe/` by `src/Makef
 `py tools/fonts/mkfont_pack.py` → `tools/fonts/build/cjk.bin`; languages and fonts are written by the CPS
 (or `tools/lang/lang_tool.py`), see [docs/i18n.en.md](docs/i18n.en.md).
 
+## Testing
+
+The tests in `tests/` build the C test programs with the PC's gcc and run them; no radio is needed and nothing is
+written in the repository.
+
+1. Once: `py -3 -m pip install pytest numpy`, and a gcc for the PC: MSYS2 (<https://www.msys2.org>), then in its UCRT64
+   shell `pacman -S mingw-w64-ucrt-x86_64-gcc` (`C:\msys64\ucrt64\bin\gcc.exe` is found by itself; `$env:GCC` to use
+   another gcc). Ubuntu: `sudo apt install gcc python3-pytest python3-numpy`; macOS: `xcode-select --install`.
+
+2. In the repository root:
+
+   ```powershell
+   py -3 -m pytest                    # every test (Linux, macOS: python3 -m pytest)
+   py -3 -m pytest -k sms             # only the ones whose name has "sms"
+   py -3 -m pytest tests\firmware     # only one folder
+   ```
+
+A test that cannot run here (no gcc, no numpy, the `p25` submodule not checked out) is skipped, and the summary at
+the end says what is missing and how to install it. With `$env:OPENDMR_REQUIRE = "all"` (or a list such as
+`gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping. The scripts such as
+`tools\radio_fsm\run.py` still work on their own.
+
 ## Flashing (development)
 
 Replace `COM6` in the commands with your programming cable's port: plug the cable in and look under Device Manager →

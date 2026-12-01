@@ -4,7 +4,7 @@
  * key settings does, a restart (RAM back to the defaults, then keymap_load() as main.c does), then the key pressed
  * through keymap_action(). Each case starts the custom data area (window 0x20000) as a radio can have it.
  *
- *   python tools/custom_data/run.py
+ *   python3 -m pytest tests/codeplug/test_custom_data.py
  */
 
 #include <assert.h>

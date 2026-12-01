@@ -39,8 +39,8 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program |
 
-An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_soft/c/`) stays there with its own
-`run.py` or build line. Its wrapper here only names its sources, so both ways run the same C file.
+A few C tests are kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_soft/c/`); their wrappers here are
+the only way they are built and run, with the same flags as every other test.
 
 ## Adding a regression test
 

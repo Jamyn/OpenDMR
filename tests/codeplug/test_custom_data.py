@@ -8,7 +8,7 @@ CUSTOM_DATA = CProgram('custom_data',
                                 'src/app/keymap.c', 'src/services/custom_data.c', 'src/services/nxdn_id.c',
                                 'src/drivers/flash.c'),
                        includes=('tools/custom_data', *('src/' + d for d in SRC)),
-                       flags=('-Wno-sign-compare',  # src/app/keymap.c:285 (tools/custom_data/run.py has it too)
+                       flags=('-Wno-sign-compare',  # src/app/keymap.c:285
                               # clang on arm64: the CPU's register asm in src/hal/hal.h:66 and
                               # src/freertos/portable/CK803/portmacro.h:73, never called on the PC
                               '-Wno-asm-operand-widths'))

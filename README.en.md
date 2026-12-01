@@ -112,8 +112,7 @@ written in the repository.
 
 A test that cannot run here (no gcc, no numpy, a required submodule not checked out) is skipped, and the summary at
 the end says what is missing and how to install it. With `$env:OPENDMR_REQUIRE = "all"` (or a list such as
-`gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping. The scripts such as
-`tools\radio_fsm\run.py` still work on their own.
+`gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping.
 
 ## Flashing (development)
 

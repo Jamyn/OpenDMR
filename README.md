@@ -102,7 +102,6 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 
 在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取所需的子模块）会跳过，最后的汇总写明缺什么、怎么装。
 设 `$env:OPENDMR_REQUIRE = "all"`（或 `gcc,numpy` 这样的列表）时这些算失败，给不允许靠跳过通过的 CI 用。
-`tools\radio_fsm\run.py` 这类脚本照样可以单独运行。
 
 ## 刷机（开发时）
 

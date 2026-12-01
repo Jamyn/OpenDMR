@@ -68,6 +68,26 @@ static void reading(int dbm, int s_units, int over_s9, int bars)
     }
 }
 
+// One meter through a strong signal, then a weak one, then none: nothing of the strong reading left
+static void fading(void)
+{
+    static const struct {
+        int dbm, s_units, over_s9, bars;
+    } steps[] = {
+        {-33, 9, 40, ICONS_SIGNAL_BARS}, // S9 + 40 dB
+        {-121, 1, 0, 1},                 // S1: one bar, no dB over S9
+        {-122, 0, 0, 0},                 // under S1: S0, no bars
+    };
+    s_meter_data_t m = {0};
+
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        s_meter_set_signal(&m, steps[i].dbm);
+        expect("after a stronger signal, the S units", steps[i].dbm, m.s_units, steps[i].s_units);
+        expect("after a stronger signal, the dB over S9", steps[i].dbm, m.over_s9, steps[i].over_s9);
+        expect("after a stronger signal, the signal bars", steps[i].dbm, s_meter_bars(&m), steps[i].bars);
+    }
+}
+
 int main(void)
 {
     reading(-140, 0, 0, 0); // no antenna (VHF): S0
@@ -82,6 +102,7 @@ int main(void)
     reading(-73, 9, 0, ICONS_SIGNAL_BARS); // S9
     reading(-63, 9, 10, ICONS_SIGNAL_BARS); // S9 + 10 dB
     reading(-33, 9, 40, ICONS_SIGNAL_BARS); // S9 + 40 dB, the scale's end
+    fading();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

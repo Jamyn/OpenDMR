@@ -1,0 +1,67 @@
+"""Checks a test run's JUnit report (pytest --junitxml) for every required test module: at least one of its tests
+passed. CI runs it after pytest, so a module renamed, moved out of tests/, or skipped as a whole does not leave the
+suite quietly smaller. A new test module goes in REQUIRED with what it protects.
+
+  python tests/lib/testlib/required.py results.xml
+"""
+import sys
+import xml.etree.ElementTree as ET
+
+# the test module (file name without .py, wherever it is under tests/): what it protects
+REQUIRED = {
+    'test_bands': 'where the radio tunes and may transmit (#36)',
+    'test_custom_data': 'key settings kept in the custom data over saves and power cuts (#124 #194 #210 #223)',
+    'test_dcs_codes': 'the DCS code list and D345 read as D346 (#206)',
+    'test_dtmf_timing': 'DTMF timing from the codeplug (#177)',
+    'test_s_meter': 'the S meter scale and bars (#42)',
+    'test_channel_id': "a channel's own DMR ID when transmitting (#194)",
+    'test_dmr_sms': 'DMR text messages against captured radios',
+    'test_m17_sms': 'M17 packet text messages',
+    'test_nxdn_tx': 'NXDN transmit against the reference model and TS 1-A',
+    'test_radio_fsm': "the radio task's state machine",
+    'test_p25': "the p25 submodule's own tests",
+    'test_coding': 'NXDN SACCH and FACCH1 coding',
+    'test_loopback': 'an NXDN call transmitted and received',
+    'test_cc': 'the runner: compiler, warnings, time limit',
+    'test_need': 'the runner: prerequisites skip or fail',
+    'test_submodule': 'the runner: submodule checks',
+    'test_required': 'this check',
+    'test_aprs_via': 'APRS Send via apart from the recent callers (#261)',
+    'test_options_restart': 'options kept over a power cycle (#176)',
+    'test_release': 'the release package',
+}
+
+
+def module(classname):
+    """tests.codeplug.test_bands -> test_bands; tests.tools.test_release.ReleasePackTests -> test_release"""
+    return next((part for part in classname.split('.') if part.startswith('test_')), classname)
+
+
+def passed_modules(report):
+    done = set()
+    for case in ET.parse(report).getroot().iter('testcase'):
+        if not any(case.find(tag) is not None for tag in ('failure', 'error', 'skipped')):
+            done.add(module(case.get('classname', '')))
+    return done
+
+
+def missing(report, required=REQUIRED):
+    done = passed_modules(report)
+    return [(name, what) for name, what in required.items() if name not in done]
+
+
+def main(argv):
+    if len(argv) != 2:
+        sys.exit(__doc__)
+    for name in sorted(passed_modules(argv[1]) - set(REQUIRED)):
+        print('note: %s ran but is not in REQUIRED (tests/lib/testlib/required.py): add it so it stays' % name)
+    gone = missing(argv[1])
+    for name, what in gone:
+        print('FAIL required test module %s (%s): no test of it passed in this run' % (name, what))
+    if gone:
+        sys.exit(1)
+    print('all %d required test modules ran' % len(REQUIRED))
+
+
+if __name__ == '__main__':
+    main(sys.argv)

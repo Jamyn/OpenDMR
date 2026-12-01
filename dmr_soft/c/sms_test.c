@@ -4,6 +4,7 @@
 // - a TYT MD-380 receiving a TMS message from 3147092 to 99 (md380tools applet/src/dmr.c dmr_sms_arrive_hook())
 // - an AnyTone M-SMS "MOTO TEST" datagram (dmrgo v2/internal/appcapture TMS)
 // - TMS PDUs of dmrgo's and ok-dmrlib's tests; AnyTone H-SMS "HYT TEST" (dmrgo appcapture)
+// - UTF-16BE texts made by hand: an ETSI IP text (TS 102 361-3) and defined data of DD format 0x14
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -171,21 +172,38 @@ int main(void)
     } else {
         check(0, "DMR standard to TG 9: 24 octets of IP and UDP header at least");
     }
+    // an ETSI IP text (TS 102 361-3, UDP 5016, UTF-16BE without CR LF) from 12.0.0.1 to 225.0.0.9, made by hand with
+    // its IPv4 header checksum; and a defined data short data text of DD format 0x14 (UTF-16BE)
+    n = unhex("45 00 00 26 00 00 00 00 01 11 cc bd 0c 00 00 01 e1 00 00 09 13 98 13 98 00 12 00 00 "
+              "00 48 00 69 00 20 4f 60 59 7d", got);
+    p = (dmr_data_rx_t){.dpf = DMR_DPF_UNCONFIRMED, .sap = DMR_SAP_IP, .data = got, .length = n};
+    check(dmr_sms_decode(&p, &rx) && !strcmp(rx.text, "Hi \xe4\xbd\xa0\xe5\xa5\xbd"), "ETSI UTF-16BE IP text read");
+    printf("  text \"%s\"\n", rx.text);
+    n = unhex("00 48 00 69 00 20 4f 60 59 7d", got);
+    p = (dmr_data_rx_t){.dpf = DMR_DPF_DEFINED, .sap = DMR_SAP_SHORT_DATA, .data = got, .length = n};
+    p.head[8] = (uint8_t)(0x14 << 2);
+    check(dmr_sms_decode(&p, &rx) && !strcmp(rx.text, "Hi \xe4\xbd\xa0\xe5\xa5\xbd"), "DD 0x14 UTF-16BE text read");
 
     // 6. the longest message: 140 characters in 34 bursts or fewer
     char longest[600] = "";
     for (int i = 0; i < 140; i++) {
         strcat(longest, "\xe4\xb8\xad"); // 中
     }
-    check(dmr_sms_build(&tx, DMR_SMS_MOTOROLA, 1, 2, false, longest, 0, true) && (tx.count <= DMR_DATA_TX_MAX),
-          "140 characters fit (TMS)");
+    n = packet_data(dmr_sms_build(&tx, DMR_SMS_MOTOROLA, 1, 2, false, longest, 0, true), "140 characters (TMS)", &tx,
+                    head, got);
+    check(tx.count <= DMR_DATA_TX_MAX, "140 characters fit (TMS)");
     printf("  %d bursts\n", tx.count);
+    if (n >= 0) {
+        p = (dmr_data_rx_t){.dpf = head[0] & 0x0F, .sap = head[1] >> 4, .data = got, .length = n};
+        check(dmr_sms_decode(&p, &rx) && !strcmp(rx.text, longest), "140 characters read back whole");
+    }
     strcat(longest, "x");
     check(!dmr_sms_build(&tx, DMR_SMS_MOTOROLA, 1, 2, false, longest, 0, true), "141 refused");
     check(dmr_sms_units("a\xe4\xb8\xad\xf0\x9f\x98\x80") == 4, "UTF-16 units: a 中 😀 = 4");
 
-    // 7. a UTF-8 text (DD 0x12) read up to its length: one block, 8 octets of data ending in the lead octet C3, then
-    // their CRC-32 B9 BB DB CA, whose B9 must not complete it; with a length of 9, a character ending there is whole
+    // 7. va3bpf/OpenDMR#219: a UTF-8 text (DD 0x12) read up to its length: one block, 8 octets of data ending in
+    // the lead octet C3, then their CRC-32 B9 BB DB CA, whose B9 must not complete it; with a length of 9, a
+    // character ending there is whole
     unhex("61 62 63 64 65 20 23 c3 b9 bb db ca", got);
     p = (dmr_data_rx_t){.dpf = DMR_DPF_DEFINED, .sap = DMR_SAP_SHORT_DATA, .data = got, .length = 8};
     p.head[8] = (uint8_t)(0x12 << 2);

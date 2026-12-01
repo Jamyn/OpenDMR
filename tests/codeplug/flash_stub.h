@@ -5,8 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-void flash_stub_erase(void);                                       // every octet 0xFF, as a new flash
+void flash_stub_erase(void); // every octet 0xFF, as a new flash, and no failure
 void flash_stub_put(uint32_t address, const void *data, uint32_t length); // what the CPS would have written
-extern bool flash_stub_fails;                                      // flash_read() and flash_write() return false
+extern bool flash_stub_fails; // flash_read() and flash_write() return false and transfer nothing
 
 #endif

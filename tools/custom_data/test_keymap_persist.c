@@ -237,23 +237,24 @@ typedef struct {
     const char *name;
     void (*make)(void);
     bool in_place; // the keymap block is there: written in place, the area after it left as it is (no new block)
+    bool other;    // the layout has an OTHER_TYPE block (other_at): it must read whole before and after a save
 } start_t;
 
 static const start_t kept[] = {
-    {"erased (no header)", erased, false},
-    {"blocks, then free", blocks, false},
-    {"header, then zeros", zeros, false},
-    {"blocks, then zeros", blocks_then_zeros, false},
-    {"blocks, then other bytes", blocks_then_bytes, false},
-    {"NXDN ID, then two stray bytes (#223)", nxdn_id_then_two_bytes, false},
-    {"blocks, then a half free slot", half_free_slot, false},
-    {"blocks, then one past the end", past_the_end, false},
-    {"keymap block, then zeros", keymap_then_zeros, true},
-    {"zeros in the last sector", zeros_in_last_sector, false},
-    {"zeros, the block across a sector", zeros_before_a_sector, false},
-    {"type 0xFFFFFFFF before our block", empty_type_before_ours, false},
-    {"zeros, the header across a sector", header_across_a_sector, false},
-    {"our block of length 0", ours_of_length_0, false},
+    {"erased (no header)", erased, false, false},
+    {"blocks, then free", blocks, false, true},
+    {"header, then zeros", zeros, false, false},
+    {"blocks, then zeros", blocks_then_zeros, false, true},
+    {"blocks, then other bytes", blocks_then_bytes, false, true},
+    {"NXDN ID, then two stray bytes (#223)", nxdn_id_then_two_bytes, false, false},
+    {"blocks, then a half free slot", half_free_slot, false, true},
+    {"blocks, then one past the end", past_the_end, false, true},
+    {"keymap block, then zeros", keymap_then_zeros, true, false},
+    {"zeros in the last sector", zeros_in_last_sector, false, false},
+    {"zeros, the block across a sector", zeros_before_a_sector, false, false},
+    {"type 0xFFFFFFFF before our block", empty_type_before_ours, false, true},
+    {"zeros, the header across a sector", header_across_a_sector, false, false},
+    {"our block of length 0", ours_of_length_0, false, false},
 };
 
 static uint8_t before[AREA_SIZE + 64]; // and the start of the text messages after it (sms.h SMS_FLASH_BASE)
@@ -355,13 +356,20 @@ static bool other_reads(void)
 static void other_block_read(const start_t *s)
 {
     fresh(s);
-    if (other_at == 0) { // the layout has none
+    if (!s->other) { // the layout has none: none found either
+        CHECK((other_at == 0) && (custom_data_find(OTHER_TYPE, NULL) == 0),
+              "%s: a block type 0x%08lX found in a layout without one", s->name, (unsigned long)OTHER_TYPE);
         return;
     }
+    CHECK(other_at != 0, "%s: the layout says it has block type 0x%08lX, but makes none", s->name,
+          (unsigned long)OTHER_TYPE);
     CHECK(other_reads(), "%s: block type 0x%08lX doesn't read whole before the save", s->name, (unsigned long)OTHER_TYPE);
     (void)keymap_set(KEYMAP_SCAN, alone(UI_KEY_SK1));
-    (void)keymap_save();
+    CHECK(keymap_save(), "%s: keymap_save() failed beside block type 0x%08lX", s->name, (unsigned long)OTHER_TYPE);
     CHECK(other_reads(), "%s: block type 0x%08lX doesn't read whole after the save", s->name, (unsigned long)OTHER_TYPE);
+    restart();
+    CHECK(other_reads(), "%s: block type 0x%08lX doesn't read whole after a restart", s->name,
+          (unsigned long)OTHER_TYPE);
 }
 
 // The power going at every step of a save on a broken area. Then a restart has SK1 as FM radio, Scan up or nothing (a
@@ -427,10 +435,10 @@ static void nxdn_id_fallback(void)
 int main(void)
 {
     const start_t no_room[] = {
-        {"area full", full, false},
-        {"area full, then zeros", full_then_zeros, false},
-        {"a keymap header past the area", ours_past_the_end, false},
-        {"a header at the area's end", header_at_the_end, false},
+        {"area full", full, false, false},
+        {"area full, then zeros", full_then_zeros, false, false},
+        {"a keymap header past the area", ours_past_the_end, false, false},
+        {"a header at the area's end", header_at_the_end, false, false},
     };
 
     for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++) {
@@ -481,7 +489,7 @@ int main(void)
     {
         uint32_t from, to = AREA + AREA_SIZE;
 
-        fresh(&(start_t){"erases", blocks_then_zeros, false});
+        fresh(&(start_t){"erases", blocks_then_zeros, false, true});
         from = (AREA + kept_end) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
         flashsim_reset_counters();
         (void)keymap_set(KEYMAP_SCAN, alone(UI_KEY_SK1));
@@ -495,10 +503,10 @@ int main(void)
               flashsim_erases, (unsigned long)((to - from) / FLASH_SECTOR_SIZE));
     }
 
-    power_cuts(&(start_t){"power cut, blocks then zeros", blocks_then_zeros, false});
-    power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false});
-    power_cuts(&(start_t){"power cut, header across a sector", header_across_a_sector, false});
-    power_cuts(&(start_t){"power cut, NXDN ID then two bytes", nxdn_id_then_two_bytes, false});
+    power_cuts(&(start_t){"power cut, blocks then zeros", blocks_then_zeros, false, true});
+    power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false, false});
+    power_cuts(&(start_t){"power cut, header across a sector", header_across_a_sector, false, false});
+    power_cuts(&(start_t){"power cut, NXDN ID then two bytes", nxdn_id_then_two_bytes, false, false});
 
     nxdn_id_fallback();
 

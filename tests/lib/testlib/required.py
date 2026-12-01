@@ -15,6 +15,7 @@ REQUIRED = {
     'test_dtmf_timing': 'DTMF timing from the codeplug (#177)',
     'test_s_meter': 'the S meter scale and bars (#42)',
     'test_channel_id': "a channel's own DMR ID when transmitting (#194)",
+    'test_lc': 'DMR Voice LC header and terminator bursts against ETSI TS 102 361-1 Annex B',
     'test_dmr_sms': 'DMR text messages against captured radios',
     'test_m17_sms': 'M17 packet text messages',
     'test_nxdn_tx': 'NXDN transmit against the reference model and TS 1-A',

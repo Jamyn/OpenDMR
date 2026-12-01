@@ -22,6 +22,7 @@ REQUIRED = {
     'test_p25': "the p25 submodule's own tests",
     'test_coding': 'NXDN SACCH and FACCH1 coding',
     'test_loopback': 'an NXDN call transmitted and received',
+    'test_lich': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
     'test_cc': 'the runner: compiler, warnings, time limit',
     'test_need': 'the runner: prerequisites skip or fail',
     'test_submodule': 'the runner: submodule checks',

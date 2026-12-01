@@ -43,6 +43,13 @@ jobs:
           OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
       - name: every required test module ran
         run: python tests/lib/testlib/required.py "$RUNNER_TEMP/results.xml"
+      - name: the tests again from a copy in a path with spaces
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/with space"
+          cp -r . "$RUNNER_TEMP/with space/OpenDMR"
+          cd "$RUNNER_TEMP/with space/OpenDMR"
+          python -m pytest -q --basetemp="$RUNNER_TEMP/with space/pt"
       - name: coverage report
         if: matrix.coverage
         # the firmware code only: not the test drivers (tests/, *_test.c, */test/) or the host tools and their stubs

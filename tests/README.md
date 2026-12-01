@@ -22,6 +22,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement) and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
+| `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |
 | `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |
 | `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |

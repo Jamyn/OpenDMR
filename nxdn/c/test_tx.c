@@ -14,11 +14,19 @@ int main(int argc, char **argv)
     }
     FILE *f = fopen(argv[1], "rb");
     if (!f) {
+        perror(argv[1]);
         return 1;
     }
     static uint8_t d[1 << 20];
-    int n = (int)fread(d, 1, sizeof(d), f) / 9;
+    size_t got = fread(d, 1, sizeof(d), f);
+    int more = (got == sizeof(d)) && (fgetc(f) != EOF), bad = ferror(f);
     fclose(f);
+    if (bad || more || (got == 0) || (got % 9)) {
+        fprintf(stderr, "%s: %s\n", argv[1], bad ? "read error" : more ? "longer than 1 MiB, the most read"
+                                                               : "not whole 9-octet AMBE+2 frames");
+        return 1;
+    }
+    int n = (int)(got / 9);
     nxdn_tx t;
     static uint8_t out[NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS];
     int k = nxdn_tx_begin(&t, (uint16_t)atoi(argv[2]), (uint16_t)atoi(argv[3]), (uint8_t)atoi(argv[4]), NXDN_CALL_GROUP, out);

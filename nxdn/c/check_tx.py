@@ -116,9 +116,9 @@ def main():
             bits = os.path.join(tmp, 'frames.bit')
             with open(bits, 'wb') as f:
                 f.write(data)
-            frames = [data[i:i + 9] for i in range(0, len(data) - 8, 9)]
-            if not frames:
-                sys.exit('%s: no 9-byte frames' % name)
+            if not data or len(data) % 9:  # a partial last frame would be dropped by both sides and never compared
+                sys.exit('%s: %d octets, not whole 9-octet AMBE+2 frames' % (name, len(data)))
+            frames = [data[i:i + 9] for i in range(0, len(data), 9)]
             err = check(exe, env, bits, frames, src, dst, ran)
             print('  ' + (err or 'identical, preamble and FSWs as TS 1-A'))
             failed += bool(err)

@@ -24,6 +24,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |
 | `dmrsoft/` | DMR in software: 4FSK demodulation from an independent signal generator, calls and data received and transmitted, direct and repeater timing |
+| `hotspot/` | the MMDVM hotspot over the cable: replies and NAKs, band checks, CW ID, network calls to the transmitter, received calls to the host, timeout |
 | `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |
 | `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |

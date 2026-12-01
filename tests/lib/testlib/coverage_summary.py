@@ -14,8 +14,15 @@ def summarize(report, sources):
     files = {entry['filename']: entry for entry in report['files']}
     subsystems = sorted({str(PurePosixPath(path).parent) for path in sources})
     missing = sorted(sources - files.keys())
+    executable = sorted(path for path in sources & files.keys() if files[path]['line_total'])
+    below_half = [path for path in executable if 2 * files[path]['line_covered'] < files[path]['line_total']]
+    at_goal = len(executable) - len(below_half)
+    without_lines = len(sources) - len(missing) - len(executable)
 
     print('# Host C coverage\n')
+    print(f'**50% line coverage goal.** {at_goal}/{len(sources)} tracked firmware C files meet it,')
+    print(f'{len(below_half)} are below it, {len(missing)} are absent, and {without_lines} have no executable lines')
+    print('in the report.\n')
     print('Line and branch counts cover files reported by gcovr. The C files column counts')
     print('reported files out of tracked firmware C sources in each directory.\n')
     print('| Directory | C files reported | Lines | Branches |')
@@ -39,6 +46,11 @@ def summarize(report, sources):
     print(f'\n## Firmware C files absent from the host report ({len(missing)})\n')
     for path in missing:
         print(f'- `{path}`')
+
+    print(f'\n## Measured firmware C files below 50% line coverage ({len(below_half)})\n')
+    for path in below_half:
+        entry = files[path]
+        print(f"- `{path}` {ratio(entry['line_covered'], entry['line_total'])}")
 
 
 if __name__ == '__main__':

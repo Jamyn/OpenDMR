@@ -14,6 +14,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, the extra options (APRS Send via) |
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
 | `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
+| `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
 | `radio/` | transmit eligibility, refusal reasons and configured band limits |
@@ -64,7 +65,8 @@ CI's Ubuntu leg reports to Codecov which firmware lines the C tests run. To see 
 
 The Ubuntu job also uploads the `host-coverage` artifact. Open `index.html` for per-file line and branch
 coverage and `summary.md` for directory totals and the list of tracked firmware C files absent from the report.
-The CI job summary includes the directory table. The coverage percentages use the files gcovr reports.
+The CI job summary includes the directory table and progress toward 50% line coverage per tracked firmware C file.
+The artifact lists measured files below that target alongside the files absent from the report.
 
 ## Hardware
 

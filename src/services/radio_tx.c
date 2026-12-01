@@ -414,57 +414,6 @@ const tx_backend_t *tx_backend_of(const codeplug_channel_t *c, bool valid)
     }
 }
 
-// trxCheckFrequencyInAmateurBand(): off, the legacy default bands (also 220 MHz), the CPS bands (VHF, UHF)
-static bool in_band_limits(uint32_t frequency)
-{
-    static const uint32_t limits[3][2] = {{14400000, 14800000}, {22200000, 22500000}, {42000000, 45000000}};
-
-    if (settings.tx_freq_limited == 0) {
-        return true;
-    }
-    for (int band = 0; band < 3; band++) {
-        if ((band == 1) && (settings.tx_freq_limited != 1)) {
-            continue;
-        }
-        if ((frequency >= limits[band][0]) && (frequency <= limits[band][1])) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// A frequency the radio may transmit on (the hardware's bands and the band limits of the settings)
-bool tx_frequency_ok(uint32_t frequency)
-{
-    return trx_locked() && codeplug_frequency_can_transmit(frequency) && in_band_limits(frequency);
-}
-
-radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
-{
-    if (!trx_locked()) {
-        return RADIO_TX_RF_NO_LOCK;
-    }
-    if (!valid) {
-        return RADIO_TX_NO_CHANNEL;
-    }
-    if (c->flag4 & FLAG4_RX_ONLY) {
-        return RADIO_TX_RX_ONLY;
-    }
-    if (!codeplug_mode_can_transmit(c->mode)) {
-        return RADIO_TX_RX_MODE;
-    }
-    if (!codeplug_frequency_can_transmit(c->tx_freq) || !in_band_limits(c->tx_freq)) {
-        return RADIO_TX_OUT_OF_BAND;
-    }
-    return RADIO_TX_OK;
-}
-
-// For the UI: the channel asked for (the radio task checks the one it tunes when the PTT comes)
-radio_tx_check_t radio_tx_check(void)
-{
-    return tx_check(&rs.requested, rs.has_requested);
-}
-
 void radio_tx_signal(uint16_t hz1, uint16_t hz2)
 {
     signal_wanted[0] = hz1;

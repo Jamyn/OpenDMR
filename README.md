@@ -84,7 +84,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 
 [![testing 分支的主机端 C 代码覆盖率](https://codecov.io/gh/Jamyn/OpenDMR/branch/testing/graph/badge.svg)](https://app.codecov.io/gh/Jamyn/OpenDMR/branch/testing)
 
-覆盖率统计主机测试编译的 C 代码，包括 P25 子模块。
+覆盖率统计主机测试编译的 C 代码，包括 P25 和声码器子模块。
 
 `tests/` 里的测试用电脑上的 gcc 编译 C 测试程序并运行，不需要电台，也不在仓库里写任何文件。
 
@@ -100,7 +100,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
    py -3 -m pytest tests\firmware     # 只跑一个目录
    ```
 
-在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取 `p25` 子模块）会跳过，最后的汇总写明缺什么、怎么装。
+在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取所需的子模块）会跳过，最后的汇总写明缺什么、怎么装。
 设 `$env:OPENDMR_REQUIRE = "all"`（或 `gcc,numpy` 这样的列表）时这些算失败，给不允许靠跳过通过的 CI 用。
 `tools\radio_fsm\run.py` 这类脚本照样可以单独运行。
 

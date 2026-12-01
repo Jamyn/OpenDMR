@@ -26,6 +26,7 @@ REQUIRED = {
     'test_coding': 'NXDN SACCH and FACCH1 coding',
     'test_loopback': 'an NXDN call transmitted and received',
     'test_lich': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
+    'test_ysf_header': 'YSF header vector, FICH error correction and receiver recovery',
     'test_scan': 'the dual watch back after a scan started from it (#198)',
     'test_scan_state': 'scan timing, signal handling and keypad lockout actions',
     'test_cc': 'the runner: compiler, warnings, time limit',

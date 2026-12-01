@@ -20,9 +20,10 @@ def summarize(report, sources):
     print('reported files out of tracked firmware C sources in each directory.\n')
     print('| Directory | C files reported | Lines | Branches |')
     print('| --- | ---: | ---: | ---: |')
-    for subsystem in [*subsystems, 'p25']:
-        if subsystem == 'p25':
-            entries = [entry for path, entry in files.items() if path.startswith('p25/')]
+    submodules = ('p25', 'vocoder')
+    for subsystem in [*subsystems, *submodules]:
+        if subsystem in submodules:
+            entries = [entry for path, entry in files.items() if path.startswith(subsystem + '/')]
             c_files = str(sum(entry['filename'].endswith('.c') for entry in entries))
         else:
             tracked = {path for path in sources if str(PurePosixPath(path).parent) == subsystem}

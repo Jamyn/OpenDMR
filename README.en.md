@@ -92,7 +92,7 @@ update mode). The vocoder is built straight from `vocoder/c/ambe/` by `src/Makef
 
 [![Host C coverage on testing](https://codecov.io/gh/Jamyn/OpenDMR/branch/testing/graph/badge.svg)](https://app.codecov.io/gh/Jamyn/OpenDMR/branch/testing)
 
-Coverage reflects C code built by the host suite, including the P25 submodule.
+Coverage reflects C code built by the host suite, including the P25 and vocoder submodules.
 
 The tests in `tests/` build the C test programs with the PC's gcc and run them; no radio is needed and nothing is
 written in the repository.
@@ -109,7 +109,7 @@ written in the repository.
    py -3 -m pytest tests\firmware     # only one folder
    ```
 
-A test that cannot run here (no gcc, no numpy, the `p25` submodule not checked out) is skipped, and the summary at
+A test that cannot run here (no gcc, no numpy, a required submodule not checked out) is skipped, and the summary at
 the end says what is missing and how to install it. With `$env:OPENDMR_REQUIRE = "all"` (or a list such as
 `gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping. The scripts such as
 `tools\radio_fsm\run.py` still work on their own.

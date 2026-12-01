@@ -25,6 +25,7 @@ HINTS = {
         'win32': 'Windows: py -3 -m pip install numpy',
     },
     'p25': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init p25'),
+    'vocoder': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init vocoder'),
 }
 
 

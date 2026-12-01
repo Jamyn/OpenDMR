@@ -5,6 +5,7 @@
 #include "custom_data.h"
 #include "dmr.h"
 #include "dual_watch.h"
+#include "flashsim.h"
 #include "nxdn_radio.h"
 #include "p25_radio.h"
 #include "radio.h"
@@ -30,22 +31,6 @@ bool dmr_has_sync(void) { return sync; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 uint8_t radio_scan_peak(uint16_t *count) { *count = samples; return peak; }
-
-bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
-{
-    (void)type;
-    (void)data;
-    (void)length;
-    return false;
-}
-
-bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
-{
-    (void)type;
-    (void)data;
-    (void)length;
-    return false;
-}
 
 static void check(const char *what, bool ok)
 {
@@ -150,6 +135,80 @@ static void lockout(bool permanent)
     check("forced advance is consumed after one step", !tick_at(&scan, SCAN_ANALOG, 50));
 }
 
+// The codeplug custom-data window starts at 128 KiB and spans 64 KiB.
+#define CUSTOM_FLASH (FLASH_WINDOW_BASE + 0x20000u)
+#define CUSTOM_SIZE  0x10000u
+
+static bool transfer_image(const char *path, bool save)
+{
+    FILE *file = fopen(path, save ? "wb" : "rb");
+    if (!file) {
+        perror(path);
+        return false;
+    }
+    uint8_t *bytes = flashsim_memory + CUSTOM_FLASH;
+    size_t count = save ? fwrite(bytes, 1, CUSTOM_SIZE, file) : fread(bytes, 1, CUSTOM_SIZE, file);
+    int result = fclose(file);
+    if ((count != CUSTOM_SIZE) || (result != 0)) {
+        fprintf(stderr, "FAIL incomplete custom-data image transfer: %s\n", path);
+        return false;
+    }
+    return true;
+}
+
+static void saved_vfo_lockouts(const char *stage, const char *image)
+{
+    static const uint32_t first = 14550000, second = 14652000, third = 43350000;
+    static const uint8_t beep[] = {40, 2, 0, 0};
+    const bool create = strcmp(stage, "create") == 0;
+    flashsim_reset();
+    check("simulated flash initializes", flash_init());
+    if (!create && !transfer_image(image, false)) {
+        failures++;
+        return;
+    }
+
+    if (!create) {
+        uint8_t stored[sizeof(beep)];
+        check("neighboring custom-data block survived restart",
+              custom_data_read(CUSTOM_DATA_TYPE_BEEP, stored, sizeof(stored)) &&
+              memcmp(stored, beep, sizeof(stored)) == 0);
+    }
+
+    if (create) {
+        check("blank flash begins with no saved lockouts", scan_skip_count() == 0);
+        check("seed an unrelated custom-data block", custom_data_write(CUSTOM_DATA_TYPE_BEEP, beep, sizeof(beep)));
+        check("save first VFO lockout", scan_skip_add(first));
+        check("save second VFO lockout", scan_skip_add(second));
+        check("save third VFO lockout", scan_skip_add(third));
+        flashsim_reset_counters();
+        check("duplicate saved lockout consumes no slot or flash writes",
+              scan_skip_add(second) && scan_skip_count() == 3 && flashsim_erases == 0 && flashsim_pages == 0);
+    } else if (strcmp(stage, "remove") == 0) {
+        check("startup reloads all saved frequencies in order",
+              scan_skip_count() == 3 && scan_skip_frequency(0) == first &&
+              scan_skip_frequency(1) == second && scan_skip_frequency(2) == third);
+        check("saved list misses an unrelated frequency", !scan_skip_has(14560000));
+        scan_skip_remove(1);
+    } else if (strcmp(stage, "clear") == 0) {
+        check("startup reloads compacted list after removing the middle lockout",
+              scan_skip_count() == 2 && scan_skip_frequency(0) == first && scan_skip_frequency(1) == third);
+        check("removed frequency is eligible again", !scan_skip_has(second));
+        scan_skip_clear();
+    } else if (strcmp(stage, "verify") == 0) {
+        check("startup reloads an empty list after clearing it",
+              scan_skip_count() == 0 && !scan_skip_has(first) && !scan_skip_has(third));
+        return;
+    } else {
+        check("recognized saved-lockout stage", false);
+        return;
+    }
+
+    if (failures == 0 && !transfer_image(image, true)) {
+        failures++;
+    }
+}
+
 int main(int argc, char **argv)
 {
     if ((argc == 2) && (strcmp(argv[1], "analog") == 0)) {
@@ -160,6 +219,8 @@ int main(int argc, char **argv)
         lockout(false);
     } else if ((argc == 2) && (strcmp(argv[1], "saved") == 0)) {
         lockout(true);
+    } else if (argc == 3) {
+        saved_vfo_lockouts(argv[1], argv[2]);
     } else {
         return 2;
     }

@@ -4,8 +4,9 @@ import pytest
 from testlib.cc import CProgram
 
 SCAN = CProgram(
-    'scan_state', sources=('tests/scan/state_test.c', 'src/app/scan.c'),
-    includes=('src/app', 'src/ui', 'src/ui/text', 'src/services', 'src/graphics', 'src/dmr', 'src/drivers',
+    'scan_state', sources=('tests/scan/state_test.c', 'src/app/scan.c', 'src/services/custom_data.c',
+                           'src/drivers/flash.c', 'tools/custom_data/flashsim.c'),
+    includes=('tools/custom_data', 'src/app', 'src/ui', 'src/ui/text', 'src/services', 'src/graphics', 'src/dmr', 'src/drivers',
               'src/hal', 'src/config', 'src/freertos/include', 'src/freertos/portable/CK803'),
     flags=('-Wno-asm-operand-widths',),
 )
@@ -14,3 +15,10 @@ SCAN = CProgram(
 @pytest.mark.parametrize('scenario', ('analog', 'digital', 'temporary', 'saved'))
 def test_scan_state(check_c, scenario):
     check_c(SCAN, args=(scenario,))
+
+
+def test_saved_vfo_lockouts_survive_restart(check_c, tmp_path):
+    image = str(tmp_path / 'custom data.bin')
+    for stage in ('create', 'remove', 'clear', 'verify'):
+        # A fresh process starts with an empty scan cache and receives only the persisted flash bytes.
+        check_c(SCAN, args=(stage, image))

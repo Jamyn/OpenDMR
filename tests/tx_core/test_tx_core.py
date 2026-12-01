@@ -1,0 +1,27 @@
+"""The radio task's transmit side (src/services/radio_tx.c) and VOX (src/services/radio_vox.c, vox.c) through the real
+task, state machine, transmit check and receive side: the power levels, FM key-up / key-down order, the FM tones,
+MDC1200 and the tail, the DMR / P25 / NXDN / M17 / YSF backends, the refusals, the beacon and data burst, the VOX's
+keying, hang and holds. The chips and the other radio parts are fakes in tests/tx_core/radio_tx_test.c."""
+import pytest
+
+from testlib.cc import CProgram
+
+RADIO_TX = CProgram(
+    'radio_tx',
+    sources=('tests/tx_core/radio_tx_test.c', 'src/services/radio_tx.c', 'src/services/radio_vox.c',
+             'src/services/vox.c', 'src/services/radio_rx.c', 'src/services/radio.c', 'src/services/radio_fsm.c',
+             'src/services/radio_tx_check.c', 'src/services/codeplug.c', 'tests/codeplug/flash_stub.c'),
+    # tests/dmr/hal.h: hal.h without the C-SKY interrupt instructions, before src/hal
+    includes=('tests/dmr', 'tests/codeplug', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
+              'src/ui', 'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803'),
+    # clang: the CK803 port's inline asm, never run here; -fno-inline: one-line backends keep their own lines
+    flags=('-Wno-asm-operand-widths', '-fno-inline'),
+)
+
+SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',
+             'vox_keying', 'vox_off', 'vox_holds')
+
+
+@pytest.mark.parametrize('scenario', SCENARIOS)
+def test_radio_tx(check_c, scenario):
+    check_c(RADIO_TX, args=(scenario,))

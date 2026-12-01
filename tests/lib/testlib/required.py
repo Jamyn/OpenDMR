@@ -46,6 +46,9 @@ REQUIRED = {
     'test_dmr_call': 'DMR channel set-up (colour code, timeslot, own ID #194), RX group and call filters, beeps, ISR routing',
     'test_dmr_soft': 'DMR in software: 4FSK demodulation and sync, calls and data received and transmitted, timeouts',
     'test_hotspot': 'the MMDVM hotspot protocol: replies, NAKs, band checks, CW ID, network and received DMR calls, timeout',
+    'test_tx_core': 'PTT key-up/key-down order, back to RX in every mode, refused TX never starts, power, FM tones, VOX',
+    'test_codeplug_more': 'codeplug writes stay inside their own record; blank and corrupt records stay bounded',
+    'test_dmr_l2_more': 'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
     'test_radio_rx': "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, PTT through the task",
 }
 

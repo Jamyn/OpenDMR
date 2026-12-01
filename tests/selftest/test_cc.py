@@ -37,6 +37,13 @@ def test_listed_exception_allows_a_warning(compiler, tmp_path):
     assert run_c(compiler, build_c(compiler, prog, tmp_path)).returncode == 0
 
 
+def test_two_programs_with_one_name_are_refused(check_c, tmp_path):
+    check_c(program(tmp_path / 'a', 'int main(void) { return 0; }\n', name='selftest_same_name'))
+    with pytest.raises(pytest.fail.Exception) as e:  # not the first one's executable run again
+        check_c(program(tmp_path / 'b', 'int main(void) { return 1; }\n', name='selftest_same_name'))
+    assert 'two C programs are named selftest_same_name' in str(e.value)
+
+
 def test_hanging_program_fails_after_timeout(compiler, tmp_path):
     exe = build_c(compiler, program(tmp_path, 'int main(void) { for (;;) {} }\n'), tmp_path)
     with pytest.raises(pytest.fail.Exception) as e:

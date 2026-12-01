@@ -42,12 +42,15 @@ def check_c(compiler, tmp_path_factory):
     out = tmp_path_factory.mktemp('c')
 
     def check(prog, timeout=300):
-        if prog.name not in built:
+        if prog.name not in built:  # keyed by name, as the executable is: two recipes with one name are refused
             try:
-                built[prog.name] = build_c(compiler, prog, out)
+                built[prog.name] = (prog, build_c(compiler, prog, out))
             except BuildError as e:
-                built[prog.name] = e
-        exe = built[prog.name]
+                built[prog.name] = (prog, e)
+        first, exe = built[prog.name]
+        if first != prog:
+            pytest.fail('two C programs are named %s, with different sources or flags: give each its own name'
+                        % prog.name, pytrace=False)
         if isinstance(exe, BuildError):
             pytest.fail('%s did not build:\n%s' % (prog.name, exe.output), pytrace=False)
         r = run_c(compiler, exe, timeout=timeout)

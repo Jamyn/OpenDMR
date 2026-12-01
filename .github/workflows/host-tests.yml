@@ -1,4 +1,4 @@
-# The host tests (python -m pytest) on Ubuntu, macOS and Windows; OPENDMR_REQUIRE=all so a missing prerequisite
+# The host tests (python -m pytest) on Ubuntu and Windows; OPENDMR_REQUIRE=all so a missing prerequisite
 # fails the run instead of skipping, and tests/lib/testlib/required.py then checks that no test module went missing.
 # Windows uses MSYS2's UCRT64 gcc, the one the README names.
 # The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (.github/codecov.yml).
@@ -11,7 +11,8 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, python: '3.x', coverage: true}
-          - {os: macos-latest, python: '3.x'}
+          # macOS left out for now: its jobs often wait for a runner until GitHub cancels them
+          # - {os: macos-latest, python: '3.x'}
           - {os: windows-latest, python: '3.x'}
     runs-on: ${{ matrix.os }}
     permissions:

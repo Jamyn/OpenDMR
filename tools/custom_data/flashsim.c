@@ -11,15 +11,23 @@
 
 uint8_t flashsim_memory[FLASH_SIZE];
 unsigned flashsim_erases, flashsim_pages;
+uint32_t flashsim_erased_from = FLASH_SIZE, flashsim_erased_to;
 int flashsim_ops_left = -1;
 static uint8_t command;
 static uint32_t address;
 static bool enabled;
 
+void flashsim_reset_counters(void)
+{
+    flashsim_erases = flashsim_pages = 0;
+    flashsim_erased_from = FLASH_SIZE;
+    flashsim_erased_to = 0;
+}
+
 void flashsim_reset(void)
 {
     memset(flashsim_memory, 0xFF, sizeof(flashsim_memory));
-    flashsim_erases = flashsim_pages = 0;
+    flashsim_reset_counters();
     flashsim_ops_left = -1;
     command = 0;
     address = 0;
@@ -70,6 +78,9 @@ void spi0_write(const uint8_t *data, uint32_t size)
         if (powered()) {
             memset(flashsim_memory + address, 0xFF, FLASH_SECTOR_SIZE);
             flashsim_erases++;
+            flashsim_erased_from = (address < flashsim_erased_from) ? address : flashsim_erased_from;
+            flashsim_erased_to = (address + FLASH_SECTOR_SIZE > flashsim_erased_to) ? address + FLASH_SECTOR_SIZE
+                                                                                   : flashsim_erased_to;
         }
         enabled = false;
     }

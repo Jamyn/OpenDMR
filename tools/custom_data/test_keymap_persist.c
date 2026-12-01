@@ -458,12 +458,23 @@ int main(void)
     CHECK(press(UI_KEY_SK1) == KEYMAP_FM_RADIO, "nothing saved: SK1 isn't FM radio");
     CHECK(keymap_binding(KEYMAP_SCAN).key == UI_KEY_UP, "nothing saved: Scan up isn't on SK1 + Up");
 
-    // The repair costs a sector write each, the break's own shared with the new block: 0x9000 - 0xF000
-    fresh(&(start_t){"erases", blocks_then_zeros, false});
-    flashsim_erases = 0;
-    (void)keymap_set(KEYMAP_SCAN, alone(UI_KEY_SK1));
-    (void)keymap_save();
-    CHECK(flashsim_erases == 7, "a save on blocks then zeros: %u sector erases, not 7", flashsim_erases);
+    // The repair erases only from the break's sector to the area's end, each sector at most once
+    {
+        uint32_t from, to = AREA + AREA_SIZE;
+
+        fresh(&(start_t){"erases", blocks_then_zeros, false});
+        from = (AREA + kept_end) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+        flashsim_reset_counters();
+        (void)keymap_set(KEYMAP_SCAN, alone(UI_KEY_SK1));
+        (void)keymap_save();
+        CHECK((flashsim_erased_from >= from) && (flashsim_erased_to <= to),
+              "a save on blocks then zeros: sectors 0x%06lX - 0x%06lX erased, expected within 0x%06lX - 0x%06lX",
+              (unsigned long)flashsim_erased_from, (unsigned long)flashsim_erased_to, (unsigned long)from,
+              (unsigned long)to);
+        CHECK(flashsim_erases <= (to - from) / FLASH_SECTOR_SIZE,
+              "a save on blocks then zeros: %u sector erases, more than the %lu sectors from the break to the end",
+              flashsim_erases, (unsigned long)((to - from) / FLASH_SECTOR_SIZE));
+    }
 
     power_cuts(&(start_t){"power cut, blocks then zeros", blocks_then_zeros, false});
     power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false});

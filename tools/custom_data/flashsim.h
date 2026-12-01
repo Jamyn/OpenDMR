@@ -8,8 +8,10 @@
 
 extern uint8_t flashsim_memory[FLASH_SIZE];
 extern unsigned flashsim_erases, flashsim_pages;
+extern uint32_t flashsim_erased_from, flashsim_erased_to; // the erased sectors' span [from, to); none: from > to
 extern int flashsim_ops_left; // erases and page programs until the power goes; -1: no cut
 
 void flashsim_reset(void); // all 0xFF, counters zeroed, no cut
+void flashsim_reset_counters(void); // the counters and the erased span only, the memory kept
 
 #endif

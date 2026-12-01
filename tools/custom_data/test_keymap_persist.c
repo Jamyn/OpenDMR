@@ -94,6 +94,7 @@ static keymap_binding_t alone(uint8_t key)
 /* ---- the areas ---- */
 
 static uint32_t kept_end; // the blocks before this must read the same after a save
+static uint32_t other_at; // where the layout's OTHER_TYPE block's 8 octets of 0x11 start; 0: it has none
 
 static void erased(void) // from the factory: no header (#210)
 {
@@ -104,6 +105,7 @@ static void blocks(void) // a boot image and one of our blocks, free after them
 {
     header();
     kept_end = block(block(FIRST, CUSTOM_DATA_TYPE_BOOT_IMAGE, BOOT_LENGTH, 0x55), OTHER_TYPE, 8, 0x11);
+    other_at = kept_end - 8;
 }
 
 static void zeros(void) // the header, then zeros (#124: a block of length 0)
@@ -184,6 +186,7 @@ static void empty_type_before_ours(void) // a block of type 0xFFFFFFFF and a rea
 {
     header();
     kept_end = block(block(FIRST, 0xFFFFFFFFUL, 0x20, 0x00), OTHER_TYPE, 8, 0x11);
+    other_at = kept_end - 8;
 }
 
 static void header_across_a_sector(void) // broken where the new block's header will straddle two sectors
@@ -261,6 +264,7 @@ static void fresh(const start_t *s)
     flashsim_reset();
     assert(flash_init());
     memcpy(area() + AREA_SIZE, next, sizeof(next));
+    other_at = 0;
     s->make();
     memcpy(before, area(), sizeof(before));
     restart(); // the radio booting on that area
@@ -337,18 +341,27 @@ static void both_and_twice(const start_t *s)
     CHECK(press(UI_KEY_SK2) == KEYMAP_SCAN, "%s: a second save: SK2 is action %d", s->name, (int)press(UI_KEY_SK2));
 }
 
+// The layout's other block (other_at) found where it is and read whole, before and after a keymap save
+static bool other_reads(void)
+{
+    static const uint8_t want[8] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11};
+    uint8_t data[8] = {0};
+    uint32_t length = 0;
+
+    return (custom_data_find(OTHER_TYPE, &length) == 0x20000 + other_at) && (length == sizeof(want)) &&
+           custom_data_read(OTHER_TYPE, data, sizeof(data)) && (memcmp(data, want, sizeof(want)) == 0);
+}
+
 static void other_block_read(const start_t *s)
 {
-    uint8_t data[8];
-
     fresh(s);
-    if (custom_data_find(OTHER_TYPE, NULL) == 0) {
+    if (other_at == 0) { // the layout has none
         return;
     }
+    CHECK(other_reads(), "%s: block type 0x%08lX doesn't read whole before the save", s->name, (unsigned long)OTHER_TYPE);
     (void)keymap_set(KEYMAP_SCAN, alone(UI_KEY_SK1));
     (void)keymap_save();
-    CHECK(custom_data_read(OTHER_TYPE, data, sizeof(data)) && (data[0] == 0x11) && (data[7] == 0x11),
-          "%s: the other block no longer reads", s->name);
+    CHECK(other_reads(), "%s: block type 0x%08lX doesn't read whole after the save", s->name, (unsigned long)OTHER_TYPE);
 }
 
 // The power going at every step of a save on a broken area. Then a restart has SK1 as FM radio, Scan up or nothing (a

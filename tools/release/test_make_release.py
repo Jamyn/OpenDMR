@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -38,10 +39,12 @@ class ReleasePackTests(unittest.TestCase):
         zip_path, cps_path, timezone_path, sums_path = map(Path, self.pack())
         with zipfile.ZipFile(zip_path) as archive:
             self.assertIsNone(archive.testzip())
-            self.assertIn('OpenDMR-test/opendmr_BFUV32.bin', archive.namelist())
+            for inside, source in make_release.FILES.items():  # both radio binaries among them, as built
+                self.assertEqual(archive.read('OpenDMR-test/' + inside), source.encode(), inside)
         with zipfile.ZipFile(timezone_path) as archive:
             self.assertCountEqual(archive.namelist(), ['tzdb.bin', 'README.md'])
-        expected = ['%s  %s' % (make_release.sha256(path), path.name)
+        # hashed here, not with make_release.sha256(): a broken hash must not agree with itself
+        expected = ['%s  %s' % (hashlib.sha256(path.read_bytes()).hexdigest(), path.name)
                     for path in (zip_path, cps_path, timezone_path)]
         self.assertEqual(sums_path.read_text().splitlines(), expected)
 

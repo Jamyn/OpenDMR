@@ -12,12 +12,16 @@
 #include "flash_stub.h"
 #include "tones.h"
 
-// The OpenGD77 codeplug: channel 1 at 0x3790, VFO A at 0x7590, 56 octets each; frequencies BCD in 10 Hz, CTCSS tones
-// BCD in 0.1 Hz, a DCS code its octal digits as hex with 0x8000 set (0x4000: inverted)
+// The OpenGD77 codeplug: channel 1 at 0x3790, VFO A at 0x7590, 56 octets each, little endian. Octets 16-23 the RX
+// and TX frequency (BCD, 10 Hz), 32-35 the RX and TX tone (tools/debug/tests/codeplug_zone.py writes the same). A
+// stored tone: CTCSS BCD in 0.1 Hz; DCS its octal digits as hex with 0x8000 set (0x4000: inverted); 0xFFFF none.
 #define CHANNEL_1 0x3790
 #define VFO_A     0x7590
-#define D(code)   (TONES_DCS | (code))
-#define DI(code)  (TONES_DCS | TONES_DCS_INVERTED | (code))
+#define STORED_DCS(code)  (0x8000 | (code))
+#define STORED_DCSI(code) (0xC000 | (code))
+// ... and as the firmware gives them once read (tones.h)
+#define D(code)  (TONES_DCS | (code))
+#define DI(code) (TONES_DCS | TONES_DCS_INVERTED | (code))
 
 static int failures;
 
@@ -36,18 +40,22 @@ static void check_tone(const char *name, uint16_t got, uint16_t want)
 // A channel 1 or VFO A as the CPS stored it, with these RX / TX tones (stored form), on 146.520 MHz FM
 static void store(uint32_t address, uint16_t rx_tone, uint16_t tx_tone)
 {
-    codeplug_channel_t c;
+    uint8_t r[56];
 
-    memset(&c, 0xFF, sizeof(c));
-    memcpy(c.name, "Test", 4);
-    c.rx_freq = c.tx_freq = 0x14652000;
-    c.mode = 0;
-    c.opendmr_mode = 0;
-    c.rx_tone = rx_tone;
-    c.tx_tone = tx_tone;
-    c.sql = 0;
+    memset(r, 0xFF, sizeof(r));
+    memcpy(r, "Test", 4);
+    static const uint8_t mhz146_52[4] = {0x00, 0x20, 0x65, 0x14}; // BCD 14652000
+    memcpy(&r[16], mhz146_52, 4);
+    memcpy(&r[20], mhz146_52, 4);
+    r[24] = 0; // FM
+    r[32] = (uint8_t)rx_tone;
+    r[33] = (uint8_t)(rx_tone >> 8);
+    r[34] = (uint8_t)tx_tone;
+    r[35] = (uint8_t)(tx_tone >> 8);
+    r[37] = 0; // no AM / SSB mode
+    r[55] = 0; // squelch
     flash_stub_erase();
-    flash_stub_put(address, &c, 56);
+    flash_stub_put(address, r, sizeof(r));
 }
 
 static void channel_reads(const char *name, uint16_t rx_stored, uint16_t tx_stored, uint16_t rx_want, uint16_t tx_want)
@@ -56,18 +64,24 @@ static void channel_reads(const char *name, uint16_t rx_stored, uint16_t tx_stor
     char what[80];
 
     store(CHANNEL_1, rx_stored, tx_stored);
+    memset(&c, 0, sizeof(c));
     if (!codeplug_get_channel(1, &c)) {
         printf("FAIL %s: channel 1 not read\n", name);
         failures++;
-        return;
+    } else {
+        snprintf(what, sizeof(what), "channel %s, RX", name);
+        check_tone(what, c.rx_tone, rx_want);
+        snprintf(what, sizeof(what), "channel %s, TX", name);
+        check_tone(what, c.tx_tone, tx_want);
     }
-    snprintf(what, sizeof(what), "channel %s, RX", name);
-    check_tone(what, c.rx_tone, rx_want);
-    snprintf(what, sizeof(what), "channel %s, TX", name);
-    check_tone(what, c.tx_tone, tx_want);
 
     store(VFO_A, rx_stored, tx_stored);
-    codeplug_read_vfo(CODEPLUG_VFO_A, &c);
+    memset(&c, 0, sizeof(c)); // nothing left over from the channel
+    if (!codeplug_read_vfo(CODEPLUG_VFO_A, &c) || (c.rx_freq != 14652000)) {
+        printf("FAIL %s: VFO A not read (RX %u x 10 Hz, expected 14652000)\n", name, (unsigned)c.rx_freq);
+        failures++;
+        return;
+    }
     snprintf(what, sizeof(what), "VFO A %s, RX", name);
     check_tone(what, c.rx_tone, rx_want);
     snprintf(what, sizeof(what), "VFO A %s, TX", name);
@@ -95,16 +109,16 @@ int main(void)
     in_list(DI(0x346), true);
     in_list(D(0x345), false);
     in_list(DI(0x345), false);
-    channel_reads("saved with D345N / D345I (#206)", D(0x345), DI(0x345), D(0x346), DI(0x346));
+    channel_reads("saved with D345N / D345I (#206)", STORED_DCS(0x345), STORED_DCSI(0x345), D(0x346), DI(0x346));
 
     // Its neighbours in the standard list are offered and read as they are
     in_list(D(0x343), true);
     in_list(D(0x351), true);
-    channel_reads("saved with D343N / D351I", D(0x343), DI(0x351), D(0x343), DI(0x351));
-    channel_reads("saved with D346N / D346I", D(0x346), DI(0x346), D(0x346), DI(0x346));
+    channel_reads("saved with D343N / D351I", STORED_DCS(0x343), STORED_DCSI(0x351), D(0x343), DI(0x351));
+    channel_reads("saved with D346N / D346I", STORED_DCS(0x346), STORED_DCSI(0x346), D(0x346), DI(0x346));
 
     // A CTCSS tone (BCD in the codeplug, 0.1 Hz once read) and no tone are not touched by the DCS mapping
-    channel_reads("saved with 88.5 Hz / none", 0x0885, CODEPLUG_CSS_NONE, 885, CODEPLUG_CSS_NONE);
+    channel_reads("saved with 88.5 Hz / none", 0x0885, 0xFFFF, 885, CODEPLUG_CSS_NONE);
 
     if (failures) {
         printf("%d checks failed\n", failures);

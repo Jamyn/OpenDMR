@@ -39,6 +39,8 @@ REQUIRED = {
     'test_options_restart': 'options kept over a power cycle (#176)',
     'test_save_flash': 'settings save retry after a flash timeout and no erase on identical writes',
     'test_release': 'the release package',
+    'test_sms_store': 'text messages kept in flash over reloads, full box, delete, send and acknowledgement',
+    'test_dmr_ids': 'DMR ID database lookups: OpenGD77 formats, both flash areas, empty database, id_db.py format',
 }
 
 

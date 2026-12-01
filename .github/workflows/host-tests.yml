@@ -22,6 +22,7 @@ jobs:
         shell: bash
     env:
       OPENDMR_REQUIRE: all
+      PYTHONDONTWRITEBYTECODE: '1'  # no __pycache__ in the checkout, which the last step would report
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,15 +62,17 @@ jobs:
           name: results-${{ matrix.os }}-${{ matrix.python }}
           path: ${{ runner.temp }}/results.xml
       - name: nothing written in the tree
+        if: always()  # after a failed step too; ignored files (build output, caches) count
         run: |
-          git status --porcelain
-          test -z "$(git status --porcelain)"
+          git status --porcelain --ignored
+          test -z "$(git status --porcelain --ignored)"
   oldest-python:
     # the oldest Python the tests support; setup-python no longer has 3.9 for the current Ubuntu, its image does
     runs-on: ubuntu-latest
     container: python:3.9
     env:
       OPENDMR_REQUIRE: all
+      PYTHONDONTWRITEBYTECODE: '1'  # no __pycache__ in the checkout, which the last step would report
     steps:
       - uses: actions/checkout@v7
         with:
@@ -80,6 +83,7 @@ jobs:
       - name: every required test module ran
         run: python tests/lib/testlib/required.py "$RUNNER_TEMP/results.xml"
       - name: nothing written in the tree
+        if: always()  # after a failed step too; ignored files (build output, caches) count
         run: |
-          git status --porcelain
-          test -z "$(git status --porcelain)"
+          git status --porcelain --ignored
+          test -z "$(git status --porcelain --ignored)"

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from testlib import HINTS, platform
+from testlib import HINTS, cc, platform
 from testlib.cc import BuildError, CProgram, NoCompiler, build_c, find_gcc, run_c
 
 
@@ -50,6 +50,20 @@ def test_hanging_program_fails_after_timeout(compiler, tmp_path):
     with pytest.raises(pytest.fail.Exception) as e:
         run_c(compiler, exe, timeout=1)
     assert 'did not finish in 1' in str(e.value)
+
+
+def test_a_compiler_that_hangs_on_dumpmachine_is_no_compiler(compiler, monkeypatch):
+    real = cc.subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if '-dumpmachine' in cmd:
+            raise cc.subprocess.TimeoutExpired(cmd, kwargs.get('timeout'))
+        return real(cmd, *args, **kwargs)
+    monkeypatch.setattr(cc.subprocess, 'run', run)
+    monkeypatch.setenv('GCC', compiler.path)
+    with pytest.raises(NoCompiler) as e:
+        find_gcc()
+    assert 'does not answer -dumpmachine' in str(e.value)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='the stand-in compiler is a POSIX shell script')

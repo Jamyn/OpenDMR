@@ -86,8 +86,11 @@ def find_gcc():
     problem = _probe(path, env, ())
     if problem:
         raise NoCompiler(problem)
-    machine = subprocess.run([path, '-dumpmachine'], capture_output=True, text=True, errors='replace', env=env,
-                             timeout=60).stdout.strip()
+    try:
+        machine = subprocess.run([path, '-dumpmachine'], capture_output=True, text=True, errors='replace', env=env,
+                                 timeout=60).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise NoCompiler('the C compiler %s does not answer -dumpmachine: %s' % (path, e))
     return Compiler(path, env, machine, sanitize=_probe(path, env, SANITIZE) is None)
 
 

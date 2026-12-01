@@ -3,6 +3,7 @@ bursts' bits) and src/services/dmr_soft.c (the calls, the data, the transmitter)
 ETSI TS 102 361-1 (tests/dmrsoft/dmr_signal.c). The C tests are tests/dmrsoft/dmr_demod_test.c and dmr_soft_test.c"""
 import pytest
 
+from testlib import ROOT, need_path
 from testlib.cc import CProgram
 
 # src/services/dmr_demod.c:338 and fsk4.c:106 shift negative values left: undefined in ISO C, defined by GCC (manual,
@@ -39,18 +40,24 @@ TX = ('tx_direct', 'tx_private_gps', 'tx_key_fails', 'tx_engine', 'tx_repeater',
       'tx_data_repeater', 'tx_data_engine', 'api')
 
 
+@pytest.fixture
+def vocoder_checked_out():
+    """the soft DMR test links the vocoder submodule's AMBE frame code (the demodulator test does not)"""
+    need_path(ROOT / 'vocoder/c/ambe/ambe_frame.c', 'vocoder', 'the vocoder submodule is not checked out')
+
+
 @pytest.mark.parametrize('scenario', RX + TX + (
     pytest.param('rx_privacy', marks=pytest.mark.xfail(
         strict=True, reason='dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the '
                             'HR_C7000 engine drops PI bursts, hr_c7000.c:509-514, 843-845)')),
 ))
-def test_dmr_soft(check_c, scenario):
+def test_dmr_soft(check_c, vocoder_checked_out, scenario):
     check_c(SOFT, args=(scenario,))
 
 
 @pytest.mark.xfail(strict=True, reason='dmr_soft.c:983-988 copies data_req.count (up to 34) bursts into arrays of '
                                        'DMR_DATA_BURSTS_MAX (12) before checking the count: a stack overflow')
-def test_dmr_soft_engine_data_limit(check_c, compiler):
+def test_dmr_soft_engine_data_limit(check_c, compiler, vocoder_checked_out):
     if not compiler.sanitize:
         pytest.skip('the write past the arrays is seen only with the sanitizers')
     check_c(SOFT, args=('tx_data_engine_long',))

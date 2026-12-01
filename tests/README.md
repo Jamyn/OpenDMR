@@ -12,6 +12,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 |---|---|
 | `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings), blank and full channel banks, zone append, DTMF timing, DCS codes, the bands |
 | `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, the extra options (APRS Send via) |
+| `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
 | `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, and keypad lockout actions |

@@ -11,6 +11,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 |---|---|
 | `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings), DTMF timing, DCS codes, the bands |
 | `settings/` | the radio's own settings: kept over a power cycle, the extra options (APRS Send via) |
+| `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
 | `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |

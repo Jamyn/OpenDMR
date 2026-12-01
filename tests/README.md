@@ -61,12 +61,17 @@ The simulator models cuts between operations. The diagnostic reports intermediat
 CI's Ubuntu leg reports to Codecov which firmware lines the C tests run. To see it locally (`pip install gcovr`):
 
     OPENDMR_COVERAGE=1 python3 -m pytest --basetemp=/tmp/pt
-    gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' /tmp/pt
+    g="gcovr --root . --exclude tests/ --exclude tools/ --exclude .*_test\.c$ --exclude .*/test/"
+    $g --json-summary /tmp/first.json /tmp/pt
+    python3 tests/lib/testlib/coverage_baseline.py /tmp/first.json /tmp/pt
+    $g --json-summary /tmp/cov.json /tmp/pt && python3 tests/lib/testlib/coverage_summary.py /tmp/cov.json
 
-The Ubuntu job also uploads the `host-coverage` artifact. Open `index.html` for per-file line and branch
-coverage and `summary.md` for directory totals and the list of tracked firmware C files absent from the report.
-The CI job summary includes the directory table and progress toward 50% line coverage per tracked firmware C file.
-The artifact lists measured files below that target alongside the files absent from the report.
+`coverage_baseline.py` compiles the in-scope firmware files no test builds, so they count at 0% instead of
+dropping out of the total. The goals, reported at the top of `summary.md` and the CI job summary:
+(a) 70% of the lines in scope, (b) 80% of the lines in the high-value files (stored data, transmit, DMR,
+receive/scan/dual watch, text messages). `OUT_OF_SCOPE` and `HIGH_VALUE` in `coverage_summary.py` define both.
+The Ubuntu job uploads the `host-coverage` artifact: `index.html` per file, `summary.md` for the goals, a
+50%-per-file tracker and the files below it, most uncovered lines first.
 
 ## Hardware
 

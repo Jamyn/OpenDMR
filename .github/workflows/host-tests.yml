@@ -57,7 +57,11 @@ jobs:
         run: |
           report="$RUNNER_TEMP/host-coverage"
           mkdir -p "$report"
-          gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' \
+          gcovr() { command gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' "$@"; }
+          # in-scope files no test builds: compiled with --coverage so they count at 0%, not left out
+          gcovr --json-summary "$RUNNER_TEMP/first-pass.json" "$RUNNER_TEMP/pt"
+          python tests/lib/testlib/coverage_baseline.py "$RUNNER_TEMP/first-pass.json" "$RUNNER_TEMP/pt"
+          gcovr \
             --xml "$RUNNER_TEMP/coverage.xml" --html-details "$report/index.html" \
             --json-summary "$RUNNER_TEMP/coverage-summary.json" --print-summary "$RUNNER_TEMP/pt"
           python tests/lib/testlib/coverage_summary.py "$RUNNER_TEMP/coverage-summary.json" > "$report/summary.md"

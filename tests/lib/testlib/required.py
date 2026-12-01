@@ -41,6 +41,8 @@ REQUIRED = {
     'test_release': 'the release package',
     'test_sms_store': 'text messages kept in flash over reloads, full box, delete, send and acknowledgement',
     'test_dmr_ids': 'DMR ID database lookups: OpenGD77 formats, both flash areas, empty database, id_db.py format',
+    'test_dual_watch': 'dual watch scheduling, hold on a signal, PTT on the right path only, on/off, keys, panels',
+    'test_lockouts': 'scan lockouts: off/temp/permanent, the lockout list, saved VFO lockouts across a restart',
 }
 
 

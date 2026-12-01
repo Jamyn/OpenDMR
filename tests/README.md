@@ -15,8 +15,9 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
 | `display/` | what the screen shows from the receiver: the S meter scale, bars, and full, compact and thin drawing output |
 | `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
-| `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
+| `dual_watch/` | the dual watch: scheduling, hold on a signal, PTT path, on/off, keys and panels; back after a scan started from it (#198) |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
+| `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart |
 | `radio/` | transmit eligibility, refusal reasons and configured band limits |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement) and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |

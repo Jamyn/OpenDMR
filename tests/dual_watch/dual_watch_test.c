@@ -1,0 +1,1074 @@
+/*
+ * The dual watch screen (src/app/dual_watch.c) on the PC: the watch of two paths in turn, the hold on a signal, the
+ * PTT's path, turning it on and off, the keys and the panels drawn.
+ *
+ * Expected values come from the file's header comment (the spec): a dwell on each path (FM 135 ms, DMR 150 ms) after a
+ * 30 ms settle; a carrier or sync is checked for audio (FM 500 ms, DMR 1500 ms); a signal holds the path while it lasts
+ * and 3 s after; the PTT goes to the path heard last for 10 s after its signal, else to the selected path.
+ *
+ * dual_watch.c is included so its static functions are reached through dual_watch_screen. The UI, the home screen
+ * (channel or VFO), the codeplug and the radio are fakes that record what happened; drawing is logged as text.
+ * One scenario per process (argv[1]): the screen's state is static.
+ */
+#include <stdio.h>
+#include "../../src/app/dual_watch.c"
+
+static int failures;
+
+#define CHECK(cond, ...)                 \
+    do {                                 \
+        if (!(cond)) {                   \
+            printf("FAIL " __VA_ARGS__); \
+            printf("\n");                \
+            failures++;                  \
+        }                                \
+    } while (0)
+
+/* ---- the codeplug ---- */
+
+#define CHANNELS 16
+static codeplug_channel_t channels[CHANNELS + 1];
+static bool in_use[CHANNELS + 1];
+static codeplug_contact_t contacts[5];
+static codeplug_rx_group_t groups[2];
+
+static void set_channel(int n, uint8_t mode, uint32_t freq)
+{
+    codeplug_channel_t *c = &channels[n];
+
+    memset(c, 0, sizeof(*c));
+    snprintf(c->name, sizeof(c->name), "Chan%d", n);
+    c->rx_freq = c->tx_freq = freq;
+    c->mode = mode;
+    c->rx_tone = c->tx_tone = CODEPLUG_CSS_NONE;
+    in_use[n] = true;
+}
+
+bool codeplug_channel_in_use(int number)
+{
+    return (number > 0) && (number <= CHANNELS) && in_use[number];
+}
+bool codeplug_get_channel(int number, codeplug_channel_t *channel)
+{
+    if (!codeplug_channel_in_use(number)) {
+        return false;
+    }
+    memcpy(channel, &channels[number], sizeof(*channel));
+    return true;
+}
+bool codeplug_get_contact(int i, codeplug_contact_t *c)
+{
+    if ((i <= 0) || (i >= 5) || (contacts[i].id == 0)) {
+        return false;
+    }
+    *c = contacts[i];
+    return true;
+}
+bool codeplug_get_rx_group(int n, codeplug_rx_group_t *g)
+{
+    if ((n <= 0) || (n >= 2)) {
+        return false;
+    }
+    *g = groups[n];
+    return true;
+}
+const char *codeplug_mode_name(uint8_t m)
+{
+    return (m == CODEPLUG_MODE_DMR) ? "DMR" : "FM";
+}
+void codeplug_text_name(const char *n, int l, char *o, size_t s)
+{
+    size_t i = 0;
+
+    for (; (i + 1 < s) && ((int)i < l) && n[i] && ((uint8_t)n[i] != 0xFF); i++) {
+        o[i] = n[i];
+    }
+    if (s) {
+        o[i] = '\0';
+    }
+}
+
+/* ---- settings ---- */
+
+settings_t settings;
+static int saves;
+static bool changed;
+
+void settings_set_option(uint32_t bit, bool on)
+{
+    settings.bitfield_options = on ? (settings.bitfield_options | bit) : (settings.bitfield_options & ~bit);
+}
+void settings_changed(void)
+{
+    changed = true;
+}
+bool settings_save_if_changed(void)
+{
+    saves += changed ? 1 : 0;
+    changed = false;
+    return true;
+}
+
+/* ---- the home screen (channel or VFO) ---- */
+
+static int home_ref;           // channel_details_current_ref(): a channel, -1 / -2 VFO A / B, 0 none
+static codeplug_channel_t home_ch;
+static codeplug_channel_t vfos[2];
+static bool vfo_home;
+static int vfo_current;
+static int typed;
+static bool vfo_entry;
+static int selects, last_select, vfo_shows, vfo_leaves, sql_sets, last_sql, step_marks;
+static bool home_scanning;
+static void (*home_key)(const ui_event_t *ev); // what the home screen does with a key given to it
+static uint32_t target_id;                    // tx_target_get(): the home screen's target
+
+// The home screen shows ref: its channel as the codeplug has it, or the VFO
+static void home_on(int ref)
+{
+    home_ref = ref;
+    if (ref > 0) {
+        codeplug_get_channel(ref, &home_ch);
+        vfo_home = false;
+    } else if (ref < 0) {
+        vfo_current = -1 - ref;
+        memcpy(&home_ch, &vfos[vfo_current], sizeof(home_ch));
+        vfo_home = true;
+    }
+}
+
+static const codeplug_channel_t *home_channel_of_screen(void)
+{
+    return &home_ch;
+}
+const ui_screen_t channel_screen = {.channel = home_channel_of_screen};
+const ui_screen_t vfo_screen = {.channel = home_channel_of_screen};
+
+int channel_details_current_ref(void) { return home_ref; }
+int channel_screen_scanning(void) { return home_scanning ? 1 : 0; }
+int vfo_screen_scanning(void) { return 0; }
+bool channel_screen_select(int n)
+{
+    selects++;
+    last_select = n;
+    home_ref = n;
+    codeplug_get_channel(n, &home_ch); // the channel screen on it (the VFO screen still on top, if it was)
+    return true;
+}
+void channel_screen_set_squelch(uint8_t s)
+{
+    sql_sets++;
+    last_sql = s;
+    home_ch.sql = s;
+}
+int channel_screen_typed(void) { return typed; }
+int vfo_screen_current(void) { return vfo_current; }
+bool vfo_screen_is_home(void) { return vfo_home; }
+void vfo_screen_leave(void)
+{
+    vfo_leaves++;
+    vfo_home = false;
+}
+void vfo_screen_show(void)
+{
+    vfo_shows++;
+    home_on(-1 - settings.current_vfo_number);
+}
+codeplug_channel_t *vfo_screen_vfo(int v) { return &vfos[v & 1]; }
+bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *f) { (void)x, (void)y, (void)f; return vfo_entry; }
+void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const font_t *f, unsigned s, bool tx, int r)
+{
+    (void)x, (void)y, (void)fr, (void)f, (void)s, (void)tx, (void)r;
+    step_marks++;
+}
+bool vfo_screen_editing_tx(void) { return false; }
+unsigned vfo_screen_step(void) { return 0; }
+bool vfo_screen_typing(void) { return vfo_entry; }
+void tx_target_get(const codeplug_channel_t *c, tx_target_t *t)
+{
+    (void)c;
+    memset(t, 0, sizeof(*t));
+    t->id = target_id;
+}
+
+/* ---- the UI ---- */
+
+static int pops, keymaps, posted;
+static const ui_screen_t *pushed;
+static uint32_t timer_ms;
+
+bool ui_post(const ui_event_t *ev)
+{
+    posted += ((ev->type == UI_EVENT_DATA) && (ev->what & UI_DATA_DUAL_WATCH)) ? 1 : 0;
+    return true;
+}
+void ui_push(const ui_screen_t *screen, void *arg)
+{
+    (void)arg;
+    pushed = screen;
+}
+void ui_pop(void) { pops++; }
+void ui_timer_start(uint32_t ms) { timer_ms = ms; }
+// As ui.c: fn done by the screen under, then the dual watch back on top if keep() says so
+bool ui_under(bool (*fn)(void *), void *arg, bool (*keep)(void))
+{
+    (void)fn(arg);
+    return !keep || keep();
+}
+bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void))
+{
+    if (home_key) {
+        home_key(ev);
+    }
+    return !keep || keep();
+}
+keymap_action_t keymap_action(const ui_event_t *ev, uint8_t s)
+{
+    (void)ev, (void)s;
+    keymaps++;
+    return (keymap_action_t)0;
+}
+static bool locked;
+bool lock_screen_filter(const ui_event_t *ev) { (void)ev; return locked; }
+
+/* ---- the radio and DMR ---- */
+
+static uint32_t now;
+static bool audio, carrier, sync, scanning, receiving;
+static int tx_ids;
+static uint32_t last_tx_id;
+static int txs;
+static codeplug_channel_t tx_channel;
+static char tx_name[32];
+static bool call_on;
+static uint32_t call_source;
+static const char *caller_text = "";
+
+uint32_t systime_get_ms(void) { return now; }
+bool radio_audio_heard(void) { return audio; }
+bool radio_has_carrier(void) { return carrier; }
+bool dmr_has_sync(void) { return sync; }
+bool radio_is_receiving(void) { return receiving; }
+void radio_set_scanning(bool on) { scanning = on; }
+int radio_band_of(uint32_t f) { (void)f; return 1; }
+int radio_signal_dbm(void) { return -90; }
+void dmr_set_tx_id(uint32_t id)
+{
+    tx_ids++;
+    last_tx_id = id;
+}
+void tx_screen_open(const char *l, const char *t, const codeplug_channel_t *c)
+{
+    (void)l;
+    txs++;
+    snprintf(tx_name, sizeof(tx_name), "%s", t);
+    memcpy(&tx_channel, c, sizeof(tx_channel));
+}
+bool dmr_call(dmr_call_t *c)
+{
+    if (call_on) {
+        memset(c, 0, sizeof(*c));
+        c->source = call_source;
+    }
+    return call_on;
+}
+void dmr_ids_caller_text(uint32_t id, char *t, size_t s)
+{
+    (void)id;
+    snprintf(t, s, "%s", caller_text);
+}
+
+/* ---- drawing: a log of the text and icons, with where they went ---- */
+
+typedef struct {
+    char text[48];
+    int32_t y;
+} drawn_t;
+static drawn_t log_[256];
+static int logged;
+static int tx_icon_y[4];
+static int tx_icons;
+static char soft_left[24], soft_right[24];
+static bool hide_freq;
+
+static void log_text(const char *t, int32_t y)
+{
+    if (logged < (int)(sizeof(log_) / sizeof(log_[0]))) {
+        snprintf(log_[logged].text, sizeof(log_[logged].text), "%s", t);
+        log_[logged++].y = y;
+    }
+}
+
+void bottom_bar_draw_soft_keys(const char *l, const char *r)
+{
+    snprintf(soft_left, sizeof(soft_left), "%s", l);
+    snprintf(soft_right, sizeof(soft_right), "%s", r);
+}
+const char *bottom_bar_power_label(int level)
+{
+    static char b[8];
+
+    snprintf(b, sizeof(b), "P%d", level);
+    return b;
+}
+void draw_fill_rect(int32_t x, int32_t y, int32_t w, int32_t h, theme_colour_t c) { (void)x, (void)y, (void)w, (void)h, (void)c; }
+void draw_text(int32_t x, int32_t y, const char *t, const font_t *f, font_align_t a, theme_colour_t c)
+{
+    (void)x, (void)f, (void)a, (void)c;
+    log_text(t, y);
+}
+void draw_text_fitted(int32_t x, int32_t y, const char *t, const font_t *f, int32_t w, theme_colour_t c)
+{
+    (void)x, (void)f, (void)w, (void)c;
+    log_text(t, y);
+}
+bool extra_option(uint32_t b) { (void)b; return hide_freq; }
+int32_t font_draw_text(int32_t x, int32_t y, const char *t, const font_t *f, font_align_t a, uint16_t c)
+{
+    (void)f, (void)a, (void)c;
+    log_text(t, y);
+    return x + 10;
+}
+const font_t font_roboto14, font_roboto17, font_roboto20, font_roboto24_bold, font_roboto32_bold;
+int32_t font_text_width(const font_t *f, const char *t) { (void)f, (void)t; return 0; }
+int32_t icons_draw(int32_t x, int32_t y, icons_id_t i, theme_colour_t c)
+{
+    (void)c;
+    if ((i == ICONS_TX) && (tx_icons < 4)) {
+        tx_icon_y[tx_icons++] = y;
+    }
+    return x;
+}
+// As layout.c: the rows from the top, a removed one taking no room; the name's height
+int32_t layout_column(layout_row_t *r, int n, int g, int32_t t)
+{
+    for (int i = 0; i < n; i++) {
+        r[i].y = t;
+        t += r[i].removed ? 0 : r[i].height;
+    }
+    return r[g].height;
+}
+void layout_text(const char *t, const font_t *const *f, int n, int32_t x, int32_t y, int32_t w, int32_t h, theme_colour_t c)
+{
+    (void)f, (void)n, (void)x, (void)w, (void)h, (void)c;
+    log_text(t, y);
+}
+int8_t s_meter_bars(const s_meter_data_t *d) { (void)d; return 0; }
+void s_meter_draw(int32_t y, const s_meter_data_t *d) { (void)y, (void)d; }
+void s_meter_set_signal(s_meter_data_t *d, int dbm) { (void)d, (void)dbm; }
+void status_bar_draw(const status_bar_data_t *d) { (void)d; }
+const char *text(text_id_t id)
+{
+    switch (id) {
+        case TEXT_UI_OK: return "OK";
+        case TEXT_UI_DELETE: return "Delete";
+        case TEXT_UI_CLOSE: return "Close";
+        case TEXT_APRS_CHANNEL: return "Channel";
+        case TEXT_MENU: return "Menu";
+        case TEXT_UI_RX: return "RX";
+        case TEXT_UI_TX: return "TX";
+        default: return "";
+    }
+}
+uint16_t theme_colour(theme_colour_t c) { (void)c; return 0; }
+// As tones.c: "88.5Hz", DCS "D023N" / "D023I"
+void tones_format(uint16_t t, char *o, size_t s)
+{
+    if (t == CODEPLUG_CSS_NONE) {
+        snprintf(o, s, "None");
+    } else if (t & TONES_DCS) {
+        snprintf(o, s, "D%03X%c", t & TONES_DCS_CODE, (t & TONES_DCS_INVERTED) ? 'I' : 'N');
+    } else {
+        snprintf(o, s, "%u.%uHz", t / 10u, t % 10u);
+    }
+}
+
+/* ---- helpers ---- */
+
+#define FREQ_A 43300000u // 433.000 MHz (10 Hz units)
+#define FREQ_B 43302500u
+#define FREQ_C 14550000u
+
+static uint32_t listening(void)
+{
+    return dual_watch_screen.channel()->rx_freq;
+}
+
+static bool tick(uint32_t t)
+{
+    ui_event_t ev = {.type = UI_EVENT_TIMER};
+
+    now = t;
+    return dual_watch_screen.handle(&ev);
+}
+
+static bool key(ui_event_type_t type, uint8_t k, uint8_t modifiers)
+{
+    ui_event_t ev = {.type = type, .key = k, .modifiers = modifiers};
+
+    return dual_watch_screen.handle(&ev);
+}
+
+static void ptt(void)
+{
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0);
+}
+
+// Dual watch on with paths p0 / p1, sel the selected one (the home screen on it), entered at 1000 ms
+static void start(int p0, int p1, int sel)
+{
+    memset(&settings, 0, sizeof(settings));
+    settings_set_option(BIT_DUAL_WATCH, true);
+    settings_set_option(sel ? BIT_DW_TX_2 : BIT_DW_TX_1, true);
+    settings.dual_watch_path[0] = (int16_t)p0;
+    settings.dual_watch_path[1] = (int16_t)p1;
+    set_channel(1, CODEPLUG_MODE_FM, FREQ_A);
+    set_channel(2, CODEPLUG_MODE_FM, FREQ_B);
+    vfos[0] = channels[1];
+    vfos[0].rx_freq = vfos[0].tx_freq = FREQ_C;
+    vfos[1] = vfos[0];
+    vfos[1].rx_freq = vfos[1].tx_freq = FREQ_C + 2500u;
+    transmitted = false; // a fresh start, not back from an earlier case's transmission
+    now = 1000;
+}
+
+static void enter_on(int sel_ref)
+{
+    home_on(sel_ref);
+    dual_watch_screen.enter(NULL);
+}
+
+static void draw_now(void)
+{
+    logged = 0;
+    tx_icons = 0;
+    soft_left[0] = soft_right[0] = '\0';
+    dual_watch_screen.draw();
+}
+
+// The panel (0 upper, 1 lower) a y is in; -1: neither
+static int panel_of(int32_t y)
+{
+    for (int i = 0; i < 2; i++) {
+        int32_t top = PANEL_TOP + (i * PANEL_HEIGHT);
+
+        if ((y >= top) && (y < (top + PANEL_HEIGHT))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The panel a text was drawn in; -1: not drawn
+static int drawn_in(const char *t)
+{
+    for (int i = 0; i < logged; i++) {
+        if (strcmp(log_[i].text, t) == 0) {
+            return panel_of(log_[i].y);
+        }
+    }
+    return -1;
+}
+
+static int tx_panel(void)
+{
+    return (tx_icons == 1) ? panel_of(tx_icon_y[0]) : -2;
+}
+
+/* ---- the scenarios ---- */
+
+// Watched in turn: a dwell of 135 ms on an FM path, 150 ms on a DMR path; a same path twice: no switching
+static void alternate(void)
+{
+    start(1, 2, 0);
+    enter_on(1);
+    CHECK(scanning && (timer_ms == DW_TICK_MS), "enter: radio scanning (no RX beeps) and the tick started");
+    CHECK(listening() == FREQ_A, "enter: on the selected path A");
+    CHECK(!tick(1134) && (listening() == FREQ_A), "FM: still on A at 134 ms");
+    CHECK(tick(1135) == false && (listening() == FREQ_B), "FM: on B at 135 ms");
+    CHECK(listening() == FREQ_B && !tick(1269), "FM: still on B at 134 ms");
+    (void)tick(1270);
+    CHECK(listening() == FREQ_A, "FM: back on A after B's dwell");
+
+    // DMR dwell; the dwell of each path is its own mode's
+    start(1, 2, 0);
+    channels[1].mode = CODEPLUG_MODE_DMR;
+    enter_on(1);
+    (void)tick(1149);
+    CHECK(listening() == FREQ_A, "DMR: still on A at 149 ms");
+    (void)tick(1150);
+    CHECK(listening() == FREQ_B, "DMR: on B at 150 ms");
+    (void)tick(1150 + 135);
+    CHECK(listening() == FREQ_A, "FM path B after a DMR path A: its own 135 ms dwell");
+
+    // the same path on both: one path watched, never switched
+    start(1, 1, 0);
+    enter_on(1);
+    for (uint32_t t = 1010; t <= 3000; t += 10) {
+        (void)tick(t);
+        if ((listening() != FREQ_A) || (current != 0)) { // one path watched: never retuned to its copy
+            CHECK(false, "the same path twice: switched at %lu", (unsigned long)t);
+            break;
+        }
+    }
+    // a signal without audio on it: checked, then watching again on the same path
+    carrier = true;
+    (void)tick(3010);
+    (void)tick(3510);
+    carrier = false;
+    (void)tick(3520);
+    CHECK(listening() == FREQ_A && (state == STATE_WATCHING), "the same path twice: back to watching it");
+
+    dual_watch_screen.leave();
+    CHECK(!scanning, "leave: the radio scanning flag cleared (receive beeps again)");
+}
+
+// A carrier (FM) or sync (DMR) seen: checked for audio, FM 500 ms, DMR 1500 ms, then on to the other path
+static void checking(void)
+{
+    start(1, 2, 0);
+    enter_on(1);
+    carrier = true;
+    (void)tick(1029);
+    CHECK(state == STATE_WATCHING, "a carrier in the first 30 ms (settling) is not looked at");
+    CHECK(tick(1030) && (state == STATE_CHECKING), "a carrier after the settle: checked (and redrawn)");
+    (void)tick(1300);
+    CHECK(listening() == FREQ_A, "checking: stays on A past its dwell");
+    (void)tick(1529);
+    CHECK(listening() == FREQ_A, "checking: still on A at 499 ms");
+    carrier = false;
+    (void)tick(1530);
+    CHECK(listening() == FREQ_B && (state == STATE_WATCHING), "checking without audio: on to B at 500 ms");
+
+    // a carrier, then the audio opens: received
+    start(1, 2, 0);
+    enter_on(1);
+    carrier = true;
+    (void)tick(1030);
+    audio = true;
+    (void)tick(1040);
+    CHECK(state == STATE_RECEIVING, "checking, then audio: receiving");
+    audio = carrier = false;
+
+    // DMR: an FM carrier alone is not a DMR signal; sync is, checked 1500 ms
+    start(1, 2, 0);
+    channels[1].mode = CODEPLUG_MODE_DMR;
+    enter_on(1);
+    carrier = true;
+    (void)tick(1040);
+    CHECK(state == STATE_WATCHING, "DMR path: a carrier alone is not checked");
+    carrier = false;
+    sync = true;
+    (void)tick(1050);
+    CHECK(state == STATE_CHECKING, "DMR path: sync is checked");
+    (void)tick(1050 + 1499);
+    CHECK(listening() == FREQ_A, "DMR checking: still on A at 1499 ms");
+    sync = false;
+    (void)tick(1050 + 1500);
+    CHECK(listening() == FREQ_B, "DMR checking without audio: on to B at 1500 ms");
+}
+
+// Audio on a path: it is held while the audio lasts and 3 s after it, then the watch goes on
+static void hold(void)
+{
+    start(1, 2, 0);
+    enter_on(1);
+    (void)tick(1135); // on B
+    audio = true;
+    CHECK(!tick(1164) && (state == STATE_WATCHING), "audio on B in its 30 ms settle: not looked at yet");
+    CHECK(tick(1165) && (state == STATE_RECEIVING), "audio on B: receiving, redrawn");
+    for (uint32_t t = 1175; t <= 2000; t += 10) {
+        (void)tick(t);
+    }
+    CHECK(listening() == FREQ_B, "audio lasting: held on B");
+    CHECK(tick(2400), "receiving: redrawn at least every 250 ms (the S meter)");
+    audio = false;
+    CHECK(tick(2410) && (state == STATE_HANG), "audio gone: the hang, redrawn");
+    (void)tick(2400 + 2999);
+    CHECK(listening() == FREQ_B && (state == STATE_HANG), "held on B at 2999 ms after the audio");
+    (void)tick(2400 + 3000);
+    CHECK(listening() == FREQ_B && (state == STATE_WATCHING), "watching again 3 s after the audio, from B");
+    (void)tick(2400 + 3000 + 135);
+    CHECK(listening() == FREQ_A, "the watch goes on: A after B's dwell");
+
+    // audio again during the hang: the hang starts over
+    start(1, 2, 0);
+    enter_on(1);
+    audio = true;
+    (void)tick(1040);
+    (void)tick(1050);
+    audio = false;
+    (void)tick(1060);
+    (void)tick(3000);
+    audio = true;
+    (void)tick(3010);
+    CHECK(state == STATE_RECEIVING, "audio during the hang: receiving again");
+    audio = false;
+    (void)tick(3020);
+    (void)tick(3010 + 2999);
+    CHECK(state == STATE_HANG && (listening() == FREQ_A), "the hang counted from the last audio");
+}
+
+// Audio heard on B (several ticks), then silence; returns when the hang is over (watching, from B)
+static uint32_t heard_on_b(void)
+{
+    (void)tick(1135); // on B
+    audio = true;
+    for (uint32_t t = 1170; t <= 1500; t += 10) {
+        (void)tick(t);
+    }
+    audio = false;
+    (void)tick(1510);
+    (void)tick(1500 + DW_HANG_MS);
+    return 1500;
+}
+
+// The settings as before a transmission: a PTT under the dual watch changes and saves none of them
+static settings_t settings_before;
+static void settings_mark(void)
+{
+    settings_before = settings;
+    changed = false;
+    saves = 0;
+}
+static bool settings_untouched(void)
+{
+    return !changed && (saves == 0) && (memcmp(&settings, &settings_before, sizeof(settings)) == 0);
+}
+
+// The PTT: the path heard last for 10 s after its signal, else the selected path; never the other one
+static void ptt_path(void)
+{
+    // nothing heard: the selected path, even when the watch is on the other one
+    start(1, 2, 0);
+    enter_on(1);
+    (void)tick(1135);
+    CHECK(listening() == FREQ_B, "before the PTT: the watch on B");
+    settings_mark();
+    ptt();
+    CHECK(txs == 1, "PTT: transmitted once (%d)", txs);
+    CHECK((tx_channel.rx_freq == FREQ_A) && (listening() == FREQ_A),
+          "PTT, nothing heard: on the selected path A, not B (tx %lu, radio %lu)", (unsigned long)tx_channel.rx_freq,
+          (unsigned long)listening());
+    CHECK(strcmp(tx_name, "Chan1") == 0, "PTT: the transmit screen names path A (%s)", tx_name);
+    CHECK(state == STATE_HANG, "after the PTT: staying on that path for the answer");
+
+    // back from the transmit screen: on the transmit path, 3 s for the answer, then watching
+    now = 5000;
+    dual_watch_screen.enter(NULL);
+    CHECK(listening() == FREQ_A && (state == STATE_HANG), "back from TX: on its path, in the hang");
+    (void)tick(5000 + 2999);
+    CHECK(listening() == FREQ_A && (state == STATE_HANG), "back from TX: held 2999 ms");
+    (void)tick(5000 + 3000);
+    CHECK(state == STATE_WATCHING, "back from TX: watching after 3 s");
+    CHECK(settings_untouched(), "PTT on the selected path and back: the settings changed or saved");
+
+    // heard on B: the answer goes to B within 10 s of its signal, with the watch on A
+    start(1, 2, 0);
+    enter_on(1);
+    txs = 0;
+    uint32_t signal = heard_on_b();
+    (void)tick(signal + DW_HANG_MS + 135);
+    CHECK(listening() == FREQ_A, "after B's hang: the watch back on A");
+    now = signal + DW_FOLLOW_MS - 1;
+    settings_mark();
+    ptt();
+    CHECK((txs == 1) && (tx_channel.rx_freq == FREQ_B) && (listening() == FREQ_B),
+          "PTT 9.999 s after B's signal: on B, the answer (tx %lu)", (unsigned long)tx_channel.rx_freq);
+    CHECK(strcmp(tx_name, "Chan2") == 0, "PTT on B: the transmit screen names B (%s)", tx_name);
+    now += 4000;
+    dual_watch_screen.enter(NULL); // back from the transmit screen
+    CHECK((selected() == 0) && (listening() == FREQ_B), "back from TX on B: on B, A still the selected path");
+    CHECK(settings_untouched(), "PTT on the other path and back: the settings changed or saved");
+
+    // more than 10 s after: the selected path again
+    start(1, 2, 0);
+    enter_on(1);
+    txs = 0;
+    signal = heard_on_b();
+    (void)tick(signal + DW_FOLLOW_MS - 20); // the watch goes on meanwhile
+    (void)tick(signal + DW_FOLLOW_MS - 10);
+    now = signal + DW_FOLLOW_MS;
+    ptt();
+    CHECK((txs == 1) && (tx_channel.rx_freq == FREQ_A), "PTT 10 s after B's signal: on the selected A (tx %lu)",
+          (unsigned long)tx_channel.rx_freq);
+
+    // while receiving on B: on B
+    start(1, 2, 0);
+    enter_on(1);
+    txs = 0;
+    (void)tick(1135);
+    audio = true;
+    (void)tick(1170);
+    ptt();
+    audio = false;
+    CHECK((txs == 1) && (tx_channel.rx_freq == FREQ_B), "PTT while receiving on B: on B (tx %lu)",
+          (unsigned long)tx_channel.rx_freq);
+
+    // the same path twice: the selected one
+    start(2, 2, 1);
+    enter_on(2);
+    txs = 0;
+    ptt();
+    CHECK((txs == 1) && (tx_channel.rx_freq == FREQ_B), "the same path twice: PTT on it");
+
+    // the keys locked, or not a press: no transmission
+    start(1, 2, 0);
+    enter_on(1);
+    txs = 0;
+    locked = true;
+    ptt();
+    locked = false;
+    (void)key(UI_EVENT_KEY_RELEASE, UI_KEY_PTT, 0);
+    (void)key(UI_EVENT_KEY_LONG, UI_KEY_PTT, 0);
+    CHECK(txs == 0, "PTT locked, released or held: %d transmissions, expected none", txs);
+}
+
+// A DMR path's TX ID: the selected one's from the home screen's target; the other's from its contact or RX group
+static void tx_id(void)
+{
+    contacts[2] = (codeplug_contact_t){.id = 91, .call_type = CODEPLUG_CALL_GROUP};
+    contacts[3] = (codeplug_contact_t){.id = 2345678, .call_type = CODEPLUG_CALL_PRIVATE};
+    contacts[4] = (codeplug_contact_t){.id = 3100, .call_type = CODEPLUG_CALL_GROUP};
+    groups[1].contacts[0] = 4;
+    groups[1].contact_count = 1;
+
+    // B with a group contact
+    start(1, 3, 0);
+    set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
+    channels[3].contact = 2;
+    enter_on(1);
+    tx_ids = 0;
+    (void)tick(1135);
+    CHECK((listening() == FREQ_B) && (tx_ids == 1) && (last_tx_id == 91), "B's contact TG 91 as the TX ID (%lu)",
+          (unsigned long)last_tx_id);
+
+    // a private contact: the private call flag in the top byte
+    start(1, 3, 0);
+    set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
+    channels[3].contact = 3;
+    enter_on(1);
+    (void)tick(1135);
+    CHECK(last_tx_id == (2345678u | ((uint32_t)TX_TARGET_PC_FLAG << 24)), "B's private contact: %08lx",
+          (unsigned long)last_tx_id);
+
+    // only an RX group: its first contact; neither: TG 9
+    start(1, 3, 0);
+    set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
+    channels[3].rx_group_list = 1;
+    enter_on(1);
+    (void)tick(1135);
+    CHECK(last_tx_id == 3100, "B's RX group: its first contact (%lu)", (unsigned long)last_tx_id);
+    start(1, 3, 0);
+    set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
+    enter_on(1);
+    (void)tick(1135);
+    CHECK(last_tx_id == 9, "B with no contact: TG 9 (%lu)", (unsigned long)last_tx_id);
+    draw_now();
+    CHECK(drawn_in("TS1  TG 9") == 1, "B's panel: TS1 TG 9");
+
+    // the selected DMR path: the home screen's target, not set again by the dual watch
+    start(3, 1, 0);
+    set_channel(3, CODEPLUG_MODE_DMR, FREQ_A);
+    channels[3].flag2 = 0x40;
+    target_id = 777;
+    enter_on(3);
+    tx_ids = 0;
+    (void)tick(1150);
+    (void)tick(1150 + 135); // back on the selected A
+    CHECK((listening() == FREQ_A) && (tx_ids == 0), "the selected path: its TX ID is the home screen's (%d set)",
+          tx_ids);
+    draw_now();
+    CHECK(drawn_in("TS2  TG 777") == 0, "the selected path's panel: TS2 and the home screen's target");
+    target_id = 0;
+}
+
+// On and off: the quick menu, SK2 + the right key; the paths when turned on
+static void on_off(void)
+{
+    // the first time: the home screen's VFO A on top, VFO B the other
+    start(0, 0, 0);
+    memset(&settings, 0, sizeof(settings));
+    set_channel(5, CODEPLUG_MODE_FM, FREQ_B);
+    saves = 0;
+    dual_watch_set(true);
+    CHECK(dual_watch_is_on() && (saves == 1), "turned on: on and saved (%d)", saves);
+    CHECK(dual_watch_show() && (pushed == &dual_watch_screen), "turned on: the screen shown");
+    enter_on(-1);
+    CHECK((settings.dual_watch_path[0] == -1) && (settings.dual_watch_path[1] == -2) && (selected() == 0),
+          "first time from VFO A: paths %d / %d, selected %d", settings.dual_watch_path[0],
+          settings.dual_watch_path[1], selected());
+    CHECK(listening() == FREQ_C, "first time from VFO A: listening on VFO A");
+
+    // the first time from a channel: VFO A the other
+    memset(&settings, 0, sizeof(settings));
+    dual_watch_set(true);
+    enter_on(5);
+    CHECK((settings.dual_watch_path[0] == 5) && (settings.dual_watch_path[1] == -1),
+          "first time from channel 5: paths %d / %d", settings.dual_watch_path[0], settings.dual_watch_path[1]);
+
+    // again later from channel 7: on top, the other of the last time below
+    memset(&settings, 0, sizeof(settings));
+    settings.dual_watch_path[0] = 1;
+    settings.dual_watch_path[1] = 2;
+    settings_set_option(BIT_DW_TX_2, true); // 2 was selected
+    set_channel(1, CODEPLUG_MODE_FM, FREQ_A);
+    set_channel(2, CODEPLUG_MODE_FM, FREQ_B);
+    set_channel(7, CODEPLUG_MODE_FM, FREQ_C);
+    dual_watch_set(true);
+    enter_on(7);
+    CHECK((settings.dual_watch_path[0] == 7) && (settings.dual_watch_path[1] == 1) && (selected() == 0),
+          "on again from 7: paths %d / %d, selected %d", settings.dual_watch_path[0], settings.dual_watch_path[1],
+          selected());
+    // on again from the other one of the last time: the selected one of the last time below
+    memset(&settings, 0, sizeof(settings));
+    settings.dual_watch_path[0] = 1;
+    settings.dual_watch_path[1] = 2;
+    settings_set_option(BIT_DW_TX_2, true);
+    dual_watch_set(true);
+    enter_on(1);
+    CHECK((settings.dual_watch_path[0] == 1) && (settings.dual_watch_path[1] == 2),
+          "on again from 1: paths %d / %d", settings.dual_watch_path[0], settings.dual_watch_path[1]);
+    // turned on when on: the paths stay
+    dual_watch_set(true);
+    home_on(7);
+    dual_watch_screen.enter(NULL);
+    CHECK((settings.dual_watch_path[0] == 7) && (settings.dual_watch_path[1] == 2),
+          "on when on, home on 7: the selected path follows it (%d / %d)", settings.dual_watch_path[0],
+          settings.dual_watch_path[1]);
+    // no channel shown: nothing changed
+    home_ref = 0;
+    dual_watch_screen.enter(NULL);
+    CHECK(settings.dual_watch_path[0] == 7, "no channel shown: the paths kept");
+
+    // SK2 + the right key: off, saved, back to the home screen; the right key shows Close while SK2 is held
+    start(1, 2, 0);
+    enter_on(1);
+    pops = keymaps = saves = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_SK2, 0);
+    draw_now();
+    CHECK(strcmp(soft_right, "Close") == 0, "SK2 held: the right soft key says Close (%s)", soft_right);
+    (void)key(UI_EVENT_KEY_RELEASE, UI_KEY_SK2, 0);
+    draw_now();
+    CHECK(strcmp(soft_right, "VFO") == 0, "SK2 released: the right soft key says VFO (%s)", soft_right);
+    locked = true;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_RED, UI_MODIFIER_SK2);
+    locked = false;
+    CHECK(dual_watch_is_on() && (pops == 0), "SK2 + right key locked: stays on");
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_RED, UI_MODIFIER_SK2);
+    CHECK(!dual_watch_is_on() && !(settings.bitfield_options & BIT_DUAL_WATCH), "SK2 + right key: turned off");
+    CHECK((pops == 1) && (saves == 1), "SK2 + right key: back to the home screen (%d pops), saved (%d)", pops, saves);
+    (void)key(UI_EVENT_KEY_RELEASE, UI_KEY_RED, UI_MODIFIER_SK2);
+    CHECK((keymaps == 3) && (pops == 1), "SK2 + right key: the keymap sees each event (%d), one pop", keymaps);
+    pushed = NULL;
+    CHECK(!dual_watch_show() && (pushed == NULL), "off: the screen not shown");
+}
+
+// UP / DOWN select a path, the home screen goes to it; other keys are the home screen's
+static int new_home; // the channel the home screen goes to on a key
+static void home_goes(const ui_event_t *ev)
+{
+    (void)ev;
+    if (new_home) {
+        home_on(new_home);
+    }
+}
+static void home_scans(const ui_event_t *ev)
+{
+    (void)ev;
+    home_scanning = true;
+}
+
+static void keys(void)
+{
+    start(1, 2, 0);
+    enter_on(1);
+    selects = 0;
+    CHECK(key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0) && (selected() == 1), "DOWN: the lower path selected");
+    CHECK((selects == 1) && (last_select == 2) && (home_ref == 2), "DOWN: the home screen on channel 2");
+    CHECK(!key(UI_EVENT_KEY_RELEASE, UI_KEY_DOWN, 0) && (selects == 1), "DOWN released: nothing more");
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK(selects == 1, "DOWN on the lower path: nothing");
+    txs = 0;
+    ptt();
+    CHECK((txs == 1) && (tx_channel.rx_freq == FREQ_B), "PTT after DOWN: on the newly selected B");
+
+    // with SK1, or a number being typed: the home screen's key
+    start(1, 2, 0);
+    enter_on(1);
+    selects = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, UI_MODIFIER_SK1);
+    typed = 3;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    draw_now();
+    CHECK(drawn_in("-> 3") == 0, "typing a channel number: shown on the selected panel");
+    CHECK(strcmp(soft_left, "OK") == 0 && strcmp(soft_right, "Delete") == 0, "typing: OK / Delete soft keys");
+    typed = 0;
+    CHECK((selects == 0) && (selected() == 0), "SK1 + DOWN, DOWN while typing: no path selected");
+
+    // a key the home screen takes and changes the channel: the selected path follows, listened to at once
+    set_channel(4, CODEPLUG_MODE_FM, FREQ_C);
+    (void)tick(1135);
+    CHECK(listening() == FREQ_B, "before the key: the watch on B");
+    home_key = home_goes;
+    new_home = 4;
+    CHECK(key(UI_EVENT_KEY_PRESS, UI_KEY_1, 0), "a home screen key: kept on top, redrawn");
+    CHECK((settings.dual_watch_path[0] == 4) && (listening() == FREQ_C), "the home screen on 4: path A is 4, tuned");
+    new_home = 0;
+    (void)tick(1200);
+    CHECK(key(UI_EVENT_ROTARY, 0, 0) && (listening() == FREQ_C), "the knob: the home screen's, unchanged: no retune");
+    // the scan started there: paused, not kept on top (#198)
+    home_key = home_scans;
+    CHECK(!key(UI_EVENT_KEY_PRESS, UI_KEY_UP, UI_MODIFIER_SK1) && !dual_watch_is_on(), "a scan started: paused");
+    CHECK(settings.bitfield_options & BIT_DUAL_WATCH, "a scan started: the option kept on");
+    home_scanning = false;
+    home_key = NULL;
+    dual_watch_scan_ended();
+    CHECK((posted == 1) && dual_watch_is_on(), "the scan ended: on again");
+    enter_on(4);
+    (void)tick(1200 + 135);
+    CHECK(listening() == FREQ_B, "after the scan: the watch alternates again");
+
+    // other events
+    ui_event_t other = {.type = UI_EVENT_NOTICE};
+    CHECK(!dual_watch_screen.handle(&other), "an unknown event: not taken");
+    channels[2].rx_freq = FREQ_B + 5000u;
+    ui_event_t data = {.type = UI_EVENT_DATA, .what = UI_DATA_DUAL_WATCH};
+    CHECK(dual_watch_screen.handle(&data), "a data event: redrawn");
+    CHECK(paths[1].channel.rx_freq == FREQ_B + 5000u, "a data event: the paths read again");
+}
+
+// The other path selected with a VFO; a channel's squelch changed on the home screen kept (#175)
+static void vfo_and_squelch(void)
+{
+    start(1, -2, 0);
+    enter_on(1);
+    vfo_shows = vfo_leaves = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((settings.current_vfo_number == 1) && (vfo_shows == 1) && vfo_home, "DOWN to VFO B: the VFO screen on B");
+    CHECK(paths[1].vfo && (paths[1].channel.rx_freq == vfos[1].rx_freq), "DOWN to VFO B: path B is VFO B");
+    draw_now();
+    CHECK(drawn_in("VFO") == 1 && drawn_in("VFO B") == 1, "VFO B's panel: VFO, its name");
+    CHECK(strcmp(soft_right, "Channel") == 0, "the VFO home screen: the right key goes to the channel (%s)",
+          soft_right);
+    CHECK(step_marks == 1, "the selected VFO: its step marks under the edited frequency (%d)", step_marks);
+    vfo_entry = true;
+    draw_now();
+    CHECK(strcmp(soft_left, "OK") == 0, "typing a VFO frequency: OK / Delete");
+    vfo_entry = false;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK((last_select == 1) && (vfo_leaves == 1) && !vfo_home, "UP to channel 1: the channel screen again");
+
+    // the squelch of channel 1 changed on the home screen: kept when the other path is selected, given back
+    start(1, 2, 0);
+    channels[1].sql = 3;
+    enter_on(1);
+    home_ch.sql = 11; // changed with the keys there (50 %)
+    ui_event_t data = {.type = UI_EVENT_DATA};
+    (void)dual_watch_screen.handle(&data);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK(paths[0].channel.sql == 11, "the squelch of A kept while B is selected (%u)", paths[0].channel.sql);
+    draw_now();
+    CHECK(drawn_in("50%") == 0, "A's panel: its squelch 50 %%");
+    sql_sets = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK((sql_sets == 1) && (last_sql == 11), "UP to A: the home screen given its squelch back (%d, %d)", sql_sets,
+          last_sql);
+
+    // VFO A selected already on VFO A: no settings change, no new screen
+    start(-1, 1, 0);
+    vfo_current = 0;
+    enter_on(-1);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    vfo_shows = 0;
+    vfo_home = true;
+    vfo_current = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK(vfo_shows == 0 && settings.current_vfo_number == 0, "UP to VFO A on VFO A: nothing to change");
+}
+
+// The panels: the PTT tag on the transmit path only, the header, the tones, a caller
+static void panels(void)
+{
+    start(1, 2, 0);
+    channels[1].rx_tone = channels[1].tx_tone = 885;
+    channels[2].tx_tone = 885;
+    channels[2].rx_tone = 1000;
+    enter_on(1);
+    draw_now();
+    CHECK(tx_panel() == 0, "nothing heard: the PTT tag on the selected upper panel only (%d)", tx_panel());
+    CHECK(drawn_in("CH 1") == 0 && drawn_in("CH 2") == 1, "the headers CH 1 / CH 2");
+    CHECK(drawn_in("Chan1") == 0 && drawn_in("Chan2") == 1, "the names, large");
+    CHECK(drawn_in("CT 88.5") == 0, "the same CTCSS both ways: CT 88.5");
+    CHECK(drawn_in("T 88.5  R 100.0") == 1, "different tones: T 88.5  R 100.0");
+    CHECK(drawn_in("433.00000") == 0 && drawn_in("RX") == 0, "the frequencies shown");
+    CHECK(strcmp(soft_left, "Menu") == 0 && strcmp(soft_right, "VFO") == 0, "soft keys Menu / VFO");
+
+    // heard on B: the PTT tag on B
+    uint32_t signal = heard_on_b();
+    (void)tick(signal + DW_HANG_MS + 135);
+    draw_now();
+    CHECK(tx_panel() == 1, "B heard last: the PTT tag on the lower panel only (%d)", tx_panel());
+
+    // the frequencies hidden: a channel without them; tones one way only, DCS, none
+    start(1, 2, 0);
+    channels[1].tx_tone = 885;
+    channels[2].rx_tone = 1000;
+    enter_on(1);
+    hide_freq = true;
+    draw_now();
+    hide_freq = false;
+    CHECK(drawn_in("433.00000") == -1 && drawn_in("RX") == -1, "the frequencies hidden on a channel");
+    CHECK(drawn_in("T 88.5") == 0 && drawn_in("R 100.0") == 1, "a tone one way: T 88.5 / R 100.0");
+    start(1, 2, 0);
+    channels[1].rx_tone = channels[1].tx_tone = TONES_DCS | 0x023;
+    enter_on(1);
+    draw_now();
+    CHECK(drawn_in("D023N") == 0, "the same DCS both ways: D023N alone");
+
+    // a DMR call heard on A: the caller's callsign large, the name in the header, its ID on the right
+    start(1, 2, 0);
+    channels[1].mode = CODEPLUG_MODE_DMR;
+    channels[1].libre_dmr_power = 4;
+    enter_on(1);
+    audio = true;
+    (void)tick(1040);
+    call_on = true;
+    call_source = 3021234;
+    caller_text = "VA3XYZ John";
+    draw_now();
+    CHECK(drawn_in("VA3XYZ") == 0 && drawn_in("Chan1") == 0 && drawn_in("ID 3021234") == 0,
+          "a known caller: callsign large, the path's name in the header, the ID");
+    CHECK(tx_panel() == 0, "receiving on A: the PTT tag on A");
+    caller_text = "";
+    draw_now();
+    CHECK(drawn_in("3021234") == 0 && drawn_in("DMR  P3") == 0, "an unknown caller: the ID large, mode and power");
+    call_on = false;
+    audio = false;
+}
+
+int main(int argc, char **argv)
+{
+    static const struct {
+        const char *name;
+        void (*fn)(void);
+    } scenarios[] = {
+        {"alternate", alternate}, {"checking", checking}, {"hold", hold},   {"ptt_path", ptt_path},
+        {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
+        {"panels", panels},
+    };
+
+    for (size_t i = 0; (argc == 2) && (i < sizeof(scenarios) / sizeof(scenarios[0])); i++) {
+        if (strcmp(argv[1], scenarios[i].name) == 0) {
+            scenarios[i].fn();
+            if (failures) {
+                printf("%s: %d checks failed\n", argv[1], failures);
+                return 1;
+            }
+            printf("%s: all checks passed\n", argv[1]);
+            return 0;
+        }
+    }
+    printf("usage: dual_watch_test <scenario>\n");
+    return 2;
+}

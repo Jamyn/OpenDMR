@@ -14,7 +14,7 @@ SRC = os.path.join(HERE, '..', '..', 'src')
 GCC = os.environ.get('GCC', 'C:/msys64/ucrt64/bin/gcc.exe' if os.name == 'nt' else 'gcc')
 INCLUDES = ['config', 'hal', 'drivers', 'services', 'app', 'ui', 'ui/text', 'freertos/include',
             'freertos/portable/CK803']
-SOURCES = ['app/keymap.c', 'services/custom_data.c', 'drivers/flash.c']
+SOURCES = ['app/keymap.c', 'services/custom_data.c', 'services/nxdn_id.c', 'drivers/flash.c']
 
 
 def main():

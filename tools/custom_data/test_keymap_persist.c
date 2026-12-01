@@ -13,11 +13,17 @@
 #include "flashsim.h"
 #include "custom_data.h"
 #include "keymap.h"
+#include "nxdn_id.h"
 
 const char *text(text_id_t id) // keymap_format() only
 {
     (void)id;
     return "";
+}
+
+uint32_t codeplug_get_dmr_id(void) // nxdn_id_get() only, not called
+{
+    return 0;
 }
 
 #define AREA        (FLASH_WINDOW_BASE + 0x20000)
@@ -124,10 +130,15 @@ static void blocks_then_bytes(void) // other bytes after the last block (#124)
 // va3bpf/OpenDMR#223, SK1 and SK2 back to FM radio after a power cycle on 0.10.1: the reporter's area had two stray
 // bytes right after the NXDN ID block, where the free slot starts, erased after them (#223, 2026-11-28 18:42). Their
 // values weren't published; any two non-0xFF bytes do it. Expected (same comment): the key saved, the NXDN ID kept
+#define NXDN_ID 12345
 static void nxdn_id_then_two_bytes(void)
 {
+    static const uint8_t record[4] = {1, 0, NXDN_ID & 0xFF, NXDN_ID >> 8}; // nxdn_id.c: version 1, 0, the ID (LE)
+    uint32_t at = block(FIRST, CUSTOM_DATA_TYPE_BOOT_IMAGE, BOOT_LENGTH, 0x55);
+
     header();
-    kept_end = block(block(FIRST, CUSTOM_DATA_TYPE_BOOT_IMAGE, BOOT_LENGTH, 0x55), CUSTOM_DATA_TYPE_NXDN_ID, 8, 0x22);
+    kept_end = block(at, CUSTOM_DATA_TYPE_NXDN_ID, sizeof(record), 0);
+    memcpy(area() + at + 8, record, sizeof(record));
     area()[kept_end] = 0x5A;
     area()[kept_end + 1] = 0x00;
 }
@@ -305,6 +316,8 @@ static void side_key(const start_t *s, uint8_t key, const char *name)
     CHECK(memcmp(before, area(), kept_end) == 0, "%s: the blocks before the keymap changed", s->name);
     CHECK(memcmp(before + AREA_SIZE, area() + AREA_SIZE, 64) == 0, "%s: written past the area", s->name);
     CHECK(s->in_place || sound(), "%s: after saving, the chain doesn't end at a free slot with the rest erased", s->name);
+    CHECK((s->make != nxdn_id_then_two_bytes) || (nxdn_id_stored() == NXDN_ID),
+          "%s: after saving %s, the NXDN ID reads %u, expected %u", s->name, name, (unsigned)nxdn_id_stored(), NXDN_ID);
 }
 
 static void both_and_twice(const start_t *s)

@@ -1,0 +1,56 @@
+"""DMR received and sent in software: src/services/dmr_demod.c (4FSK from the discriminator: the time line, the
+bursts' bits) and src/services/dmr_soft.c (the calls, the data, the transmitter), against a DMR signal made here from
+ETSI TS 102 361-1 (tests/dmrsoft/dmr_signal.c). The C tests are tests/dmrsoft/dmr_demod_test.c and dmr_soft_test.c"""
+import pytest
+
+from testlib.cc import CProgram
+
+# src/services/dmr_demod.c:338 and fsk4.c:106 shift negative values left: undefined in ISO C, defined by GCC (manual,
+# "Integers implementation"), which builds the firmware: not a bug (tests/nxdn/test_loopback.py has it too)
+NO_SHIFT_BASE = ('-fno-sanitize=shift-base',)
+
+DEMOD = CProgram('dmr_demod', sources=('tests/dmrsoft/dmr_demod_test.c', 'tests/dmrsoft/dmr_signal.c',
+                                       'src/services/dmr_demod.c', 'src/services/fsk4.c', 'src/services/dmr_l2.c',
+                                       'src/services/crc.c'),
+                 includes=('tests/dmrsoft', 'src/services'),
+                 flags=NO_SHIFT_BASE)
+
+
+@pytest.mark.parametrize('scenario', ('clean', 'offset', 'level', 'kinds', 'noise', 'lost', 'relock', 'late',
+                                      'rebase'))
+def test_dmr_demod(check_c, scenario):
+    check_c(DEMOD, args=(scenario,))
+
+
+SOFT = CProgram('dmr_soft', sources=('tests/dmrsoft/dmr_soft_test.c', 'tests/dmrsoft/dmr_signal.c',
+                                     'src/services/dmr_soft.c', 'src/services/dmr_demod.c', 'src/services/fsk4.c',
+                                     'src/services/dmr_l2.c', 'src/services/crc.c', 'src/services/dmr_data.c',
+                                     'vocoder/c/ambe/ambe_frame.c', 'vocoder/c/ambe/ambe_tables.c'),
+                # tests/dmr/hal.h stands in for src/hal/hal.h (the C-SKY's interrupt masking), so it comes first
+                includes=('tests/dmrsoft', 'tests/dmr', 'src/dmr', 'src/hal', 'src/config', 'src/services',
+                          'src/drivers', 'src/freertos/include', 'src/freertos/portable/CK803', 'vocoder/c/ambe'),
+                # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h:73, never called
+                flags=NO_SHIFT_BASE + ('-Wno-asm-operand-widths',))
+
+RX = ('rx_repeater_call', 'rx_direct_ms', 'rx_tdma_direct', 'rx_late_entry', 'rx_missed_sync', 'rx_colour_code',
+      'rx_timeslot_filter', 'rx_bad_crc', 'rx_filtered', 'rx_talker_alias', 'rx_two_calls', 'rx_timeout',
+      'rx_counters', 'rx_data', 'rx_data_refused')
+TX = ('tx_direct', 'tx_private_gps', 'tx_key_fails', 'tx_engine', 'tx_repeater', 'tx_wake', 'tx_data', 'tx_data_fails',
+      'tx_data_repeater', 'tx_data_engine', 'api')
+
+
+@pytest.mark.parametrize('scenario', RX + TX + (
+    pytest.param('rx_privacy', marks=pytest.mark.xfail(
+        strict=True, reason='dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the '
+                            'HR_C7000 engine drops PI bursts, hr_c7000.c:509-514, 843-845)')),
+))
+def test_dmr_soft(check_c, scenario):
+    check_c(SOFT, args=(scenario,))
+
+
+@pytest.mark.xfail(strict=True, reason='dmr_soft.c:983-988 copies data_req.count (up to 34) bursts into arrays of '
+                                       'DMR_DATA_BURSTS_MAX (12) before checking the count: a stack overflow')
+def test_dmr_soft_engine_data_limit(check_c, compiler):
+    if not compiler.sanitize:
+        pytest.skip('the write past the arrays is seen only with the sanitizers')
+    check_c(SOFT, args=('tx_data_engine_long',))

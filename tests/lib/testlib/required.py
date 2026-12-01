@@ -44,6 +44,7 @@ REQUIRED = {
     'test_dual_watch': 'dual watch scheduling, hold on a signal, PTT on the right path only, on/off, keys, panels',
     'test_lockouts': 'scan lockouts: off/temp/permanent, the lockout list, saved VFO lockouts across a restart',
     'test_dmr_call': 'DMR channel set-up (colour code, timeslot, own ID #194), RX group and call filters, beeps, ISR routing',
+    'test_dmr_soft': 'DMR in software: 4FSK demodulation and sync, calls and data received and transmitted, timeouts',
     'test_radio_rx': "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, PTT through the task",
 }
 

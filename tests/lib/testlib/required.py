@@ -22,6 +22,7 @@ REQUIRED = {
     'test_m17_sms': 'M17 packet text messages',
     'test_nxdn_tx': 'NXDN transmit against the reference model and TS 1-A',
     'test_radio_fsm': "the radio task's state machine",
+    'test_tx_eligibility': 'transmit refusal reasons and hardware and configured band limits',
     'test_p25': "the p25 submodule's own tests",
     'test_coding': 'NXDN SACCH and FACCH1 coding',
     'test_loopback': 'an NXDN call transmitted and received',

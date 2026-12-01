@@ -16,6 +16,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
+| `radio/` | transmit eligibility, refusal reasons and configured band limits |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |

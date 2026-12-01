@@ -1,7 +1,8 @@
 # Tests
 
-`python3 -m pytest` from the repository root (Windows: `py -3 -m pytest`) runs every test here. Setup: README,
-"Testing". These tests need no radio, serial port, SDR or firmware cross compiler: only a gcc for the PC and Python.
+`python3 -m pytest` from the repository root (Windows: `py -3 -m pytest`) runs every test here. From another folder,
+name this one (`python3 -m pytest ../../tests`): there, pytest alone finds no tests. Setup: README, "Testing".
+These tests need no radio, serial port, SDR or firmware cross compiler: only a gcc for the PC and Python.
 
 ## Where a test lives
 

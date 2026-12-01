@@ -1,0 +1,14 @@
+"""An NXDN48 call sent by nxdn_core.c's transmitter and received again by its receiver from 8 kHz samples: source,
+destination, RAN, every voice frame, the end, then a second call. The C test is tests/nxdn/loopback_test.c"""
+from testlib.cc import CProgram
+
+LOOPBACK = CProgram('nxdn_loopback', sources=('tests/nxdn/loopback_test.c', 'src/services/nxdn_core.c',
+                                              'src/services/fsk4.c'),
+                    includes=('src/services',),
+                    # src/services/nxdn_core.c:192 shifts a negative correlation left (`(int64_t)dot << Q`): undefined in
+                    # C, an arithmetic shift with gcc and the radio's compiler; reported, not this test's subject
+                    flags=('-fno-sanitize=shift-base',))
+
+
+def test_nxdn_loopback(check_c):
+    check_c(LOOPBACK)

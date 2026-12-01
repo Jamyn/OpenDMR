@@ -82,6 +82,10 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 
 ## 测试
 
+[![testing 分支的主机端 C 代码覆盖率](https://codecov.io/gh/Jamyn/OpenDMR/branch/testing/graph/badge.svg)](https://app.codecov.io/gh/Jamyn/OpenDMR/branch/testing)
+
+覆盖率统计主机测试编译的 C 代码，包括 P25 子模块。
+
 `tests/` 里的测试用电脑上的 gcc 编译 C 测试程序并运行，不需要电台，也不在仓库里写任何文件。
 
 1. 第一次：`py -3 -m pip install pytest numpy`，再装一个电脑用的 gcc：MSYS2（<https://www.msys2.org>），在它的

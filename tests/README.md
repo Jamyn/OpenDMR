@@ -15,7 +15,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
-| `nxdn/` | NXDN: a call sent and received again, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
+| `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
@@ -44,7 +44,9 @@ CI's Ubuntu leg reports to Codecov which firmware lines the C tests run. To see 
     OPENDMR_COVERAGE=1 python3 -m pytest --basetemp=/tmp/pt
     gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' /tmp/pt
 
-Only files a test compiles are counted, so firmware that no test builds is missing from the total, not at 0%.
+The Ubuntu job also uploads the `host-coverage` artifact. Open `index.html` for per-file line and branch
+coverage and `summary.md` for directory totals and the list of tracked firmware C files absent from the report.
+The CI job summary includes the directory table. The coverage percentages use the files gcovr reports.
 
 ## Hardware
 

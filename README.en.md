@@ -90,6 +90,10 @@ update mode). The vocoder is built straight from `vocoder/c/ambe/` by `src/Makef
 
 ## Testing
 
+[![Host C coverage on testing](https://codecov.io/gh/Jamyn/OpenDMR/branch/testing/graph/badge.svg)](https://app.codecov.io/gh/Jamyn/OpenDMR/branch/testing)
+
+Coverage reflects C code built by the host suite, including the P25 submodule.
+
 The tests in `tests/` build the C test programs with the PC's gcc and run them; no radio is needed and nothing is
 written in the repository.
 

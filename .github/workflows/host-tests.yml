@@ -54,9 +54,20 @@ jobs:
       - name: coverage report
         if: matrix.coverage
         # the firmware code only: not the test drivers (tests/, *_test.c, */test/) or the host tools and their stubs
-        run: >-
-          gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/'
-          --xml "$RUNNER_TEMP/coverage.xml" --print-summary "$RUNNER_TEMP/pt"
+        run: |
+          report="$RUNNER_TEMP/host-coverage"
+          mkdir -p "$report"
+          gcovr --root . --exclude 'tests/' --exclude 'tools/' --exclude '.*_test\.c$' --exclude '.*/test/' \
+            --xml "$RUNNER_TEMP/coverage.xml" --html-details "$report/index.html" \
+            --json-summary "$RUNNER_TEMP/coverage-summary.json" --print-summary "$RUNNER_TEMP/pt"
+          python tests/lib/testlib/coverage_summary.py "$RUNNER_TEMP/coverage-summary.json" > "$report/summary.md"
+          sed '/^## Firmware C files absent/,$d' "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: matrix.coverage
+        with:
+          name: host-coverage
+          path: ${{ runner.temp }}/host-coverage
+          if-no-files-found: error
       - uses: codecov/codecov-action@v7
         if: matrix.coverage
         with:

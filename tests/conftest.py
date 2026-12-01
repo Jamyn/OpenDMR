@@ -37,11 +37,11 @@ def compiler():
 
 @pytest.fixture(scope='session')
 def check_c(compiler, tmp_path_factory):
-    """check_c(prog): build the C program (once per run), run it, fail with its output unless it exits 0"""
+    """Build the C program once per run, pass optional command-line arguments, and fail on a nonzero exit."""
     built = {}
     out = tmp_path_factory.mktemp('c')
 
-    def check(prog, timeout=300):
+    def check(prog, timeout=300, *, args=()):
         if prog.name not in built:  # keyed by name, as the executable is: two recipes with one name are refused
             try:
                 built[prog.name] = (prog, build_c(compiler, prog, out))
@@ -53,7 +53,7 @@ def check_c(compiler, tmp_path_factory):
                         % prog.name, pytrace=False)
         if isinstance(exe, BuildError):
             pytest.fail('%s did not build:\n%s' % (prog.name, exe.output), pytrace=False)
-        r = run_c(compiler, exe, timeout=timeout)
+        r = run_c(compiler, exe, args=args, timeout=timeout)
         if r.returncode:
             tail = '\n'.join((r.stdout + r.stderr).splitlines()[-60:])
             pytest.fail('%s exit %d\n%s' % (prog.name, r.returncode, tail), pytrace=False)

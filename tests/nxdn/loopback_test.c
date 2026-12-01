@@ -69,7 +69,7 @@ typedef struct {
     int other_ran;   // frames whose SACCH has another RAN than the call's first
     int other_super; // SACCH superframes whose VCALL names another source or destination than the FACCH1's
     uint8_t vox[MAXVOX][9];
-    int n_vox;
+    int n_vox, voice_after_release;
 } heard_t;
 
 static heard_t heard[CALLS + 1]; // [0] before any VCALL, then per call
@@ -116,7 +116,9 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
     for (int h = 0; h < 2; h++) {
         if (f->halves & (1 << h)) {
             for (int v = 0; v < 2; v++) {
-                if (c->n_vox < MAXVOX) {
+                if (c->rels) {
+                    c->voice_after_release++;
+                } else if (c->n_vox < MAXVOX) {
                     memcpy(c->vox[c->n_vox++], f->vch[2 * h + v], 9);
                 }
             }
@@ -152,23 +154,58 @@ static void send_call(int k)
     modulate(out, nxdn_tx_end(&t, out));
 }
 
-int main(void)
+// Feed an incomplete or invalid call header, then leave enough samples for the receiver to reject it.
+static void send_damaged_header(const char *scenario)
+{
+    uint8_t out[NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS];
+    nxdn_tx t;
+    int n = nxdn_tx_begin(&t, 999, 888, 17, NXDN_CALL_GROUP, out);
+
+    if (strcmp(scenario, "truncated") == 0) {
+        n -= NXDN_FRAME_SYMS / 2;
+    } else {
+        // Preserve the frame sync and replace all following symbols with one level.
+        memset(out + n - NXDN_FRAME_SYMS + 10, 0, NXDN_FRAME_SYMS - 10);
+    }
+    modulate(out, n);
+    quiet(4000);
+}
+
+static void receive(nxdn_rx *rx, int start, int end)
+{
+    for (int i = start; i < end; i += 160) { // 20 ms at a time, as on the radio
+        nxdn_rx_samples(rx, &audio[i], (end - i < 160) ? (end - i) : 160);
+    }
+}
+
+int main(int argc, char **argv)
 {
     static nxdn_rx rx;
     char what[96];
 
-    quiet(1600); // 200 ms before the first call
-    send_call(0);
-    quiet(4000); // half a second between the calls
-    send_call(1);
-    quiet(1600);
-
     nxdn_rx_init(&rx, on_frame, NULL);
-    for (int i = 0; i < n_audio; i += 160) { // 20 ms at a time, as the radio's task gets them
-        nxdn_rx_samples(&rx, &audio[i], (n_audio - i < 160) ? (n_audio - i) : 160);
+    quiet(1600); // 200 ms before the first call
+    int prefix = 0;
+    if (argc == 2) {
+        send_damaged_header(argv[1]);
+        prefix = n_audio;
+        receive(&rx, 0, prefix);
+        if (call_no || heard[0].rels) {
+            printf("FAIL %s header delivered a call event before the clean call\n", argv[1]);
+            return 1;
+        }
     }
+    send_call(0);
+    int calls = 1;
+    if (argc == 1) {
+        quiet(4000); // half a second between the calls
+        send_call(1);
+        calls = CALLS;
+    }
+    quiet(1600);
+    receive(&rx, prefix, n_audio);
 
-    for (int k = 0; k < CALLS; k++) {
+    for (int k = 0; k < calls; k++) {
         heard_t *c = &heard[k + 1];
         snprintf(what, sizeof(what), "call %d: the VCALLs received", k + 1);
         if (c->vcalls < 1) {
@@ -209,18 +246,22 @@ int main(void)
                 break;
             }
         }
+        if ((argc == 1) && c->voice_after_release) {
+            fail("voice frames after call release", (unsigned)c->voice_after_release, 0);
+        }
         snprintf(what, sizeof(what), "call %d: the TX_RELs received (its end)", k + 1);
         if (c->rels < 1) {
             fail(what, (unsigned)c->rels, 1);
         }
     }
-    if (heard[0].frames != 0) {
+    // The recovery cases check call events, since invalid input can still produce raw frame callbacks.
+    if ((argc == 1) && (heard[0].frames != 0)) {
         fail("frames before the first call's VCALL", (unsigned)heard[0].frames, 0);
     }
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;
     }
-    printf("NXDN loopback: %d calls, all checks passed\n", CALLS);
+    printf("NXDN loopback: %d calls, all checks passed\n", calls);
     return 0;
 }

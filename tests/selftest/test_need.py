@@ -4,7 +4,6 @@ import pytest
 NEEDS_NUMPY = 'from testlib import need\n\ndef test_it():\n    need("numpy", "x missing")\n'
 
 
-
 def test_need_skips_by_default(inner):
     result = inner(NEEDS_NUMPY)
     result.assert_outcomes(skipped=1)
@@ -31,5 +30,5 @@ def test_need_module_present_is_silent(inner):
 
 
 def test_a_skip_names_the_test_not_the_helper(inner):
-    result = inner(NEEDS_NUMPY)
-    assert 'test_it.py:4' in result.stdout.str()
+    skipped = [line for line in inner(NEEDS_NUMPY).stdout.lines if line.startswith('SKIPPED')]
+    assert len(skipped) == 1 and 'test_it.py:' in skipped[0] and 'testlib' not in skipped[0], skipped

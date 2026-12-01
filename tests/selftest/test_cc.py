@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from testlib import HINTS, platform
 from testlib.cc import BuildError, CProgram, NoCompiler, build_c, find_gcc, run_c
 
 
@@ -84,7 +85,10 @@ def test_a_compiler_that_was_asked_for_fails_instead_of_skipping(inner, monkeypa
 
 def test_no_compiler_at_all_skips_with_the_hint(inner, monkeypatch):
     monkeypatch.delenv('GCC', raising=False)
-    inner(REQUIRE_COMPILER).assert_outcomes(skipped=1)
+    result = inner(REQUIRE_COMPILER)
+    result.assert_outcomes(skipped=1)
+    out = result.stdout.str()
+    assert 'test_it.py' in out and 'probe said no' in out and HINTS['gcc'][platform()] in out, out
 
 
 def test_a_probe_file_that_cannot_be_removed_is_left_behind(compiler, monkeypatch):

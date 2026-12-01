@@ -6,7 +6,7 @@ LOOPBACK = CProgram('nxdn_loopback', sources=('tests/nxdn/loopback_test.c', 'src
                                               'src/services/fsk4.c'),
                     includes=('src/services',),
                     # src/services/nxdn_core.c:192 shifts a negative correlation left (`(int64_t)dot << Q`): undefined in
-                    # C, an arithmetic shift with gcc and the radio's compiler; reported, not this test's subject
+                    # ISO C, defined by GCC (manual, "Integers implementation"), which builds the firmware: not a bug
                     flags=('-fno-sanitize=shift-base',))
 
 

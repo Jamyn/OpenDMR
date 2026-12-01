@@ -51,7 +51,7 @@ An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_sof
    and where the expected value comes from: the issue, the maintainer, a spec or the manual. Do not copy it from the
    code under test.
 3. Add `tests/<area>/test_<name>.py` with a `CProgram` (sources and includes from the root) and `check_c`, and add
-   the module to `REQUIRED` in `tests/lib/testlib/required.py` with what it protects. A new prerequisite (a Python
+   its path to `REQUIRED` in `tests/lib/testlib/required.py` with what it protects. A new prerequisite (a Python
    module, a submodule) goes in `HINTS` in `tests/lib/testlib/__init__.py` and is installed in
    `.github/workflows/host-tests.yml`, or the test skips on a PC and fails in CI.
 4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)

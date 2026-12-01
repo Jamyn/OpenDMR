@@ -1,63 +1,101 @@
 """Checks a test run's JUnit report (pytest --junitxml) for every required test module: at least one of its tests
 passed. CI runs it after pytest, so a module renamed, moved out of tests/, or skipped as a whole does not leave the
-suite quietly smaller. A new test module goes in REQUIRED with what it protects.
+suite quietly smaller. A new test module goes in REQUIRED, by its path, with what it protects.
+
+Only modules under tests/ may be required: they all run in CI. A test that needs a radio, an SDR or a person lives
+outside tests/ and can never be required (an entry for it, or for a file that does not exist, stops this check).
 
   python tests/lib/testlib/required.py results.xml
 """
+from pathlib import Path, PurePosixPath
 import sys
 import xml.etree.ElementTree as ET
 
-# the test module (file name without .py, wherever it is under tests/): what it protects
+ROOT = Path(__file__).resolve().parents[3]
+
+# the test module (its path from the repository root): what it protects
 REQUIRED = {
-    'test_bands': 'where the radio tunes and may transmit (#36)',
-    'test_host_behavior': 'position, clock, VOX, YSF keypad gesture, caller history and caller/codeplug text',
-    'test_channel_inventory': 'blank codeplug, first saved channel, full banks and zone position on save (#208, #211)',
-    'test_custom_data': 'key settings kept in the custom data over saves and power cuts (#124 #194 #210 #223)',
-    'test_factory_cal': 'factory calibration selection, read-only stock table, and fallback after flash timeout',
-    'test_dcs_codes': 'the DCS code list and D345 read as D346 (#206)',
-    'test_dtmf_timing': 'DTMF timing from the codeplug (#177)',
-    'test_s_meter': 'the S meter scale and bars (#42)',
-    'test_channel_id': "a channel's own DMR ID when transmitting (#194)",
-    'test_lc': 'DMR Voice LC header and terminator bursts against ETSI TS 102 361-1 Annex B',
-    'test_dmr_sms': 'DMR text messages against captured radios',
-    'test_m17_sms': 'M17 packet text messages',
-    'test_nxdn_tx': 'NXDN transmit against the reference model and TS 1-A',
-    'test_radio_fsm': "the radio task's state machine",
-    'test_tx_eligibility': 'transmit refusal reasons and hardware and configured band limits',
-    'test_p25': "the p25 submodule's own tests",
-    'test_coding': 'NXDN SACCH and FACCH1 coding',
-    'test_loopback': 'an NXDN call transmitted and received',
-    'test_lich': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
-    'test_ysf_header': 'YSF header vector, FICH error correction and receiver recovery',
-    'test_scan': 'the dual watch back after a scan started from it (#198)',
-    'test_scan_state': 'scan timing, keypad lockouts and saved VFO lockouts across restarts',
-    'test_cc': 'the runner: compiler, warnings, time limit',
-    'test_need': 'the runner: prerequisites skip or fail',
-    'test_submodule': 'the runner: submodule checks',
-    'test_required': 'this check',
-    'test_markers': 'the runner: a marker pytest.ini does not declare stops the run',
-    'test_aprs_via': 'APRS Send via apart from the recent callers (#261)',
-    'test_options_restart': 'options kept over a power cycle (#176)',
-    'test_save_flash': 'settings save retry after a flash timeout and no erase on identical writes',
-    'test_release': 'the release package',
-    'test_sms_store': 'text messages kept in flash over reloads, full box, delete, send and acknowledgement',
-    'test_dmr_ids': 'DMR ID database lookups: OpenGD77 formats, both flash areas, empty database, id_db.py format',
-    'test_dual_watch': 'dual watch scheduling, hold on a signal, PTT on the right path only, on/off, keys, panels',
-    'test_lockouts': 'scan lockouts: off/temp/permanent, the lockout list, saved VFO lockouts across a restart',
-    'test_dmr_call': 'DMR channel set-up (colour code, timeslot, own ID #194), RX group and call filters, beeps, ISR routing',
-    'test_dmr_soft': 'DMR in software: 4FSK demodulation and sync, calls and data received and transmitted, timeouts',
-    'test_hotspot': 'the MMDVM hotspot protocol: replies, NAKs, band checks, CW ID, network and received DMR calls, timeout',
-    'test_tx_core': 'PTT key-up/key-down order, back to RX in every mode, refused TX never starts, power, FM tones, VOX',
-    'test_codeplug_more': 'codeplug writes stay inside their own record; blank and corrupt records stay bounded',
-    'test_dmr_l2_more': 'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
-    'test_radio_rx': "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, PTT through the task",
-    'test_m17_rx': 'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
+    'tests/codeplug/test_bands.py': 'where the radio tunes and may transmit (#36)',
+    'tests/behavior/test_host_behavior.py':
+        'position, clock, VOX, YSF keypad gesture, caller history and caller/codeplug text',
+    'tests/codeplug/test_channel_inventory.py':
+        'blank codeplug, first saved channel, full banks and zone position on save (#208, #211)',
+    'tests/codeplug/test_custom_data.py':
+        'key settings kept in the custom data over saves and power cuts (#124 #194 #210 #223)',
+    'tests/calibration/test_factory_cal.py':
+        'factory calibration selection, read-only stock table, and fallback after flash timeout',
+    'tests/codeplug/test_dcs_codes.py': 'the DCS code list and D345 read as D346 (#206)',
+    'tests/codeplug/test_dtmf_timing.py': 'DTMF timing from the codeplug (#177)',
+    'tests/display/test_s_meter.py': 'the S meter scale and bars (#42)',
+    'tests/dmr/test_channel_id.py': "a channel's own DMR ID when transmitting (#194)",
+    'tests/dmr/test_lc.py': 'DMR Voice LC header and terminator bursts against ETSI TS 102 361-1 Annex B',
+    'tests/firmware/test_dmr_sms.py': 'DMR text messages against captured radios',
+    'tests/firmware/test_m17_sms.py': 'M17 packet text messages',
+    'tests/firmware/test_nxdn_tx.py': 'NXDN transmit against the reference model and TS 1-A',
+    'tests/firmware/test_radio_fsm.py': "the radio task's state machine",
+    'tests/radio/test_tx_eligibility.py': 'transmit refusal reasons and hardware and configured band limits',
+    'tests/modules/test_p25.py': "the p25 submodule's own tests",
+    'tests/nxdn/test_coding.py': 'NXDN SACCH and FACCH1 coding',
+    'tests/nxdn/test_loopback.py': 'an NXDN call transmitted and received',
+    'tests/nxdn/test_lich.py': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
+    'tests/ysf/test_ysf_header.py': 'YSF header vector, FICH error correction and receiver recovery',
+    'tests/dual_watch/test_scan.py': 'the dual watch back after a scan started from it (#198)',
+    'tests/scan/test_scan_state.py': 'scan timing, keypad lockouts and saved VFO lockouts across restarts',
+    'tests/selftest/test_cc.py': 'the runner: compiler, warnings, time limit',
+    'tests/selftest/test_need.py': 'the runner: prerequisites skip or fail',
+    'tests/selftest/test_submodule.py': 'the runner: submodule checks',
+    'tests/selftest/test_required.py': 'this check',
+    'tests/selftest/test_markers.py': 'the runner: a marker pytest.ini does not declare stops the run',
+    'tests/settings/test_aprs_via.py': 'APRS Send via apart from the recent callers (#261)',
+    'tests/settings/test_options_restart.py': 'options kept over a power cycle (#176)',
+    'tests/settings/test_save_flash.py': 'settings save retry after a flash timeout and no erase on identical writes',
+    'tests/tools/test_release.py': 'the release package',
+    'tests/messaging/test_sms_store.py':
+        'text messages kept in flash over reloads, full box, delete, send and acknowledgement',
+    'tests/messaging/test_dmr_ids.py':
+        'DMR ID database lookups: OpenGD77 formats, both flash areas, empty database, id_db.py format',
+    'tests/dual_watch/test_dual_watch.py':
+        'dual watch scheduling, hold on a signal, PTT on the right path only, on/off, keys, panels',
+    'tests/lockouts/test_lockouts.py':
+        'scan lockouts: off/temp/permanent, the lockout list, saved VFO lockouts across a restart',
+    'tests/dmr_call/test_dmr_call.py':
+        'DMR channel set-up (colour code, timeslot, own ID #194), RX group and call filters, beeps, ISR routing',
+    'tests/dmrsoft/test_dmr_soft.py':
+        'DMR in software: 4FSK demodulation and sync, calls and data received and transmitted, timeouts',
+    'tests/hotspot/test_hotspot.py':
+        'the MMDVM hotspot protocol: replies, NAKs, band checks, CW ID, network and received DMR calls, timeout',
+    'tests/tx_core/test_tx_core.py':
+        'PTT key-up/key-down order, back to RX in every mode, refused TX never starts, power, FM tones, VOX',
+    'tests/tx_core/test_codeplug_more.py':
+        'codeplug writes stay inside their own record; blank and corrupt records stay bounded',
+    'tests/tx_core/test_dmr_l2_more.py':
+        'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
+    'tests/radio_rx/test_radio_rx.py':
+        "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, "
+        "PTT through the task",
+    'tests/m17/test_m17_rx.py':
+        'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
 }
 
 
 def module(classname):
-    """tests.codeplug.test_bands -> test_bands; tests.tools.test_release.ReleasePackTests -> test_release"""
-    return next((part for part in classname.split('.') if part.startswith('test_')), classname)
+    """the module's path from a JUnit classname: tests.codeplug.test_bands -> tests/codeplug/test_bands.py;
+    tests.tools.test_release.ReleasePackTests -> tests/tools/test_release.py"""
+    parts = classname.split('.')
+    end = next((i for i, part in enumerate(parts) if part.startswith('test_')), len(parts) - 1)
+    return '/'.join(parts[:end + 1]) + '.py'
+
+
+def bad_entries(required=REQUIRED, root=ROOT):
+    """entries that are not a test module under tests/ that exists"""
+    bad = []
+    for name in required:
+        path = PurePosixPath(name)
+        if path.parts[:1] != ('tests',) or '..' in path.parts or not path.name.startswith('test_'):
+            bad.append((name, 'not a test module under tests/: only tests that run in CI can be required'))
+        elif not (root / name).is_file():
+            bad.append((name, 'no such file'))
+    return bad
 
 
 def passed_modules(report):
@@ -76,12 +114,15 @@ def missing(report, required=REQUIRED):
 def main(argv):
     if len(argv) != 2:
         sys.exit(__doc__)
+    bad = bad_entries()
+    for name, why in bad:
+        print('FAIL REQUIRED entry %s: %s' % (name, why))
     for name in sorted(passed_modules(argv[1]) - set(REQUIRED)):
         print('note: %s ran but is not in REQUIRED (tests/lib/testlib/required.py): add it so it stays' % name)
     gone = missing(argv[1])
     for name, what in gone:
         print('FAIL required test module %s (%s): no test of it passed in this run' % (name, what))
-    if gone:
+    if bad or gone:
         sys.exit(1)
     print('all %d required test modules ran' % len(REQUIRED))
 

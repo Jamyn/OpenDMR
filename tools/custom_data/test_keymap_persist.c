@@ -121,6 +121,17 @@ static void blocks_then_bytes(void) // other bytes after the last block (#124)
     }
 }
 
+// va3bpf/OpenDMR#223, SK1 and SK2 back to FM radio after a power cycle on 0.10.1: the reporter's area had two stray
+// bytes right after the NXDN ID block, where the free slot starts, erased after them (#223, 2026-11-28 18:42). Their
+// values weren't published; any two non-0xFF bytes do it. Expected (same comment): the key saved, the NXDN ID kept
+static void nxdn_id_then_two_bytes(void)
+{
+    header();
+    kept_end = block(block(FIRST, CUSTOM_DATA_TYPE_BOOT_IMAGE, BOOT_LENGTH, 0x55), CUSTOM_DATA_TYPE_NXDN_ID, 8, 0x22);
+    area()[kept_end] = 0x5A;
+    area()[kept_end + 1] = 0x00;
+}
+
 static void half_free_slot(void) // a free slot whose length isn't 0xFFFFFFFF, zeros after it
 {
     blocks();
@@ -220,6 +231,7 @@ static const start_t kept[] = {
     {"header, then zeros", zeros, false},
     {"blocks, then zeros", blocks_then_zeros, false},
     {"blocks, then other bytes", blocks_then_bytes, false},
+    {"NXDN ID, then two stray bytes (#223)", nxdn_id_then_two_bytes, false},
     {"blocks, then a half free slot", half_free_slot, false},
     {"blocks, then one past the end", past_the_end, false},
     {"keymap block, then zeros", keymap_then_zeros, true},
@@ -430,6 +442,7 @@ int main(void)
     power_cuts(&(start_t){"power cut, blocks then zeros", blocks_then_zeros, false});
     power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false});
     power_cuts(&(start_t){"power cut, header across a sector", header_across_a_sector, false});
+    power_cuts(&(start_t){"power cut, NXDN ID then two bytes", nxdn_id_then_two_bytes, false});
 
     printf("\n%d of %d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

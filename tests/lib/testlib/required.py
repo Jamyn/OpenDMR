@@ -50,6 +50,7 @@ REQUIRED = {
     'test_codeplug_more': 'codeplug writes stay inside their own record; blank and corrupt records stay bounded',
     'test_dmr_l2_more': 'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
     'test_radio_rx': "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, PTT through the task",
+    'test_m17_rx': 'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
 }
 
 

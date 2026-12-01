@@ -1,5 +1,5 @@
-"""The test run's set-up: OPENDMR_REQUIRE checked before anything runs, the C compiler found once, and check_c to
-build and run a C test program. Helpers are in tests/lib/testlib."""
+"""The test run's set-up: OPENDMR_REQUIRE checked before anything runs, every marker declared in pytest.ini, the C
+compiler found once, and check_c to build and run a C test program. Helpers are in tests/lib/testlib."""
 import pytest
 
 import testlib
@@ -21,6 +21,10 @@ def _compiler():
 
 def pytest_configure(config):
     testlib.check_require(config)
+
+
+def pytest_collection_modifyitems(items):
+    testlib.check_markers(items)
 
 
 def pytest_report_header(config):

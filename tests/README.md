@@ -1,8 +1,12 @@
 # Tests
 
+Every test here runs in CI: a test that cannot run on the CI runners does not belong in `tests/`.
+
 `python3 -m pytest` from the repository root (Windows: `py -3 -m pytest`) runs every test here. From another folder,
 name this one (`python3 -m pytest ../../tests`): there, pytest alone finds no tests. Setup: README, "Testing".
-These tests need no radio, serial port, SDR or firmware cross compiler: only a gcc for the PC and Python.
+These tests need no radio, serial port, SDR, person or firmware cross compiler: a gcc for the PC, Python with pytest
+and numpy, and the `p25` and `vocoder` submodules. CI runs `python -m pytest tests` on Ubuntu and Windows (macOS is
+off for now) with `OPENDMR_REQUIRE=all`, so a missing prerequisite fails there instead of skipping.
 
 ## Where a test lives
 
@@ -32,7 +36,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
-| `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`) |
+| `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program |
 
 An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_soft/c/`) stays there with its own
@@ -46,7 +50,10 @@ An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_sof
 2. Give the cases that come from a reported bug a comment naming the issue (`va3bpf/OpenDMR#177`), what broke,
    and where the expected value comes from: the issue, the maintainer, a spec or the manual. Do not copy it from the
    code under test.
-3. Add `tests/<area>/test_<name>.py` with a `CProgram` (sources and includes from the root) and `check_c`.
+3. Add `tests/<area>/test_<name>.py` with a `CProgram` (sources and includes from the root) and `check_c`, and add
+   the module to `REQUIRED` in `tests/lib/testlib/required.py` with what it protects. A new prerequisite (a Python
+   module, a submodule) goes in `HINTS` in `tests/lib/testlib/__init__.py` and is installed in
+   `.github/workflows/host-tests.yml`, or the test skips on a PC and fails in CI.
 4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)
    and see the `FAIL` lines name the bug.
 
@@ -83,6 +90,6 @@ The Ubuntu job uploads the `host-coverage` artifact: `index.html` per file, `sum
 
 ## Hardware
 
-Nothing here needs hardware yet. Tests that do will carry a pytest marker (`radio`, `two_radios`, `sdr`; see
-`pytest --markers`) and run
-only when you name the device. The radio tests in `tools/debug/tests/` are run by hand for now.
+Nothing here needs hardware or a person, and nothing may: such a test cannot run in CI. The markers `radio`,
+`two_radios`, `sdr` and `manual` (`pytest --markers`) are reserved for those tests, which will live outside `tests/`
+and run only when you name the device. Until then the radio tests in `tools/debug/tests/` are run by hand.

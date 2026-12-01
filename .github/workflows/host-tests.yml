@@ -1,5 +1,6 @@
-# The host tests (python -m pytest) on Ubuntu and Windows; OPENDMR_REQUIRE=all so a missing prerequisite
-# fails the run instead of skipping, and tests/lib/testlib/required.py then checks that no test module went missing.
+# The host tests (python -m pytest tests, named so nothing outside tests/ is collected) on Ubuntu and Windows;
+# OPENDMR_REQUIRE=all so a missing prerequisite fails the run instead of skipping, and tests/lib/testlib/required.py
+# then checks that no test module went missing.
 # Windows uses MSYS2's UCRT64 gcc, the one the README names.
 # The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (.github/codecov.yml).
 name: host tests
@@ -39,7 +40,7 @@ jobs:
           echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
       - run: python -m pip install pytest numpy ${{ matrix.coverage && 'gcovr' || '' }}
       # basetemp outside the checkout: the C test programs, and with coverage their .gcno/.gcda files, are built there
-      - run: python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/pt"
+      - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/pt"
         env:
           OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
       - name: every required test module ran
@@ -50,7 +51,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/with space"
           cp -r . "$RUNNER_TEMP/with space/OpenDMR"
           cd "$RUNNER_TEMP/with space/OpenDMR"
-          python -m pytest -q --basetemp="$RUNNER_TEMP/with space/pt"
+          python -m pytest tests -q --basetemp="$RUNNER_TEMP/with space/pt"
       - name: coverage report
         if: matrix.coverage
         # the firmware code only: not the test drivers (tests/, *_test.c, */test/) or the host tools and their stubs
@@ -102,7 +103,7 @@ jobs:
           submodules: true
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: python -m pip install pytest numpy
-      - run: python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml"
+      - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml"
       - name: every required test module ran
         run: python tests/lib/testlib/required.py "$RUNNER_TEMP/results.xml"
       - name: nothing written in the tree

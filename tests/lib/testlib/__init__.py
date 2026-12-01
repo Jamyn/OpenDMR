@@ -51,6 +51,18 @@ def check_require(config):
     required()
 
 
+def check_markers(items):
+    """stop the run on a marker pytest.ini does not declare: a misspelt device marker would leave a test unmarked, and
+    CI would run it. pytest 9 ignores --strict-markers given in addopts; pytest 8 has no strict_markers ini key."""
+    if not items:
+        return
+    declared = {line.split(':')[0].split('(')[0].strip() for line in items[0].config.getini('markers')}
+    unknown = sorted({'%s (%s)' % (m.name, item.nodeid.split('::')[0]) for item in items for m in item.iter_markers()
+                      if m.name not in declared})
+    if unknown:
+        raise pytest.UsageError('markers not declared in pytest.ini: %s' % ', '.join(unknown))
+
+
 def need(name, why):
     """skip this test because `name` is missing, or fail it when OPENDMR_REQUIRE names it"""
     __tracebackhide__ = True  # a skip or failure is reported at the test, not here

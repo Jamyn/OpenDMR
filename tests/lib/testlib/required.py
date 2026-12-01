@@ -43,6 +43,7 @@ REQUIRED = {
     'test_dmr_ids': 'DMR ID database lookups: OpenGD77 formats, both flash areas, empty database, id_db.py format',
     'test_dual_watch': 'dual watch scheduling, hold on a signal, PTT on the right path only, on/off, keys, panels',
     'test_lockouts': 'scan lockouts: off/temp/permanent, the lockout list, saved VFO lockouts across a restart',
+    'test_radio_rx': "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, PTT through the task",
 }
 
 

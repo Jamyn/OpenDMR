@@ -19,6 +19,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart |
 | `radio/` | transmit eligibility, refusal reasons and configured band limits |
+| `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement) and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |

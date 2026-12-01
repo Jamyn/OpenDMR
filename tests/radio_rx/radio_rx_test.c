@@ -1,0 +1,1579 @@
+// The radio task's receive side (src/services/radio_rx.c) and its task and API (src/services/radio.c), with the
+// real state machine (radio_fsm.c) and transmit check (radio_tx_check.c). The chips, the DMR engine, the digital
+// receivers, the transmit backends, the beacon and the data burst are fakes that log what the radio asks of them.
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
+#include "hw.h"
+#include "hal.h"
+#include "trx.h"
+#include "modem.h"
+#include "settings.h"
+#include "factory_cal.h"
+#include "ui.h"
+#include "sound.h"
+#include "leds.h"
+#include "systime.h"
+#include "dmr.h"
+#include "p25_radio.h"
+#include "nxdn_radio.h"
+#include "m17_radio.h"
+#include "ysf_radio.h"
+#include "dmr_soft.h"
+#include "radio_internal.h"
+
+/* The check and the log of the fakes' calls */
+
+static int failures;
+
+static void check(bool ok, const char *fmt, ...)
+{
+    va_list ap;
+
+    if (ok) {
+        return;
+    }
+    va_start(ap, fmt);
+    printf("FAIL ");
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+    failures++;
+}
+
+#define LOG_LINES 8192
+static char log_lines[LOG_LINES][48];
+static int log_n;
+static bool log_full;
+
+static void ev(const char *fmt, ...)
+{
+    va_list ap;
+
+    if (log_n >= LOG_LINES) {
+        log_full = true;
+        return;
+    }
+    va_start(ap, fmt);
+    vsnprintf(log_lines[log_n++], sizeof(log_lines[0]), fmt, ap);
+    va_end(ap);
+}
+
+static void log_reset(void)
+{
+    check(!log_full, "the call log overflowed");
+    log_n = 0;
+    log_full = false;
+}
+
+static int find_from(const char *line, int from)
+{
+    for (int i = from; i < log_n; i++) {
+        if (strcmp(log_lines[i], line) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static bool has(const char *fmt, ...)
+{
+    char line[48];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    return find_from(line, 0) >= 0;
+}
+
+static int count(const char *line)
+{
+    int n = 0;
+
+    for (int i = 0; i < log_n; i++) {
+        n += (strcmp(log_lines[i], line) == 0);
+    }
+    return n;
+}
+
+static int count_prefix(const char *prefix)
+{
+    int n = 0;
+
+    for (int i = 0; i < log_n; i++) {
+        n += (strncmp(log_lines[i], prefix, strlen(prefix)) == 0);
+    }
+    return n;
+}
+
+static void dump_log(void)
+{
+    printf("  log:");
+    for (int i = 0; i < log_n; i++) {
+        printf(" %s", log_lines[i]);
+    }
+    printf("\n");
+}
+
+// Each line found after the one before it
+static void expect_order(const char *label, const char *const *lines, int n)
+{
+    int at = 0;
+
+    for (int i = 0; i < n; i++) {
+        int found = find_from(lines[i], at);
+
+        if (found < 0) {
+            check(false, "%s: %s missing or out of order", label, lines[i]);
+            dump_log();
+            return;
+        }
+        at = found + 1;
+    }
+}
+#define ORDER(label, ...) \
+    expect_order(label, (const char *const[]){__VA_ARGS__}, \
+                 (int)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *)))
+
+/* The clock (1 ms ticks) and the task */
+
+static TickType_t now = 100000;
+static TaskFunction_t task_fn;
+static int task_handle;
+static bool notified;
+static int notifies;
+static int passes_left;
+static jmp_buf task_exit;
+
+TickType_t xTaskGetTickCount(void) { return now; }
+uint32_t systime_get_ms(void) { return now; }
+
+void vTaskDelay(const TickType_t ticks)
+{
+    ev("delay(%u)", (unsigned)ticks);
+    now += ticks;
+}
+
+TaskHandle_t xTaskCreateStatic(TaskFunction_t code, const char *const name, const configSTACK_DEPTH_TYPE depth,
+                               void *const parameters, UBaseType_t priority, StackType_t *const stack,
+                               StaticTask_t *const tcb)
+{
+    (void)name, (void)depth, (void)parameters, (void)priority, (void)stack, (void)tcb;
+    task_fn = code;
+    return (TaskHandle_t)&task_handle;
+}
+
+BaseType_t xTaskGenericNotify(TaskHandle_t task, UBaseType_t index, uint32_t value, eNotifyAction action,
+                              uint32_t *previous)
+{
+    (void)task, (void)index, (void)value, (void)action, (void)previous;
+    notified = true;
+    notifies++;
+    return pdPASS;
+}
+
+// The task's wait: at once when woken, else its timeout goes by; out of the task once the passes asked are done
+uint32_t ulTaskGenericNotifyTake(UBaseType_t index, BaseType_t clear, TickType_t ticks)
+{
+    (void)index, (void)clear;
+    if (passes_left == 0) {
+        longjmp(task_exit, 1);
+    }
+    passes_left--;
+    if (notified) {
+        notified = false;
+        return 1;
+    }
+    now += ticks;
+    return 0;
+}
+
+static void run_task(void)
+{
+    if (setjmp(task_exit) == 0) {
+        task_fn(NULL);
+    }
+}
+
+// n wakes of the radio task
+static void passes(int n)
+{
+    passes_left = n;
+    run_task();
+}
+
+// The task woken at once (radio_wake()) after ms went by: for timing to the millisecond
+static void pass_after(uint32_t ms)
+{
+    now += ms;
+    radio_wake();
+    passes(1);
+}
+
+/* The chips */
+
+static int pins[256];
+static uint8_t air_signal;
+static uint8_t air_noise = 255;
+static uint16_t air_tone = CODEPLUG_CSS_NONE;
+static int signal_reads;
+
+void gpio_output(uint32_t pin, bool level)
+{
+    pins[pin & 0xFF] = level;
+    ev("gpio(%02x,%d)", (unsigned)pin, level);
+}
+
+void trx_init(void) { ev("trx_init"); }
+void trx_post_init(void) { ev("trx_post_init"); }
+bool trx_locked(void) { return true; }
+void trx_set_fm(uint8_t rx_volume) { ev("trx_set_fm(%u)", rx_volume); }
+void trx_set_dmr(void) { ev("trx_set_dmr"); }
+void trx_set_demod(trx_demod_t demod) { ev("trx_set_demod(%d)", (int)demod); }
+void trx_set_frequency(uint32_t frequency, bool wide) { ev("trx_set_frequency(%u,%d)", (unsigned)frequency, wide); }
+void trx_tune(uint32_t frequency) { ev("trx_tune(%u)", (unsigned)frequency); }
+void trx_receive(bool wide) { ev("trx_receive(%d)", wide); }
+void trx_idle(void) { ev("trx_idle"); }
+void trx_dmr_af(bool on) { ev("trx_dmr_af(%d)", on); }
+void trx_af_out(bool on) { ev("trx_af_out(%d)", on); }
+void trx_set_rx_tone(uint16_t tone) { ev("trx_set_rx_tone(%u)", tone); }
+bool trx_rx_tone_detected(uint16_t tone) { return (air_tone != CODEPLUG_CSS_NONE) && (tone == air_tone); }
+
+void trx_read_signal(uint8_t *signal, uint8_t *noise)
+{
+    *signal = air_signal;
+    *noise = air_noise;
+    signal_reads++;
+}
+
+void modem_init(void) { ev("modem_init"); }
+void modem_set_frequency_calibration(bool valid, uint8_t osc_tune, uint16_t rx_adjust, uint16_t mod_bias)
+{
+    ev("modem_cal(%d,%u,%u,%u)", valid, osc_tune, rx_adjust, mod_bias);
+}
+void modem_fm_receive(bool wide, uint8_t dac_gain) { ev("modem_fm_receive(%d,%u)", wide, dac_gain); }
+void modem_fm_audio(bool on) { ev("modem_fm_audio(%d)", on); }
+void modem_pa_drive(uint16_t value) { ev("modem_pa_drive(%u)", value); }
+
+static const factory_cal_t cal = {.valid = true, .osc_tune = 85, .rx_adjust = 469};
+void factory_cal_init(void) { ev("factory_cal_init"); }
+const factory_cal_t *factory_cal_get(void) { return &cal; }
+uint8_t factory_cal_analog_rx_volume(void) { return 13; }
+uint8_t factory_cal_rx_dac_gain(void) { return 51; }
+uint16_t factory_cal_mod_bias(uint32_t frequency) { return (uint16_t)(frequency / 100000); }
+
+void leds_green(bool on) { ev("leds_green(%d)", on); }
+
+static int signal_posts;
+bool ui_post(const ui_event_t *e)
+{
+    if ((e->type == UI_EVENT_DATA) && (e->what == UI_DATA_SIGNAL)) {
+        signal_posts++;
+        ev("ui_signal");
+    }
+    return true;
+}
+
+settings_t settings;
+const int16_t SOUND_RX_BEGIN[1];
+const int16_t SOUND_RX_END[1];
+void sound_play(const int16_t *melody)
+{
+    ev("%s", melody == SOUND_RX_BEGIN ? "beep_rx_begin" : (melody == SOUND_RX_END ? "beep_rx_end" : "beep_other"));
+}
+
+/* The DMR engine and the digital receivers */
+
+static codeplug_channel_t engine_channel;
+static bool engine_busy;
+static bool soft_wanted;
+
+void dmr_init(void) { ev("dmr_init"); }
+void dmr_start(void) { ev("dmr_start"); }
+void dmr_enter(const codeplug_channel_t *c) { ev("dmr_enter"); memcpy(&engine_channel, c, sizeof(engine_channel)); }
+void dmr_retune(void) { ev("dmr_retune"); }
+void dmr_channel(const codeplug_channel_t *c) { ev("dmr_channel"); memcpy(&engine_channel, c, sizeof(engine_channel)); }
+void dmr_leave(void) { ev("dmr_leave"); }
+bool dmr_channel_busy(void) { return engine_busy; }
+void p25_radio_start(void) { ev("p25_start"); }
+void p25_radio_stop(void) { ev("p25_stop"); }
+void p25_radio_rx_retuned(void) { ev("p25_retuned"); }
+void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
+void nxdn_radio_start(void) { ev("nxdn_start"); }
+void nxdn_radio_stop(void) { ev("nxdn_stop"); }
+void m17_radio_start(void) { ev("m17_start"); }
+void m17_radio_stop(void) { ev("m17_stop"); }
+void ysf_radio_start(void) { ev("ysf_start"); }
+void ysf_radio_stop(void) { ev("ysf_stop"); }
+bool dmr_soft_wanted(void) { return soft_wanted; }
+void dmr_soft_start(void) { ev("dmrs_start"); }
+void dmr_soft_stop(void) { ev("dmrs_stop"); }
+
+/* The radio's other parts: transmit backends, VOX, power saving, beacon, data burst */
+
+static bool backend_sending;
+static int vox_passes;
+static bool eco_off;
+
+static bool can_start(void) { return true; }
+static bool sending(void) { return backend_sending; }
+static void voice_start(void) { ev("voice_start"); rs.is_transmitting = true; }
+static void voice_stop(void) { ev("voice_stop"); }
+static void voice_finished(void) { ev("voice_finished"); rs.is_transmitting = false; }
+static void beacon_start(void) { ev("beacon_start"); rs.is_transmitting = true; }
+static void beacon_stop(void) { ev("beacon_stop"); }
+static void beacon_finished(void) { ev("beacon_finished"); rs.is_transmitting = false; }
+static void data_backend_start(void) { ev("data_tx_start"); rs.is_transmitting = true; }
+static void data_backend_stop(void) { ev("data_tx_stop"); }
+static void data_backend_finished(void) { ev("data_tx_finished"); rs.is_transmitting = false; }
+static const tx_backend_t VOICE = {.can_start = can_start, .start = voice_start, .stop = voice_stop,
+                                   .sending = sending, .finished = voice_finished};
+static const tx_backend_t BEACON = {.can_start = can_start, .start = beacon_start, .stop = beacon_stop,
+                                    .sending = sending, .finished = beacon_finished};
+static const tx_backend_t DATA = {.can_start = can_start, .start = data_backend_start, .stop = data_backend_stop,
+                                  .sending = sending, .finished = data_backend_finished};
+
+const tx_backend_t *tx_backend_of(const codeplug_channel_t *c, bool valid)
+{
+    ev("tx_backend_of(%d,%d)", (c != NULL) ? c->mode : -1, valid);
+    return &VOICE;
+}
+const tx_backend_t *tx_backend_beacon(void) { ev("tx_backend_beacon"); return &BEACON; }
+const tx_backend_t *tx_backend_data(void) { ev("tx_backend_data"); return &DATA; }
+void tx_signal_update(void) { ev("tx_signal_update"); }
+void rf_start(void) { ev("rf_start"); }
+void vox_setup(void) { ev("vox_setup"); }
+void vox_pass(void) { vox_passes++; }
+void eco_reset(void) { ev("eco_reset"); }
+void eco_tick(void) {}
+bool eco_rx_off(void) { return eco_off; }
+
+static uint16_t aprs_request, data_request;
+static bool away, away_busy, burst_ended, burst_failed;
+static radio_result_t aprs_last = RADIO_PENDING, data_last = RADIO_PENDING;
+
+void aprs_frame(void) { ev("aprs_frame"); }
+bool aprs_take_request(uint16_t *id)
+{
+    *id = aprs_request;
+    aprs_request = 0;
+    return *id != 0;
+}
+void aprs_finished(uint16_t id, radio_result_t result) { ev("aprs_finished(%u,%d)", id, (int)result); aprs_last = result; }
+radio_result_t aprs_result(uint16_t id) { (void)id; return aprs_last; }
+void aprs_tune(void) { ev("aprs_tune"); }
+void aprs_restore(void) { ev("aprs_restore"); }
+bool aprs_tuned_away(void) { return away; }
+bool aprs_channel_busy(void) { return away_busy; }
+uint32_t aprs_listen_ms(void) { return 2000; }
+bool data_take_request(uint16_t *id)
+{
+    *id = data_request;
+    data_request = 0;
+    return *id != 0;
+}
+void data_finished(uint16_t id, radio_result_t result) { ev("data_finished(%u,%d)", id, (int)result); data_last = result; }
+radio_result_t data_result(uint16_t id) { (void)id; return data_last; }
+void data_start(void) { ev("data_start"); }
+bool data_ended(void) { return burst_ended; }
+bool data_failed(void) { return burst_failed; }
+void data_cancel(void) { ev("data_cancel"); }
+uint32_t data_listen_ms(void) { return 2000; }
+
+/* Set up */
+
+// A channel as the codeplug gives it (filled in place: the radio compares channels byte for byte, padding too)
+static void chan(codeplug_channel_t *c, uint8_t mode, uint32_t frequency)
+{
+    memset(c, 0, sizeof(*c));
+    memset(c->name, 0xFF, sizeof(c->name));
+    c->rx_freq = frequency;
+    c->tx_freq = frequency;
+    c->mode = mode;
+    c->rx_tone = CODEPLUG_CSS_NONE;
+    c->tx_tone = CODEPLUG_CSS_NONE;
+    c->sql = 5;
+}
+
+static void copy(codeplug_channel_t *to, const codeplug_channel_t *from)
+{
+    memcpy(to, from, sizeof(*to));
+}
+
+static void boot(void)
+{
+    settings.squelch_defaults[0] = 3;
+    settings.squelch_defaults[1] = 4;
+    settings.squelch_defaults[2] = 6;
+    settings.analog_filter_level = 1;
+    settings.audio_prompt_mode = SOUND_PROMPT_BEEP;
+    radio_init();
+    radio_start();
+    log_reset();
+}
+
+// The channel given, and the task's pass that applies it
+static void tune(const codeplug_channel_t *c)
+{
+    log_reset();
+    signal_posts = 0;
+    radio_set_channel(c);
+    passes(1);
+}
+
+// The FM squelch level for a squelch setting (1 - 20): the noise reading it opens under
+static int fm_level(int sql)
+{
+    return 70 - (sql - 1) * 3;
+}
+
+static void expect_squelch(const char *label, bool carrier, bool speaker)
+{
+    check(radio_has_carrier() == carrier, "%s: carrier %d, expected %d", label, radio_has_carrier(), carrier);
+    check(rs.speaker_open == speaker, "%s: speaker %d, expected %d", label, rs.speaker_open, speaker);
+    check(radio_audio_heard() == speaker, "%s: audio heard %d, expected %d", label, radio_audio_heard(), speaker);
+    check(pins[PIN_AUDIO_AMP] == speaker, "%s: speaker amplifier pin %d, expected %d", label, pins[PIN_AUDIO_AMP],
+          speaker);
+}
+
+/* Scenarios */
+
+// Power on: the pins safe, the chips set up in order, the task and the engine started
+static void init_order(void)
+{
+    codeplug_channel_t c;
+
+    radio_init();
+    ORDER("radio_init", "tx_backend_of(-1,0)", "tx_backend_beacon", "tx_backend_data", "gpio(2f,0)", "gpio(35,0)",
+          "gpio(37,0)", "gpio(23,0)", "gpio(22,0)", "gpio(24,0)", "factory_cal_init", "trx_init", "modem_init",
+          "trx_post_init", "modem_pa_drive(0)", "dmr_init");
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    radio_set_channel(&c);
+    check(notifies == 0, "a channel given before the task exists woke it %d times", notifies);
+    check(radio_rx_frequency() == 14652000, "radio_rx_frequency() is %u before the task", radio_rx_frequency());
+    log_reset();
+    radio_start();
+    ORDER("radio_start", "rf_start", "dmr_start");
+    check(strcmp(radio_state_name(), "rx") == 0, "the state after start is %s, expected rx", radio_state_name());
+    passes(1);
+    check(has("trx_set_frequency(14652000,0)"), "the channel given before start not tuned on the first pass");
+}
+
+// FM: opens under the level, closes over level + 3 (trxCheckAnalogSquelch()); level from the channel, else the band's
+static void squelch_fm(void)
+{
+    codeplug_channel_t c;
+    int level = fm_level(5);
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 200;
+    tune(&c);
+    expect_squelch("noise over the level", false, false);
+
+    air_noise = (uint8_t)level;
+    passes(1);
+    expect_squelch("noise at the level", false, false);
+
+    log_reset();
+    signal_posts = 0;
+    air_noise = (uint8_t)(level - 1);
+    passes(1);
+    expect_squelch("noise one under the level", true, true);
+    check(radio_is_receiving(), "the squelch open but not receiving");
+    // the carrier first (audio out, green LED, the UI told), then the speaker (the audio, the amplifier, told again)
+    ORDER("opening", "trx_af_out(1)", "leds_green(1)", "ui_signal", "modem_fm_audio(1)", "gpio(35,1)", "ui_signal");
+    check(signal_posts == 2, "opening posted %d signal events, expected 2", signal_posts);
+
+    air_noise = (uint8_t)(level + 3);
+    passes(1);
+    expect_squelch("noise at level + hysteresis", true, true);
+
+    log_reset();
+    signal_posts = 0;
+    air_noise = (uint8_t)(level + 4);
+    passes(1);
+    expect_squelch("noise over level + hysteresis", false, false);
+    check(!radio_is_receiving(), "closed but still receiving");
+    ORDER("closing", "gpio(35,0)", "trx_af_out(0)", "leds_green(0)", "ui_signal");
+    check(signal_posts == 1, "closing posted %d signal events, expected 1", signal_posts);
+
+    // Another channel: the squelch closed at once, then held shut while the receiver settles (20 ms)
+    air_noise = 0;
+    passes(1);
+    expect_squelch("open again", true, true);
+    codeplug_channel_t u;
+    chan(&u, CODEPLUG_MODE_FM, 44600000);
+    u.sql = 8;
+    tune(&u);
+    expect_squelch("just after a channel change", false, false);
+    check(has("ui_signal"), "a channel change didn't tell the UI");
+    pass_after(19);
+    expect_squelch("19 ms after the change", false, false);
+    pass_after(1);
+    expect_squelch("20 ms after the change", true, true);
+    // the new channel's own level
+    air_noise = (uint8_t)(fm_level(8) + 3);
+    passes(1);
+    expect_squelch("UHF channel at level + 3", true, true);
+    air_noise = (uint8_t)(fm_level(8) + 4);
+    passes(1);
+    expect_squelch("UHF channel over level + 3", false, false);
+    air_noise = (uint8_t)fm_level(8);
+    passes(1);
+    expect_squelch("UHF channel at its level", false, false);
+    air_noise = (uint8_t)(fm_level(8) - 1);
+    passes(1);
+    expect_squelch("UHF channel under its level", true, true);
+
+    // Squelch 0 on the channel: the settings' default of the band (VHF up to 200 MHz, 220 up to 280 MHz, UHF)
+    static const struct {
+        uint32_t frequency;
+        int band;
+    } edges[] = {{19999999, 0}, {20000000, 1}, {27999999, 1}, {28000000, 2}, {14652000, 0}};
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        int l = fm_level(settings.squelch_defaults[edges[i].band]);
+
+        check(radio_band_of(edges[i].frequency) == edges[i].band, "radio_band_of(%u) is %d, expected %d",
+              (unsigned)edges[i].frequency, radio_band_of(edges[i].frequency), edges[i].band);
+        chan(&c, CODEPLUG_MODE_FM, edges[i].frequency);
+        c.sql = 0;
+        air_noise = 255;
+        tune(&c);
+        passes(1);
+        air_noise = (uint8_t)l;
+        passes(1);
+        check(!radio_has_carrier(), "squelch default at %u: open at noise %d (its level)", (unsigned)edges[i].frequency,
+              l);
+        air_noise = (uint8_t)(l - 1);
+        passes(1);
+        check(radio_has_carrier(), "squelch default at %u: closed at noise %d (under its level)",
+              (unsigned)edges[i].frequency, l - 1);
+    }
+
+    // Squelch 1 (0 %): open whatever the noise, the beacon's busy check can't tell (free)
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.sql = 1;
+    air_noise = 255;
+    tune(&c);
+    passes(1);
+    expect_squelch("squelch 1 with full noise", true, true);
+    check(!rx_noise_busy(), "squelch 1: the busy check says busy");
+    c.sql = 5;
+    tune(&c);
+    air_noise = (uint8_t)(level - 1);
+    check(rx_noise_busy(), "squelch 5: noise under the level not busy");
+    air_noise = (uint8_t)level;
+    check(!rx_noise_busy(), "squelch 5: noise at the level busy");
+}
+
+// CTCSS / DCS: the carrier alone keeps the speaker muted; a missing tone closes it after 6 checks in a row
+static void tones(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.rx_tone = 1000; // 100.0 Hz
+    air_noise = 0;
+    tune(&c);
+    check(has("trx_set_rx_tone(1000)"), "the channel's receive tone not set in the FD6818");
+    passes(1);
+    expect_squelch("carrier without the tone", true, false);
+    check(!radio_is_receiving(), "a carrier without its tone counts as receiving");
+    air_tone = 1035;
+    passes(2);
+    expect_squelch("carrier with another tone", true, false);
+
+    air_tone = 1000;
+    passes(1);
+    expect_squelch("carrier with the tone", true, true);
+    check(radio_is_receiving(), "carrier with the tone not receiving");
+
+    air_tone = CODEPLUG_CSS_NONE;
+    passes(5);
+    expect_squelch("tone missing 5 checks", true, true);
+    log_reset();
+    passes(1);
+    expect_squelch("tone missing 6 checks", true, false);
+    ORDER("tone lost", "gpio(35,0)", "ui_signal");
+    check(!has("trx_af_out(0)"), "the tone lost closed the carrier squelch too");
+
+    // a tone back between the misses starts the count over
+    air_tone = 1000;
+    passes(1);
+    air_tone = CODEPLUG_CSS_NONE;
+    passes(5);
+    air_tone = 1000;
+    passes(1);
+    air_tone = CODEPLUG_CSS_NONE;
+    passes(5);
+    expect_squelch("5 misses, the tone, 5 misses", true, true);
+    passes(1);
+    expect_squelch("then the sixth", true, false);
+
+    // the analog filter "none" (quick menu): the tone isn't asked for
+    settings.analog_filter_level = 0;
+    passes(1);
+    expect_squelch("filter none without the tone", true, true);
+    settings.analog_filter_level = 1;
+
+    // DCS (octal digits and flags): the same decision, the channel's code asked
+    chan(&c, CODEPLUG_MODE_FM, 14700000);
+    c.rx_tone = 0x8023;
+    air_tone = CODEPLUG_CSS_NONE;
+    tune(&c);
+    check(has("trx_set_rx_tone(%u)", 0x8023), "the channel's DCS code not set in the FD6818");
+    passes(2);
+    expect_squelch("carrier without the DCS code", true, false);
+    air_tone = 0x8023;
+    passes(1);
+    expect_squelch("carrier with the DCS code", true, true);
+
+    // AM: no tones (its receive tone is ignored, the FD6818's detector off)
+    chan(&c, CODEPLUG_MODE_AM, 12000000);
+    c.rx_tone = 1000;
+    c.sql = 1;
+    air_tone = CODEPLUG_CSS_NONE;
+    tune(&c);
+    check(has("trx_set_rx_tone(%u)", CODEPLUG_CSS_NONE), "an AM channel's receive tone set in the FD6818");
+    passes(1);
+    expect_squelch("AM channel with a receive tone, squelch 1", true, true);
+}
+
+// AM / SSB: the squelch on the signal (-128 dBm + 3 dB a level), closing 3 dB under it after the hold time
+static void squelch_am_ssb(void)
+{
+    codeplug_channel_t c;
+    int level = -128 + (5 - 2) * 3 + 177; // squelch 5 on VHF: -119 dBm as the raw reading
+
+    boot();
+    chan(&c, CODEPLUG_MODE_AM, 12000000);
+    c.flag4 = FLAG4_WIDE;
+    air_signal = 0;
+    air_noise = 0; // the FM noise reading means nothing here
+    tune(&c);
+    check(has("trx_set_demod(%d)", TRX_DEMOD_AM), "AM channel: AM demodulator not set");
+    check(has("trx_set_frequency(12000000,0)"), "AM channel tuned wide (only FM has the 25 kHz flag)");
+    check(has("trx_set_fm(13)"), "AM channel: the FD6818 analog table not loaded with the factory level");
+    passes(1);
+    expect_squelch("AM no signal", false, false);
+    air_signal = (uint8_t)(level - 1);
+    passes(1);
+    expect_squelch("AM one under the level", false, false);
+    air_signal = (uint8_t)level;
+    passes(1);
+    expect_squelch("AM at the level", true, true);
+
+    air_signal = (uint8_t)(level - 3);
+    passes(30);
+    expect_squelch("AM 3 dB under, long", true, true);
+    air_signal = (uint8_t)(level - 4);
+    passes(7);
+    expect_squelch("AM 4 dB under for 175 ms", true, true);
+    air_signal = (uint8_t)(level - 3);
+    passes(1);
+    air_signal = (uint8_t)(level - 4);
+    passes(7);
+    expect_squelch("AM dip interrupted, 175 ms again", true, true);
+    passes(1);
+    expect_squelch("AM 4 dB under for 200 ms", false, false);
+
+    // UHF: the reading is dBm + 167
+    chan(&c, CODEPLUG_MODE_AM, 44600000);
+    level = -128 + (5 - 2) * 3 + 167;
+    air_signal = (uint8_t)(level - 1);
+    tune(&c);
+    passes(1);
+    expect_squelch("UHF AM one under", false, false);
+    air_signal = (uint8_t)level;
+    passes(1);
+    expect_squelch("UHF AM at the level", true, true);
+
+    // SSB: held 500 ms
+    chan(&c, CODEPLUG_MODE_USB, 14652000);
+    level = -128 + (5 - 2) * 3 + 177;
+    air_signal = (uint8_t)level;
+    tune(&c);
+    check(has("trx_set_demod(%d)", TRX_DEMOD_SSB), "USB channel: SSB demodulator not set");
+    passes(1);
+    expect_squelch("USB at the level", true, true);
+    air_signal = 0;
+    passes(19);
+    expect_squelch("USB quiet 475 ms", true, true);
+    passes(1);
+    expect_squelch("USB quiet 500 ms", false, false);
+
+    // LSB at squelch 1: always open
+    chan(&c, CODEPLUG_MODE_LSB, 14700000);
+    c.sql = 1;
+    air_signal = 0;
+    tune(&c);
+    check(has("trx_set_demod(%d)", TRX_DEMOD_SSB), "LSB channel: SSB demodulator not set");
+    passes(1);
+    expect_squelch("LSB squelch 1, no signal", true, true);
+}
+
+// FM set up: the codeplug's frequency, bandwidth, tone; the LNA of its band; the audio switch and mic to the FD6818
+static void tune_fm(void)
+{
+    codeplug_channel_t c, same;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.tx_freq = 14712000;
+    c.flag4 = FLAG4_WIDE;
+    c.rx_tone = 885;
+    tune(&c);
+    ORDER("FM wide VHF", "eco_reset", "tx_backend_of(0,1)", "gpio(2f,1)", "gpio(2e,1)", "modem_fm_receive(1,51)",
+          "trx_set_fm(13)", "modem_cal(1,85,469,147)", "modem_pa_drive(0)", "gpio(37,0)", "gpio(23,0)", "gpio(22,1)",
+          "gpio(24,0)", "trx_set_frequency(14652000,1)", "trx_set_rx_tone(885)", "vox_setup", "ui_signal");
+    check(!has("trx_set_demod(%d)", TRX_DEMOD_FM) && count_prefix("trx_set_demod") == 0,
+          "FM channel set a demodulator (trx_set_fm() is FM)");
+    check(count_prefix("dmr_") == 0, "FM channel from none touched the DMR engine");
+    check(pins[PIN_AUDIO_SW] == 1 && pins[PIN_MIC_MUT] == 1, "FM: audio switch %d, mic %d, expected both high",
+          pins[PIN_AUDIO_SW], pins[PIN_MIC_MUT]);
+    check(is_fm() && is_analog() && is_wide(), "FM wide channel facts wrong");
+    check(radio_rx_frequency() == 14652000, "radio_rx_frequency() %u", radio_rx_frequency());
+    check(radio_get_channel(&same) && memcmp(&same, &c, sizeof(c)) == 0, "radio_get_channel() not the channel given");
+    check(!radio_channel_is_dmr(), "an FM channel is DMR");
+    check(strcmp(radio_state_name(), "rx") == 0, "state %s, expected rx", radio_state_name());
+
+    // the same channel again: nothing
+    int before = notifies;
+    log_reset();
+    copy(&same, &c);
+    radio_set_channel(&same);
+    passes(1);
+    check(notifies == before, "the same channel again woke the task");
+    check(count_prefix("trx_") == 0, "the same channel again set the FD6818 up again");
+
+    // narrow UHF: LNA UHF, narrow
+    chan(&c, CODEPLUG_MODE_FM, 44600000);
+    tune(&c);
+    check(has("trx_set_frequency(44600000,0)"), "narrow UHF FM not tuned narrow");
+    check(pins[PIN_LNA_UHF] == 1 && pins[PIN_LNA_VHF] == 0, "UHF channel: LNA VHF %d UHF %d", pins[PIN_LNA_VHF],
+          pins[PIN_LNA_UHF]);
+    check(!is_wide(), "narrow channel is wide");
+
+    // the LNA band edge (280 MHz)
+    chan(&c, CODEPLUG_MODE_FM, 27999999);
+    tune(&c);
+    check(pins[PIN_LNA_VHF] == 1 && pins[PIN_LNA_UHF] == 0, "279.99999 MHz: LNA VHF %d UHF %d", pins[PIN_LNA_VHF],
+          pins[PIN_LNA_UHF]);
+    chan(&c, CODEPLUG_MODE_FM, 28000000);
+    tune(&c);
+    check(pins[PIN_LNA_VHF] == 0 && pins[PIN_LNA_UHF] == 1, "280 MHz: LNA VHF %d UHF %d", pins[PIN_LNA_VHF],
+          pins[PIN_LNA_UHF]);
+
+    // none: receiver idle, LNAs off, muted
+    air_noise = 0;
+    passes(2);
+    expect_squelch("open before none", true, true);
+    log_reset();
+    radio_set_channel(NULL);
+    passes(1);
+    ORDER("no channel", "tx_backend_of(0,0)", "gpio(35,0)", "trx_af_out(0)", "gpio(22,0)", "gpio(24,0)", "trx_idle",
+          "vox_setup", "ui_signal");
+    expect_squelch("no channel", false, false);
+    check(pins[PIN_AUDIO_SW] == 0, "no channel: audio switch still to the FD6818");
+    check(radio_rx_frequency() == 0 && !radio_get_channel(&same), "no channel still reported");
+    check(!is_fm() && !is_analog(), "no channel is FM");
+    passes(3);
+    expect_squelch("no channel, noise low", false, false);
+}
+
+// Digital channels: the FD6818 DMR table once, the engine on the codeplug's channel, each mode's receiver started and
+// the last one stopped
+static void tune_digital(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    c.tx_colour = 3;
+    c.contact = 91;
+    c.rx_group_list = 2;
+    c.flag2 = 0x40;
+    c.flag4 = FLAG4_WIDE;
+    c.rx_tone = 1000;
+    tune(&c);
+    ORDER("DMR from none", "tx_backend_of(1,1)", "gpio(2f,0)", "gpio(2e,0)", "trx_set_dmr", "modem_cal(1,85,469,430)",
+          "trx_set_frequency(43000000,0)", "trx_set_rx_tone(65535)", "dmr_enter", "vox_setup", "ui_signal");
+    check(memcmp(&engine_channel, &c, sizeof(c)) == 0, "the DMR engine not given the codeplug's channel (colour code, "
+          "timeslot, contact, group list)");
+    check(count_prefix("modem_fm_receive") == 0 && count_prefix("trx_set_fm") == 0, "DMR channel set FM up");
+    check(radio_channel_is_dmr() && !is_analog() && !is_wide(), "DMR channel facts wrong");
+
+    codeplug_channel_t d;
+    chan(&d, CODEPLUG_MODE_DMR, 43012500);
+    d.tx_colour = 7;
+    tune(&d);
+    ORDER("DMR to DMR", "dmr_retune", "trx_set_frequency(43012500,0)", "dmr_channel");
+    check(!has("dmr_enter") && !has("trx_set_dmr") && !has("dmr_leave"), "DMR to DMR set the engine up again");
+    check(memcmp(&engine_channel, &d, sizeof(d)) == 0, "DMR to DMR: the engine not on the new channel");
+
+    static const struct {
+        uint8_t mode;
+        const char *start, *stop_next;
+    } modes[] = {{CODEPLUG_MODE_P25, "p25_start", "p25_stop"}, {CODEPLUG_MODE_NXDN, "nxdn_start", "nxdn_stop"},
+                 {CODEPLUG_MODE_M17, "m17_start", "m17_stop"}, {CODEPLUG_MODE_YSF, "ysf_start", "ysf_stop"}};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        chan(&c, modes[i].mode, 43000000 + (uint32_t)i * 10000);
+        tune(&c);
+        ORDER(modes[i].start, "dmr_retune", "dmr_channel", modes[i].start);
+        check(count_prefix(modes[i].start) == 1, "%s once", modes[i].start);
+        if (i > 0) {
+            check(has(modes[i - 1].stop_next), "%s: %s missing", modes[i].start, modes[i - 1].stop_next);
+        }
+    }
+    soft_wanted = true;
+    chan(&c, CODEPLUG_MODE_DMR, 43100000);
+    tune(&c);
+    ORDER("DMR in software", "ysf_stop", "dmr_channel", "dmrs_start");
+    soft_wanted = false;
+    chan(&c, CODEPLUG_MODE_DMR, 43200000);
+    tune(&c);
+    check(has("dmrs_stop") && !has("dmrs_start"), "DMR in software not stopped when no longer wanted");
+
+    // to FM: the engine left, FM set up; back to DMR: entered again
+    chan(&c, CODEPLUG_MODE_FM, 44600000);
+    tune(&c);
+    ORDER("DMR to FM", "gpio(2f,1)", "dmr_leave", "modem_fm_receive(0,51)");
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    check(has("dmr_enter") && has("trx_set_dmr") && !has("dmr_retune"), "FM to DMR: the engine not entered");
+    // to none: left
+    log_reset();
+    radio_set_channel(NULL);
+    passes(1);
+    ORDER("DMR to none", "dmr_leave", "trx_idle");
+    // a digital channel's squelch: nothing (the engine has the speaker)
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    air_noise = 0;
+    air_signal = 0;
+    passes(3);
+    check(!radio_has_carrier() && !radio_audio_heard(), "DMR channel opened the FM squelch");
+}
+
+// An analog channel moved a little (Doppler, the VFO): only retuned, the squelch kept open (#104)
+static void retune(void)
+{
+    codeplug_channel_t c, n;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 0;
+    tune(&c);
+    passes(1);
+    expect_squelch("before the move", true, true);
+
+    copy(&n, &c);
+    n.rx_freq += 1250;
+    n.tx_freq += 1250;
+    tune(&n);
+    check(has("trx_tune(14653250)") && count_prefix("trx_set_frequency") == 0, "12.5 kHz move not a retune");
+    check(!has("trx_af_out(0)") && !has("gpio(35,0)"), "a retune closed the squelch");
+    expect_squelch("after a 12.5 kHz move", true, true);
+    check(rs.channel.rx_freq == 14653250 && rs.channel.tx_freq == 14653250, "retune didn't keep the new frequencies");
+
+    copy(&c, &n);
+    n.rx_freq -= 5000; // 50 kHz: still a retune
+    n.tx_freq -= 5000;
+    tune(&n);
+    check(has("trx_tune(14648250)") && count_prefix("trx_set_frequency") == 0, "50 kHz down not a retune");
+    copy(&c, &n);
+    n.rx_freq += 5000;
+    tune(&n);
+    check(has("trx_tune(14653250)") && count_prefix("trx_set_frequency") == 0, "50 kHz up not a retune");
+
+    copy(&c, &n);
+    n.rx_freq += 5001; // farther: the whole set up, the squelch closed
+    tune(&n);
+    check(has("trx_set_frequency(14658251,0)") && !has("trx_tune(14658251)"), "50.01 kHz move only retuned");
+    expect_squelch("after a far move", false, false);
+
+    passes(1);
+    copy(&c, &n);
+    n.rx_freq += 1250;
+    n.sql = 9; // another setting: the whole set up
+    tune(&n);
+    check(count_prefix("trx_set_frequency") == 1, "a near move with another squelch only retuned");
+
+    // a DMR channel moved a little: set up again (the engine retuned)
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    copy(&n, &c);
+    n.rx_freq += 1250;
+    tune(&n);
+    check(has("dmr_retune") && has("trx_set_frequency(43001250,0)"), "a DMR channel moved only retuned");
+}
+
+// P25 trunk following: on an RX-only P25 channel only, applied by the task, dropped when the channel changed
+static void p25_follow(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_P25, 45100000);
+    c.flag4 = FLAG4_RX_ONLY;
+    tune(&c);
+    check(radio_p25_follow_allowed(), "RX-only P25 channel: following not allowed");
+    check(!radio_p25_follow_frequency(100), "following an invalid frequency accepted");
+    log_reset();
+    check(radio_p25_follow_frequency(45112500), "following refused");
+    passes(1);
+    ORDER("follow", "gpio(22,0)", "gpio(24,1)", "trx_tune(45112500)", "p25_retuned");
+    check(radio_rx_frequency() == 45100000, "following changed the channel given (%u)", radio_rx_frequency());
+    log_reset();
+    check(radio_p25_follow_frequency(45112500), "following the same frequency refused");
+    passes(1);
+    check(!has("trx_tune(45112500)"), "following the frequency already tuned tuned again");
+
+    // a channel change cancels a follow not yet applied
+    codeplug_channel_t d;
+    copy(&d, &c);
+    d.rx_freq = 45200000;
+    check(radio_p25_follow_frequency(45300000), "following refused");
+    radio_set_channel(&d);
+    check(!radio_p25_follow_frequency(45300000), "following accepted with a channel change waiting");
+    log_reset();
+    passes(1);
+    check(!has("trx_tune(45300000)") && has("trx_set_frequency(45200000,0)"), "the follow survived a channel change");
+
+    radio_set_scanning(true);
+    check(!radio_p25_follow_allowed() && !radio_p25_follow_frequency(45300000), "following allowed while scanning");
+    radio_set_scanning(false);
+    passes(1);
+
+    rs.is_transmitting = true;
+    check(!radio_p25_follow_frequency(45300000), "following accepted while transmitting");
+    rs.is_transmitting = false;
+
+    d.flag4 = 0; // not RX-only
+    tune(&d);
+    check(!radio_p25_follow_allowed() && !radio_p25_follow_frequency(45300000), "following on a P25 channel that "
+          "transmits");
+    chan(&c, CODEPLUG_MODE_FM, 45100000);
+    c.flag4 = FLAG4_RX_ONLY;
+    tune(&c);
+    check(!radio_p25_follow_allowed(), "following allowed on an FM channel");
+    radio_set_channel(NULL);
+    passes(1);
+    check(!radio_p25_follow_allowed(), "following allowed without a channel");
+}
+
+// A digital channel's signal: busy from -105 dBm (any colour code or timeslot), free under -110; the speaker only
+// when the engine says (a call it decodes for this channel)
+static void digital_signal(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 0;
+    tune(&c);
+    passes(4);
+    check(!radio_channel_busy(), "a quiet DMR channel busy");
+    air_signal = 167 - 106;
+    passes(4);
+    check(!radio_channel_busy(), "-106 dBm busy");
+    signal_posts = 0;
+    log_reset();
+    air_signal = 167 - 105;
+    passes(1);
+    check(radio_channel_busy(), "-105 dBm not busy");
+    check(has("ui_signal"), "a digital signal not told to the UI");
+    check(!radio_audio_heard() && !radio_is_receiving() && pins[PIN_AUDIO_AMP] == 0,
+          "a digital signal alone unmuted the speaker");
+    // the peak of the last 4 readings (a timeslot's gap is the noise floor)
+    air_signal = 167 - 111;
+    passes(3);
+    check(radio_channel_busy(), "the last 4 readings' peak not kept (a timeslot's gap freed the channel)");
+    passes(1);
+    check(!radio_channel_busy(), "-111 dBm still busy");
+    // free only under -110 dBm once busy
+    air_signal = 167 - 105;
+    passes(1);
+    air_signal = 167 - 110;
+    passes(8);
+    check(radio_channel_busy(), "-110 dBm after a signal freed the channel");
+    air_signal = 167 - 111;
+    passes(4);
+    check(!radio_channel_busy(), "-111 dBm after -110 still busy");
+
+    // the engine's call: the amplifier on and off from it
+    radio_dmr_audio(true);
+    check(pins[PIN_AUDIO_AMP] == 1 && radio_audio_heard() && radio_is_receiving() && radio_channel_busy(),
+          "the engine's audio didn't unmute");
+    check(!radio_channel_quiet(), "the engine's audio: quiet");
+    radio_dmr_audio(false);
+    check(pins[PIN_AUDIO_AMP] == 0 && !radio_audio_heard(), "the engine's audio off kept the amplifier on");
+
+    // the S meter: the peak averaged over 10 readings, moved by 2 or more
+    air_signal = 100;
+    air_noise = 33;
+    passes(10);
+    check(radio_signal() == 100, "S meter %u after 10 readings of 100", radio_signal());
+    check(radio_signal_dbm() == 100 - 167, "UHF dBm %d", radio_signal_dbm());
+    check(radio_signal_raw() == 100 && radio_noise() == 33, "raw %u noise %u", radio_signal_raw(), radio_noise());
+    air_signal = 101;
+    passes(10);
+    check(radio_signal() == 100, "S meter moved by 1 (%u)", radio_signal());
+    air_signal = 102;
+    passes(10);
+    check(radio_signal() == 102, "S meter didn't move by 2 (%u)", radio_signal());
+
+    // VHF: dBm = reading - 177
+    chan(&c, CODEPLUG_MODE_DMR, 14652000);
+    air_signal = 0;
+    eco_off = true; // no reading in the tuning pass: what the channel change itself left
+    tune(&c);
+    eco_off = false;
+    check(radio_signal() == 0, "S meter not cleared by a channel change (%u)", radio_signal());
+    passes(4);
+    air_signal = 177 - 106;
+    passes(4);
+    check(!radio_channel_busy(), "VHF -106 dBm busy");
+    air_signal = 177 - 105;
+    passes(1);
+    check(radio_channel_busy(), "VHF -105 dBm not busy");
+    check(radio_signal_dbm() == (int)radio_signal() - 177, "VHF dBm conversion");
+
+    // on an FM channel the digital signal doesn't count
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&c);
+    check(!radio_channel_busy(), "FM channel busy from a digital reading");
+}
+
+// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel())
+static void digital_retune(void)
+{
+    codeplug_channel_t a, b;
+
+    boot();
+    chan(&a, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 150; // -17 dBm
+    tune(&a);
+    passes(10);
+    check(radio_channel_busy(), "a strong DMR signal not busy");
+    chan(&b, CODEPLUG_MODE_DMR, 43100000);
+    air_signal = 0;
+    tune(&b);
+    check(!radio_channel_busy(), "a silent channel busy just after the change, from the last channel's signal");
+    check(radio_signal() == 0, "a silent channel's S meter %u just after the change, from the last channel's signal",
+          radio_signal());
+}
+
+// The carrier beeps: the start beep on opening, the end beep 150 ms after closing, none for a short gap
+static void beeps(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    settings.beep_options = 0x04;
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&c);
+    log_reset();
+    air_noise = 0;
+    passes(1);
+    check(count("beep_rx_begin") == 1, "no start beep on opening");
+    air_noise = 255;
+    passes(1);
+    log_reset();
+    pass_after(149);
+    check(!has("beep_rx_end"), "end beep before 150 ms");
+    pass_after(1);
+    check(count("beep_rx_end") == 1, "no end beep at 150 ms");
+    passes(10);
+    check(count("beep_rx_end") == 1, "end beep repeated");
+
+    // a gap shorter than 150 ms: neither
+    air_noise = 0;
+    passes(1);
+    air_noise = 255;
+    passes(1);
+    log_reset();
+    air_noise = 0;
+    pass_after(100);
+    passes(10);
+    check(!has("beep_rx_begin") && !has("beep_rx_end"), "a short gap beeped");
+
+    // a transmission starting cancels the end beep
+    air_noise = 255;
+    passes(1);
+    rx_beep_cancel();
+    log_reset();
+    passes(10);
+    check(!has("beep_rx_end"), "end beep after cancel");
+
+    // the tone lost: the end beep too
+    c.rx_tone = 1000;
+    air_noise = 0;
+    air_tone = 1000;
+    tune(&c);
+    passes(1);
+    log_reset();
+    air_tone = CODEPLUG_CSS_NONE;
+    passes(14);
+    check(count("beep_rx_end") == 1, "no end beep on the tone lost");
+
+    // none while scanning, silent, or with the option off
+    air_tone = 1000;
+    for (int i = 0; i < 3; i++) {
+        air_noise = 255;
+        passes(10);
+        radio_set_scanning(i == 0);
+        settings.audio_prompt_mode = (i == 1) ? SOUND_PROMPT_SILENT : SOUND_PROMPT_BEEP;
+        settings.beep_options = (i == 2) ? 0 : 0x04;
+        log_reset();
+        air_noise = 0;
+        passes(1);
+        air_noise = 255;
+        passes(10);
+        check(!has("beep_rx_begin") && !has("beep_rx_end"), "case %d: beeps while not allowed", i);
+    }
+    check(!radio_is_scanning(), "scanning left on");
+}
+
+// Quiet: not busy for 3 s, the UI told once when it begins
+static void quiet(void)
+{
+    codeplug_channel_t c;
+    TickType_t last_busy = 0;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 0;
+    tune(&c);
+    passes(4);
+    check(radio_channel_quiet(), "a quiet channel at start not quiet");
+    air_signal = 100;
+    passes(1);
+    check(!radio_channel_quiet(), "busy but quiet");
+    air_signal = 0;
+    for (int i = 0; i < 200 && !radio_channel_quiet(); i++) {
+        if (radio_channel_busy()) {
+            last_busy = now;
+        }
+        log_reset();
+        passes(1);
+    }
+    check(radio_channel_quiet(), "never quiet");
+    check(now - last_busy == RADIO_QUIET_MS, "quiet %u ms after the last busy check, expected %d",
+          (unsigned)(now - last_busy), RADIO_QUIET_MS);
+    check(count("ui_signal") == 1, "quiet beginning posted %d signal events", count("ui_signal"));
+
+    // FM: the speaker open is busy
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 0;
+    tune(&c);
+    passes(1);
+    check(radio_channel_busy() && !radio_channel_quiet(), "FM speaker open not busy");
+}
+
+// The audio switch and amplifier shared by the receiver, the beeps and the FM broadcast receiver
+static void audio_path(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    tune(&c);
+    check(pins[PIN_AUDIO_SW] == 1, "FM: the audio switch not to the FD6818");
+    radio_beep_path(true);
+    check(pins[PIN_AUDIO_SW] == 0, "a beep's path didn't switch to the baseband");
+    radio_beep_amp(true);
+    check(pins[PIN_AUDIO_AMP] == 1, "a beep's amplifier off");
+    radio_beep_amp(false);
+    radio_beep_path(false);
+    check(pins[PIN_AUDIO_AMP] == 0 && pins[PIN_AUDIO_SW] == 1, "after a beep: amplifier %d switch %d",
+          pins[PIN_AUDIO_AMP], pins[PIN_AUDIO_SW]);
+    // the amplifier kept on while another still needs it
+    air_noise = 0;
+    passes(2);
+    radio_beep_amp(true);
+    radio_beep_amp(false);
+    check(pins[PIN_AUDIO_AMP] == 1, "a beep's end muted the received audio");
+    air_noise = 255;
+    passes(1);
+
+    // the FM broadcast receiver on an FM channel: the amplifier only
+    log_reset();
+    radio_broadcast_amp(true);
+    check(pins[PIN_AUDIO_AMP] == 1 && !has("trx_dmr_af(0)") && count_prefix("delay") == 0,
+          "broadcast on an FM channel: switched the path");
+    radio_broadcast_amp(false);
+    check(pins[PIN_AUDIO_AMP] == 0, "broadcast off: amplifier on");
+
+    // on a digital channel: the raw audio muted, the switch high, then the amplifier; off the other way round
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    check(pins[PIN_AUDIO_SW] == 0, "DMR: the audio switch not to the baseband");
+    log_reset();
+    radio_broadcast_amp(true);
+    ORDER("broadcast on, DMR", "trx_dmr_af(0)", "gpio(2f,1)", "delay(10)", "gpio(35,1)");
+    log_reset();
+    radio_broadcast_amp(true);
+    check(!has("trx_dmr_af(0)"), "broadcast on twice switched the path again");
+
+    // a transmission meanwhile set the FD6818's audio out again: muted after it
+    radio_transmit(true);
+    passes(1);
+    check(radio_is_transmitting(), "DMR channel didn't transmit");
+    radio_transmit(false);
+    log_reset();
+    passes(1);
+    passes(1);
+    check(!radio_is_transmitting() && has("trx_dmr_af(0)"), "after transmitting the raw audio not muted again");
+
+    log_reset();
+    radio_broadcast_amp(false);
+    ORDER("broadcast off, DMR", "gpio(35,0)", "delay(20)", "gpio(2f,0)", "trx_dmr_af(1)");
+}
+
+// Scanning a digital channel: a reading every 5 ms from 10 ms after the retune, the full pass every 25 ms
+static void scan(void)
+{
+    codeplug_channel_t c;
+    uint16_t n = 99;
+
+    boot();
+    radio_set_scanning(true);
+    check(radio_is_scanning(), "scanning not recorded");
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 40;
+    vox_passes = 0;
+    radio_set_channel(&c);
+    passes(1);
+    check(strcmp(radio_state_name(), "scan") == 0, "state %s while scanning, expected scan", radio_state_name());
+    check(scan_sampling(), "not sampling while scanning DMR");
+    check(radio_scan_peak(&n) == 0 && n == 0, "a reading at the retune (%u)", n);
+    // one run: a reading at each 5 ms wake from 10 ms on, the state machine's pass every 25 ms
+    vox_passes = 0;
+    passes(49);
+    check(radio_scan_peak(&n) == 40 && n == 48, "peak %u after %u readings, expected 40 after 48",
+          radio_scan_peak(NULL), n);
+    check(vox_passes == 10, "%d full passes in 49 wakes of 5 ms, expected 10", vox_passes);
+
+    // a retune clears the peak; nothing read for 10 ms after it; then the strongest reading kept
+    c.rx_freq = 43100000;
+    radio_set_channel(&c);
+    passes(1);
+    check(radio_scan_peak(&n) == 0 && n == 0, "the peak kept over a retune");
+    TickType_t before = now;
+    passes(1);
+    check(now - before == 5, "scanning DMR woke after %u ms, expected 5", (unsigned)(now - before));
+    radio_scan_peak(&n);
+    check(n == 0, "a reading 5 ms after the retune");
+    passes(1);
+    check(radio_scan_peak(&n) == 40 && n == 1, "no reading 10 ms after the retune (%u)", n);
+    air_signal = 90;
+    passes(1);
+    air_signal = 60;
+    passes(3);
+    check(radio_scan_peak(&n) == 90 && n == 5, "peak %u after %u readings, expected 90 after 5",
+          radio_scan_peak(NULL), n);
+
+    // no sampling while the power saving has the receiver off, on FM, or without scanning
+    eco_off = true;
+    check(!scan_sampling(), "sampling with the receiver off");
+    eco_off = false;
+    radio_set_scanning(false);
+    check(!scan_sampling(), "sampling without scanning");
+    radio_set_scanning(true);
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    tune(&c);
+    check(!scan_sampling(), "sampling an FM channel");
+    before = now;
+    passes(1);
+    check(now - before == SAMPLE_MS, "FM scanning wakes after %u ms, expected %d", (unsigned)(now - before), SAMPLE_MS);
+
+    // a beacon refused while scanning
+    aprs_request = 7;
+    log_reset();
+    passes(1);
+    check(has("aprs_finished(7,%d)", RADIO_REFUSED) && !has("aprs_tune"), "a beacon while scanning not refused");
+    radio_set_scanning(false);
+}
+
+// The receiver's reading skipped while the power saving has it off or a beacon is on its own frequency
+static void read_skips(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 0;
+    tune(&c);
+    eco_off = true;
+    int reads = signal_reads;
+    passes(5);
+    check(signal_reads == reads && !radio_has_carrier(), "the squelch read with the receiver off");
+    eco_off = false;
+    away = true;
+    passes(5);
+    check(signal_reads == reads && !radio_has_carrier(), "the squelch read on the beacon's frequency");
+    away = false;
+    passes(1);
+    check(radio_has_carrier(), "the squelch not read again");
+}
+
+// The PTT through the real transmit check: an RX-only channel keeps receiving; a channel asked for while
+// transmitting is tuned after the transmission
+static void ptt(void)
+{
+    codeplug_channel_t c, d;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.flag4 = FLAG4_RX_ONLY;
+    air_noise = 255;
+    tune(&c);
+    check(radio_tx_check() == RADIO_TX_RX_ONLY, "radio_tx_check() %d on an RX-only channel", radio_tx_check());
+    log_reset();
+    radio_transmit(true);
+    passes(1);
+    check(!has("voice_start") && !radio_is_transmitting(), "an RX-only channel transmitted");
+    check(strcmp(radio_state_name(), "rx") == 0, "state %s after a refused PTT", radio_state_name());
+    air_noise = 0;
+    passes(1);
+    expect_squelch("RX-only channel with the PTT held", true, true);
+    radio_transmit(false);
+    air_noise = 255;
+    passes(1);
+
+    static const struct {
+        uint8_t mode;
+        uint32_t tx;
+        uint8_t limit;
+        radio_tx_check_t why;
+    } refused[] = {{CODEPLUG_MODE_AM, 14652000, 0, RADIO_TX_RX_MODE},
+                   {CODEPLUG_MODE_FM, 15500000, 1, RADIO_TX_OUT_OF_BAND},
+                   {CODEPLUG_MODE_FM, 12000000, 0, RADIO_TX_OUT_OF_BAND}};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        chan(&c, refused[i].mode, 14652000);
+        c.tx_freq = refused[i].tx;
+        settings.tx_freq_limited = refused[i].limit;
+        tune(&c);
+        check(radio_tx_check() == refused[i].why, "case %u: radio_tx_check() %d, expected %d", (unsigned)i,
+              radio_tx_check(), refused[i].why);
+        radio_transmit(true);
+        passes(1);
+        check(!has("voice_start"), "case %u: transmitted", (unsigned)i);
+        radio_transmit(false);
+        passes(1);
+    }
+    settings.tx_freq_limited = 0;
+
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 0;
+    tune(&c);
+    passes(1);
+    expect_squelch("before the PTT", true, true);
+    log_reset();
+    radio_transmit_plain();
+    check(rs.tx_without_tones, "radio_transmit_plain() with tones");
+    passes(1);
+    ORDER("PTT", "p25_ev_log(29,0)", "voice_start", "tx_signal_update");
+    check(radio_is_transmitting() && strcmp(radio_state_name(), "tx_voice") == 0, "not transmitting (%s)",
+          radio_state_name());
+    int reads = signal_reads;
+    passes(3);
+    check(signal_reads == reads, "the FM squelch read while transmitting");
+    radio_transmit(true);
+    check(!rs.tx_without_tones, "radio_transmit(true) kept no tones");
+
+    // a channel asked for now waits for the end of the transmission
+    chan(&d, CODEPLUG_MODE_FM, 44600000);
+    log_reset();
+    radio_set_channel(&d);
+    passes(1);
+    check(!has("trx_set_frequency(44600000,0)"), "a channel tuned while transmitting");
+    backend_sending = true;
+    radio_transmit(false);
+    passes(1);
+    check(has("voice_stop") && strcmp(radio_state_name(), "tx_ending") == 0, "PTT release: %s",
+          radio_state_name());
+    passes(2);
+    check(!has("voice_finished") && !has("trx_set_frequency(44600000,0)"), "ended while the backend still sends");
+    backend_sending = false;
+    passes(1);
+    ORDER("after the transmission", "voice_stop", "voice_finished", "trx_set_frequency(44600000,0)");
+    check(strcmp(radio_state_name(), "rx") == 0 && !radio_is_transmitting(), "state %s after", radio_state_name());
+}
+
+// The beacon: listening for a free channel, sent, its result; busy, refused, abandoned
+static void beacon(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&c);
+    log_reset();
+    aprs_request = 5;
+    passes(1);
+    ORDER("beacon", "aprs_tune", "beacon_start", "aprs_frame", "beacon_finished", "aprs_finished(5,1)",
+          "aprs_restore");
+    check(radio_result(5) == RADIO_SENT, "radio_result() %d after the beacon", radio_result(5));
+    check(radio_result(0) == RADIO_REFUSED, "radio_result(0) not refused");
+
+    // a carrier on the channel: busy after listening 2 s
+    air_noise = 0;
+    passes(2);
+    log_reset();
+    aprs_request = 6;
+    passes(1);
+    check(strcmp(radio_state_name(), "listen") == 0, "state %s while the channel is busy", radio_state_name());
+    passes(78);
+    check(!has("aprs_finished(6,%d)", RADIO_BUSY), "busy before 2 s");
+    passes(2);
+    check(has("aprs_finished(6,%d)", RADIO_BUSY) && !has("aprs_frame"), "a busy channel: no busy result");
+
+    // on its own frequency, that frequency's busy check
+    air_noise = 255;
+    passes(1);
+    away = true;
+    away_busy = true;
+    log_reset();
+    aprs_request = 8;
+    passes(3);
+    check(!has("aprs_frame"), "sent on a busy frequency of its own");
+    away_busy = false;
+    passes(1);
+    check(has("aprs_frame"), "not sent once its own frequency is free");
+    away = false;
+
+    // the PTT while listening: given up, the PTT wins
+    air_noise = 0;
+    passes(2);
+    aprs_request = 9;
+    passes(1);
+    log_reset();
+    radio_transmit(true);
+    passes(1);
+    ORDER("PTT over the beacon", "aprs_finished(9,4)", "aprs_restore", "voice_start");
+    radio_transmit(false);
+    passes(2);
+
+    // a channel change while listening: given up, then the channel
+    aprs_request = 10;
+    passes(1);
+    codeplug_channel_t d;
+    chan(&d, CODEPLUG_MODE_FM, 14700000);
+    log_reset();
+    radio_set_channel(&d);
+    passes(1);
+    ORDER("channel over the beacon", "aprs_finished(10,4)", "aprs_restore", "trx_set_frequency(14700000,0)");
+
+    // DMR channel: busy while the engine follows a call or plays one
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    engine_busy = true;
+    log_reset();
+    aprs_request = 11;
+    passes(2);
+    check(!has("aprs_frame"), "sent over a DMR call");
+    engine_busy = false;
+    radio_dmr_audio(true);
+    passes(2);
+    check(!has("aprs_frame"), "sent over DMR audio");
+    radio_dmr_audio(false);
+    passes(1);
+    check(has("aprs_frame"), "not sent on a free DMR channel");
+
+    // RX-only: refused
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.flag4 = FLAG4_RX_ONLY;
+    tune(&c);
+    log_reset();
+    aprs_request = 12;
+    passes(1);
+    check(has("aprs_finished(12,%d)", RADIO_REFUSED) && !has("aprs_tune"), "a beacon on an RX-only channel");
+    check(radio_result(12) == RADIO_REFUSED, "radio_result() not refused");
+}
+
+// A DMR data burst: listened, sent, its end or fault, its time limit
+static void data(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    log_reset();
+    data_request = 0x8001;
+    passes(1);
+    ORDER("burst", "data_tx_start", "data_start");
+    check(strcmp(radio_state_name(), "data_send") == 0, "state %s, expected data_send", radio_state_name());
+    passes(2);
+    check(has("tx_signal_update") && !has("data_tx_finished"), "a burst ended without its end");
+    burst_ended = true;
+    passes(1);
+    ORDER("burst end", "data_tx_finished", "data_finished(32769,1)");
+    check(radio_result(0x8001) == RADIO_SENT, "radio_result() %d after the burst", radio_result(0x8001));
+    burst_ended = false;
+
+    log_reset();
+    data_request = 0x8002;
+    passes(1);
+    burst_failed = true;
+    passes(1);
+    ORDER("burst fault", "data_cancel", "data_tx_finished", "data_finished(32770,5)");
+    burst_failed = false;
+
+    // no end in 5 s: a fault
+    log_reset();
+    data_request = 0x8003;
+    passes(1);
+    passes(199);
+    check(!has("data_cancel"), "burst cut before 5 s");
+    passes(1);
+    check(has("data_cancel") && has("data_finished(32771,5)"), "a burst without its end not cut after 5 s");
+
+    // not on an FM channel
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    tune(&c);
+    log_reset();
+    data_request = 0x8004;
+    passes(1);
+    check(has("data_finished(32772,2)") && !has("data_start"), "a burst on an FM channel");
+}
+
+int main(int argc, char **argv)
+{
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } scenarios[] = {
+        {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
+        {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
+        {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
+        {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
+        {"data", data},
+    };
+
+    if (argc != 2) {
+        printf("usage: %s <scenario>\n", argv[0]);
+        return 2;
+    }
+    for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
+        if (strcmp(argv[1], scenarios[i].name) == 0) {
+            scenarios[i].run();
+            log_reset();
+            return failures ? 1 : 0;
+        }
+    }
+    printf("unknown scenario %s\n", argv[1]);
+    return 2;
+}

@@ -21,9 +21,9 @@ const char *text(text_id_t id) // keymap_format() only
     return "";
 }
 
-uint32_t codeplug_get_dmr_id(void) // nxdn_id_get() only, not called
+uint32_t codeplug_get_dmr_id(void)
 {
-    return 0;
+    return 0x123456;
 }
 
 #define AREA        (FLASH_WINDOW_BASE + 0x20000)
@@ -405,6 +405,25 @@ static void power_cuts(const start_t *s)
     printf("%-36s %d cut points\n", s->name, cuts);
 }
 
+static void nxdn_id_fallback(void)
+{
+    static const uint8_t invalid[] = {2, 0, 0x34, 0x12};
+    static const uint8_t expected[] = {1, 0, 0xCD, 0xAB};
+    uint8_t stored[sizeof(expected)];
+
+    flashsim_reset();
+    assert(flash_init());
+    CHECK(nxdn_id_stored() == 0 && nxdn_id_get() == 0x3456, "absent NXDN ID: no DMR ID fallback");
+    CHECK(custom_data_write(CUSTOM_DATA_TYPE_NXDN_ID, invalid, sizeof(invalid)), "seed unsupported NXDN ID version");
+    CHECK(nxdn_id_stored() == 0 && nxdn_id_get() == 0x3456, "unsupported NXDN ID version: no DMR ID fallback");
+    nxdn_id_set(0xABCD);
+    CHECK(custom_data_read(CUSTOM_DATA_TYPE_NXDN_ID, stored, sizeof(stored)) &&
+          memcmp(stored, expected, sizeof(stored)) == 0, "NXDN ID saved with the wrong layout or byte order");
+    CHECK(nxdn_id_stored() == 0xABCD && nxdn_id_get() == 0xABCD, "explicit NXDN ID did not override DMR ID");
+    nxdn_id_set(0);
+    CHECK(nxdn_id_stored() == 0 && nxdn_id_get() == 0x3456, "clearing the NXDN ID did not restore DMR fallback");
+}
+
 int main(void)
 {
     const start_t no_room[] = {
@@ -480,6 +499,8 @@ int main(void)
     power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false});
     power_cuts(&(start_t){"power cut, header across a sector", header_across_a_sector, false});
     power_cuts(&(start_t){"power cut, NXDN ID then two bytes", nxdn_id_then_two_bytes, false});
+
+    nxdn_id_fallback();
 
     printf("\n%d of %d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

@@ -10,10 +10,10 @@ One folder per area of the radio a user would name. A new folder is added when i
 
 | Folder | What it covers |
 |---|---|
-| `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings), blank and full channel banks, zone append, DTMF timing, DCS codes, the bands |
-| `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, the extra options (APRS Send via) |
+| `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings and NXDN ID), blank and full channel banks, zone append, DTMF timing, CTCSS and DCS picker, the bands |
+| `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, extra options migration and preservation during CPS writes |
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
-| `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
+| `display/` | what the screen shows from the receiver: the S meter scale, bars, and full, compact and thin drawing output |
 | `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |

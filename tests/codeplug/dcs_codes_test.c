@@ -100,8 +100,35 @@ static void in_list(uint16_t tone, bool want)
     }
 }
 
+static void tone_picker(void)
+{
+    char label[16];
+    const int end = tones_count() - 1;
+
+    for (int position = 0; position <= end; position++) {
+        check_tone("picker value and position agree", (uint16_t)tones_position(tones_at(position)),
+                   (uint16_t)position);
+    }
+    check_tone("stepping below no tone clamps", tones_step(CODEPLUG_CSS_NONE, -1), CODEPLUG_CSS_NONE);
+    check_tone("first CTCSS entry is 67.0 Hz", tones_step(CODEPLUG_CSS_NONE, 1), 670);
+    check_tone("stepping beyond the last DCS clamps", tones_step(DI(0x754), 1), DI(0x754));
+    check_tone("position beyond picker returns no tone", tones_at(end + 1), CODEPLUG_CSS_NONE);
+    check_tone("unsupported CTCSS is absent from the picker", (uint16_t)tones_position(671), 0);
+    tones_format(885, label, sizeof(label));
+    if (strcmp(label, "88.5Hz") != 0) {
+        printf("FAIL 88.5 Hz tone label: %s\n", label);
+        failures++;
+    }
+    tones_format(CODEPLUG_CSS_NONE, label, sizeof(label));
+    if (label[0]) {
+        printf("FAIL no-tone label should be empty: %s\n", label);
+        failures++;
+    }
+}
+
 int main(void)
 {
+    tone_picker();
     // va3bpf/OpenDMR#206: the list offered D345, which is not a DCS code (the standard list goes 343, 346, 351), and a
     // channel with it sent no valid code. Expected, as the maintainer put it there: "the list has D346, and a channel
     // or VFO saved with D345 is read as D346, so nothing needs to be changed in your codeplug" (fix #209).

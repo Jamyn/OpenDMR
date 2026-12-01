@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "dmr_sms.h"
 #include "extra_options.h"
 #include "flash.h"
 #include "flash_stub.h"
@@ -62,6 +63,50 @@ static void saved(const char *name, uint8_t via, uint8_t bits)
     }
 }
 
+static void check(const char *what, bool ok)
+{
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        failures++;
+    }
+}
+
+static void cps_sector_write(void)
+{
+    uint8_t sector[FLASH_SECTOR_SIZE];
+    const unsigned base = 0x6000;
+    const unsigned at = BLOCK - base;
+    static const uint8_t expected[] = {'O', 'P', 'T', '1', 0, 0, 0, 0, 3, 0x12, 0x34, 0x56,
+                                       DMR_SMS_HYTERA, APRS_VIA_AFSK, 0xFF, 0xFF};
+
+    flash_stub_erase();
+    restart();
+    check("blank options default to Motorola SMS and the default gateway",
+          extra_options_sms_format() == DMR_SMS_MOTOROLA &&
+          extra_options_aprs_dmr_gateway() == APRS_DMR_GATEWAY_DEFAULT);
+    extra_options_set_theme(3);
+    extra_options_set_sms_format(DMR_SMS_HYTERA);
+    extra_options_set_sms_format(DMR_SMS_FORMATS);
+    extra_options_set_aprs_dmr_gateway(0x123456);
+
+    memset(sector, 0xA5, sizeof(sector));
+    extra_options_keep_block(0x5000, sector);
+    check("CPS write to another sector leaves incoming bytes alone", sector[at] == 0xA5);
+    extra_options_keep_block(base, sector);
+    check("CPS write preserves the exact stored options block", memcmp(sector + at, expected, sizeof(expected)) == 0);
+    check("CPS incoming bytes next to the block are retained",
+          sector[at - 1] == 0xA5 && sector[at + sizeof(expected)] == 0xA5);
+
+    flash_stub_put(base, sector, sizeof(sector));
+    restart();
+    check("theme, SMS format and gateway survive a CPS sector write and reload",
+          extra_options_theme() == 3 && extra_options_sms_format() == DMR_SMS_HYTERA &&
+          extra_options_aprs_dmr_gateway() == 0x123456);
+    extra_options_set_aprs_dmr_gateway(0);
+    restart();
+    check("clearing the gateway restores its default", extra_options_aprs_dmr_gateway() == APRS_DMR_GATEWAY_DEFAULT);
+}
+
 int main(void)
 {
     // Since #72 Send via was kept in bits 1..2 of the extra options, but bit 2 is "hide the recent callers" (#59). The
@@ -101,6 +146,8 @@ int main(void)
     extra_option_set(EXTRA_OPTION_HIDE_RECENT_CALLERS, false); // then the callers shown, and a power cycle
     restart();
     expect("upgraded from Both, callers then shown, after a power cycle", APRS_VIA_BOTH, false);
+
+    cps_sector_write();
 
     if (failures) {
         printf("%d checks failed\n", failures);

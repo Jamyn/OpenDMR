@@ -11,7 +11,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | Folder | What it covers |
 |---|---|
 | `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings), DTMF timing, DCS codes, the bands |
-| `settings/` | the radio's own settings: kept over a power cycle, the extra options (APRS Send via) |
+| `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, the extra options (APRS Send via) |
 | `display/` | what the screen shows from the receiver: the S meter scale and the signal bars |
 | `dual_watch/` | the dual watch: back after a scan started from it, on the channel the scan stopped on |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
@@ -36,6 +36,20 @@ An older test kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_sof
 3. Add `tests/<area>/test_<name>.py` with a `CProgram` (sources and includes from the root) and `check_c`.
 4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)
    and see the `FAIL` lines name the bug.
+
+## Settings power-cut diagnostic
+
+The regular suite checks save retry after an erase timeout and zero erases or page writes for identical settings.
+To run the diagnostic sweep on Linux, build the same test executable with pytest, then run its `sweep` case:
+
+    out=$(mktemp -d)
+    python3 -m pytest tests/settings/test_save_flash.py --basetemp="$out/pt"
+    "$out/pt/c0/settings_save_flash" sweep
+
+The sweep stops after each possible number of completed flash operations and reloads settings as at boot. On the
+current driver, a cut after erase and before the first page restores defaults. Once the first page is written,
+the updated options survive, while the fixture's neighboring bytes stay erased until the last page is written.
+The simulator models cuts between operations. The diagnostic reports intermediate outcomes without requiring data loss.
 
 ## Coverage
 

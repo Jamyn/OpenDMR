@@ -31,6 +31,7 @@ REQUIRED = {
     'test_required': 'this check',
     'test_aprs_via': 'APRS Send via apart from the recent callers (#261)',
     'test_options_restart': 'options kept over a power cycle (#176)',
+    'test_save_flash': 'settings save retry after a flash timeout and no erase on identical writes',
     'test_release': 'the release package',
 }
 

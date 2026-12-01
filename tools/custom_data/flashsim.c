@@ -13,6 +13,7 @@ uint8_t flashsim_memory[FLASH_SIZE];
 unsigned flashsim_erases, flashsim_pages;
 uint32_t flashsim_erased_from = FLASH_SIZE, flashsim_erased_to;
 int flashsim_ops_left = -1;
+bool flashsim_busy;
 static uint8_t command;
 static uint32_t address;
 static bool enabled;
@@ -29,6 +30,7 @@ void flashsim_reset(void)
     memset(flashsim_memory, 0xFF, sizeof(flashsim_memory));
     flashsim_reset_counters();
     flashsim_ops_left = -1;
+    flashsim_busy = false;
     command = 0;
     address = 0;
     enabled = false;
@@ -88,9 +90,9 @@ void spi0_write(const uint8_t *data, uint32_t size)
 
 void spi0_read(uint8_t *data, uint32_t size)
 {
-    if (command == 0x05) { // status: never busy
+    if (command == 0x05) { // status register
         assert(size == 1);
-        data[0] = 0;
+        data[0] = flashsim_busy ? 1 : 0;
         return;
     }
     if (command == 0x9F) { // JEDEC ID: Winbond 25Q128

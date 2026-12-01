@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "extra_options.h"
+#include "flash.h"
 #include "flash_stub.h"
 
 // The block at 0x6140, 16 octets: "OPT1", the option bits, theme, APRS gateway (3), SMS format, then the octet that
@@ -39,14 +40,26 @@ static void restart(void)
 }
 
 // A block as the firmware before 0.10.3 left it: Send via in bits 1..2, the padding octet 0xFF
-static void old_block(uint32_t bits)
+#define VIA_OCTET 13 // after "OPT1", the bits (4), theme, gateway (3), SMS format
+static void old_block(uint8_t bits)
 {
-    uint8_t b[16] = {'O', 'P', 'T', '1', 0, 0, 0, 0, 0xFF, 0x03, 0x67, 0x17, 0xFF, 0xFF, 0xFF, 0xFF};
+    const uint8_t b[16] = {'O', 'P', 'T', '1', bits, 0, 0, 0, 0xFF, 0x03, 0x67, 0x17, 0xFF, 0xFF, 0xFF, 0xFF};
 
-    memcpy(&b[4], &bits, 4); // little endian, as the radio's CPU
     flash_stub_erase();
     flash_stub_put(BLOCK, b, sizeof(b));
     restart();
+}
+
+// The block in the flash after the first boot: the Send via written once, the option bits left as they were
+static void saved(const char *name, uint8_t via, uint8_t bits)
+{
+    uint8_t b[16] = {0};
+
+    if (!flash_read(BLOCK, b, sizeof(b)) || (b[VIA_OCTET] != via) || (b[4] != bits) || b[5] || b[6] || b[7]) {
+        printf("FAIL %s: saved Send via octet 0x%02X, bits 0x%02X%02X%02X%02X; expected 0x%02X, 0x000000%02X\n", name,
+               b[VIA_OCTET], b[7], b[6], b[5], b[4], via, bits);
+        failures++;
+    }
 }
 
 int main(void)
@@ -78,10 +91,16 @@ int main(void)
 
     // The upgrade, from the same table: "Upgrade with Send via = DMR (bits 0x0A): via byte 1, both settings unchanged";
     // "Old block holding Both (bits 0x0C, via byte 0xFF), reboot: via 2 and callers hidden, as the old firmware showed"
+    // The PR: "taken once from bits 1-2 ... and written back", so a second boot does not depend on the old bits.
     old_block(0x0A);
     expect("upgraded from Send via DMR (bits 0x0A)", APRS_VIA_DMR, false);
+    saved("upgraded from Send via DMR (bits 0x0A)", APRS_VIA_DMR, 0x0A);
     old_block(0x0C);
     expect("upgraded from Send via Both (bits 0x0C)", APRS_VIA_BOTH, true);
+    saved("upgraded from Send via Both (bits 0x0C)", APRS_VIA_BOTH, 0x0C);
+    extra_option_set(EXTRA_OPTION_HIDE_RECENT_CALLERS, false); // then the callers shown, and a power cycle
+    restart();
+    expect("upgraded from Both, callers then shown, after a power cycle", APRS_VIA_BOTH, false);
 
     if (failures) {
         printf("%d checks failed\n", failures);

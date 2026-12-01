@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 # the test module (file name without .py, wherever it is under tests/): what it protects
 REQUIRED = {
     'test_bands': 'where the radio tunes and may transmit (#36)',
+    'test_channel_inventory': 'blank codeplug, first saved channel, full banks and zone position on save (#208, #211)',
     'test_custom_data': 'key settings kept in the custom data over saves and power cuts (#124 #194 #210 #223)',
     'test_dcs_codes': 'the DCS code list and D345 read as D346 (#206)',
     'test_dtmf_timing': 'DTMF timing from the codeplug (#177)',

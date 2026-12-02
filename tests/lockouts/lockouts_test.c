@@ -3,7 +3,7 @@
  * or VFO frequency, and the main menu's list (one row per lockout, unlock one, unlock all).
  *
  * The production scan lists (src/app/scan.c) run with the custom data store (src/services/custom_data.c) on the
- * simulated SPI flash (tools/custom_data/flashsim.c), so the saved VFO lockouts go through the real flash bytes; a
+ * simulated SPI flash (tests/lib/c/flashsim.c), so the saved VFO lockouts go through the real flash bytes; a
  * restart is a new process given only those bytes. The codeplug's channels (their skip flags in flag4), the home
  * screen and the UI are small fakes.
  */

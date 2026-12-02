@@ -5,8 +5,8 @@ from testlib.cc import CProgram
 
 SCAN = CProgram(
     'scan_state', sources=('tests/scan/state_test.c', 'src/app/scan.c', 'src/services/custom_data.c',
-                           'src/drivers/flash.c', 'tools/custom_data/flashsim.c'),
-    includes=('tools/custom_data', 'src/app', 'src/ui', 'src/ui/text', 'src/services', 'src/graphics', 'src/dmr', 'src/drivers',
+                           'src/drivers/flash.c', 'tests/lib/c/flashsim.c'),
+    includes=('tests/lib/c', 'src/app', 'src/ui', 'src/ui/text', 'src/services', 'src/graphics', 'src/dmr', 'src/drivers',
               'src/hal', 'src/config', 'src/freertos/include', 'src/freertos/portable/CK803'),
     flags=('-Wno-asm-operand-widths',),
 )

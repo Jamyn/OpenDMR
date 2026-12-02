@@ -37,7 +37,8 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
-| `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program |
+| `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program, `required.py` for the modules CI must run, the coverage summary |
+| `lib/c/` | C fakes shared by several tests: `flashsim.c`, the SPI flash under the firmware's own `flash.c` |
 
 A few C tests are kept in `dmr_soft/c/` and `tools/radio_fsm/`, where the firmware's comments cite them; their
 wrappers here are the only way they are built and run, with the same flags as every other test.

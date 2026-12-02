@@ -65,7 +65,8 @@ def named(config):
             raise pytest.UsageError('--%s is empty: name the device' % name)
         given[name] = value.strip()
     if given.get('radio2') and given.get('radio2') == given.get('radio'):
-        raise pytest.UsageError('--radio and --radio2 name the same port %s: two radios need two cables' % given['radio'])
+        raise pytest.UsageError('--radio and --radio2 name the same port %s: two radios need two cables'
+                                % given['radio'])
     if config.getoption('manual'):
         given['manual'] = True
     return given
@@ -326,7 +327,8 @@ def ptt(request):
             request.node.user_properties.append(('transmitted', '%s for %.1f s' % (describe(rf), held)))
             radio.wait(lambda s: s['transmitting'] == '0')
         if held > rf['seconds']:
-            pytest.fail('the key was held %.1f s; the test declares at most %g s' % (held, rf['seconds']), pytrace=False)
+            pytest.fail('the key was held %.1f s; the test declares at most %g s' % (held, rf['seconds']),
+                        pytrace=False)
     yield ptt
     for radio in keyed:  # a release that failed above: once more
         radio.ptt(False)

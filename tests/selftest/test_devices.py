@@ -111,7 +111,8 @@ def test_a_misspelt_marker_is_refused(bench):
 
 
 def test_a_fixture_without_its_marker_fails(bench):
-    result = bench('@pytest.mark.sdr\ndef test_wrong(sdr_device, radio_port):\n    pass\n', '--sdr', '1', '--radio', 'X')
+    result = bench('@pytest.mark.sdr\ndef test_wrong(sdr_device, radio_port):\n    pass\n',
+                   '--sdr', '1', '--radio', 'X')
     result.assert_outcomes(errors=1)  # the fixture refuses: the test never runs
     assert 'uses radio_port without a radio or two_radios marker' in result.stdout.str()
 
@@ -265,7 +266,8 @@ def test_ask_without_the_manual_marker_fails(bench):
     assert 'uses ask without a manual marker' in result.stdout.str()
 
 
-DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual|transmits)\b|\b(radio_port|radio2_port|sdr_device|bench_session)\b|def \w+\([^)]*\b(ask|ptt|radio|radio2)\b|'
+DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual|transmits)\b|'
+                    r'\b(radio_port|radio2_port|sdr_device|bench_session)\b|def \w+\([^)]*\b(ask|ptt|radio|radio2)\b|'
                     r'^\s*(import serial|from serial|import radio\b|from radio import|import rtlsdr|from rtlsdr)', re.M)
 # the gate itself, and self-tests that write device markers into the sources of their own small sessions
 GATE = {ROOT / 'tests' / 'lib' / 'testlib' / 'devices.py', ROOT / 'tests' / 'selftest' / 'test_devices.py',

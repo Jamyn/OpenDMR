@@ -10,12 +10,12 @@ through a scratch ui_event_t written into the hotspot's frame buffer (unused whi
 """
 import os
 import struct
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dm32dbg  # noqa: E402
+import elf  # noqa: E402
 
 ELF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'build',
                    'opendmr.elf')
@@ -26,11 +26,7 @@ MOD = {'sk1': 1, 'sk2': 2}
 
 
 def main():
-    sym = {}
-    for line in subprocess.run([dm32dbg.NM, ELF], capture_output=True, text=True).stdout.splitlines():
-        p = line.split()
-        if len(p) == 3:
-            sym[p[2]] = int(p[0], 16)
+    sym = elf.symbols(ELF)
     radio = dm32dbg.Radio(os.environ.get('DM32_PORT', 'COM6'))
     scratch = sym['rx_frames']
 

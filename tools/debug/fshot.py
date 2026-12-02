@@ -7,13 +7,13 @@
 import argparse
 import os
 import struct
-import subprocess
 import sys
 
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dm32dbg  # noqa: E402
+import elf  # noqa: E402
 
 ELF = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'build',
                    'opendmr.elf')
@@ -27,13 +27,9 @@ def main():
     ap.add_argument('--scale', type=int, default=1)
     args = ap.parse_args()
 
-    sym = {}
-    for line in subprocess.run([dm32dbg.NM, ELF], capture_output=True, text=True).stdout.splitlines():
-        p = line.split()
-        if len(p) == 3:
-            sym[p[2]] = int(p[0], 16)
+    sym = elf.symbols(ELF)
     radio = dm32dbg.Radio(args.port)
-    palette = struct.unpack('<16H', radio.mem_read(sym['palette'], 32))
+    palette = struct.unpack('<16H', radio.mem_read(sym['framebuffer.c:palette'], 32))
     data = b''
     for a in range(0, WIDTH * HEIGHT // 2, 512):
         data += radio.mem_read(sym['frame_buffer_data'] + a, 512)

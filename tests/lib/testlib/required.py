@@ -46,6 +46,7 @@ REQUIRED = {
     'tests/selftest/test_need.py': 'the runner: prerequisites skip or fail',
     'tests/selftest/test_submodule.py': 'the runner: submodule checks',
     'tests/selftest/test_required.py': 'this check',
+    'tests/tools/test_elf.py': 'the debug tools read firmware symbols without a toolchain, on every platform',
     'tests/tools/test_snapshot.py': 'the bench snapshot: its settings layout and addresses against the firmware',
     'tests/selftest/test_devices.py': 'the bench gate: devices named or skipped, nothing in tests/ needs a device',
     'tests/selftest/test_markers.py': 'the runner: a marker pytest.ini does not declare stops the run',

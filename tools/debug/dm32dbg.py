@@ -30,14 +30,15 @@ import sys
 import time
 
 import os
-import subprocess
 
 import serial
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import elf  # noqa: E402
 
 BOOTLOADER_ENTRY = 0x03001000  # restarts the radio as at power on (DM32_BOOTLOADER_ENTRY in main.h)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ELF = os.path.join(HERE, '..', '..', 'src', 'build', 'opendmr.elf')
-NM = os.path.join(HERE, '..', '..', 'toolchain', 'MinGW', 'csky-elfabiv2-tools', 'bin', 'csky-elfabiv2-nm.exe')
 
 
 class Radio:
@@ -149,7 +150,8 @@ def format_css(tone):
 
 
 class Symbols:
-    """Firmware symbols from the ELF (csky nm), so addresses can be given by name."""
+    """Firmware symbols from the ELF (elf.py, no toolchain needed), so addresses can be given by name; a static named
+    in several files by its file too: 'framebuffer.c:palette'."""
     def __init__(self, elf):
         self.elf = elf
         self.table = None
@@ -162,12 +164,9 @@ class Symbols:
         if self.table is None:
             if not os.path.exists(self.elf):
                 raise SystemExit('no ELF %s for the symbol %s (use --elf)' % (self.elf, text))
-            out = subprocess.run([NM, self.elf], capture_output=True, text=True).stdout
-            self.table = {}
-            for line in out.splitlines():
-                parts = line.split()
-                if len(parts) == 3:
-                    self.table[parts[2]] = int(parts[0], 16)
+            self.table, self.unclear = elf.table(self.elf)
+        if text in self.unclear:
+            raise SystemExit('%s is a static in several files: name it with its file (file.c:%s)' % (text, text))
         if text not in self.table:
             raise SystemExit('unknown symbol %s' % text)
         return self.table[text]

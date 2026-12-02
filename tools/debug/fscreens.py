@@ -15,13 +15,13 @@ import base64
 import json
 import os
 import struct
-import subprocess
 import sys
 import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dm32dbg  # noqa: E402
+import elf  # noqa: E402
 from radio import Radio  # noqa: E402
 
 WIDTH, HEIGHT = 240, 320
@@ -39,11 +39,7 @@ def main():
     ap.add_argument('--png')
     args = ap.parse_args()
 
-    sym = {}
-    for line in subprocess.run([dm32dbg.NM, args.elf], capture_output=True, text=True).stdout.splitlines():
-        p = line.split()
-        if len(p) == 3:
-            sym[p[2]] = int(p[0], 16)
+    sym = elf.symbols(args.elf)
     d = dm32dbg.Radio(args.port)
     r = Radio.__new__(Radio)
     r.port = d.p

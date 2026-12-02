@@ -6,21 +6,20 @@ with each candidate pin set high then low, restored afterwards. Tune a station f
 """
 import os
 import struct
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dm32dbg  # noqa: E402
+import elf  # noqa: E402
 
 BASES = (0x14020000, 0x14100000, 0x14110000)  # GPIOA, B, C: DR at +0, DDR at +4
 
 
 def main():
     pins = [int(p, 0) for p in sys.argv[1:]]
-    elf = dm32dbg.ELF
-    out = subprocess.run([dm32dbg.NM, elf], capture_output=True, text=True).stdout
-    sym = {l.split()[2]: int(l.split()[0], 16) for l in out.splitlines() if len(l.split()) == 3}
+    elf_path = dm32dbg.ELF
+    sym = elf.symbols(elf_path)
     radio = dm32dbg.Radio('COM6')
 
     def call(name, *args):

@@ -1,7 +1,7 @@
 """nxdn_core.c's transmit side (nxdn/c/test_tx.c) against nxdn/py/tx.py: the same call, symbol by symbol, and the
 preamble and FSW against TS 1-A. Built with the PC's gcc (GCC=... for another one), nothing written in the tree.
 
-  python nxdn/c/check_tx.py [frames.bit] [--src 4601] [--dst 46025] [--ran 1]
+  python nxdn/c/check_tx.py [frames.bit] [--src 4601] [--dst 46025] [--ran 1] [--exe test_tx]
 
 Without a file: two calls, pseudo-random frames (37, a partial last group of 4) with edge-of-range IDs, and 60 frames
 of the 1031 Hz test vector. Exit: 0 identical, 1 different, 2 not built or not run.
@@ -102,6 +102,8 @@ def main():
     ap.add_argument('--src', type=int, default=4601)
     ap.add_argument('--dst', type=int, default=46025)
     ap.add_argument('--ran', type=int, default=1)
+    ap.add_argument('--exe', help='a test_tx already built (tests/firmware/test_nxdn_tx.py builds it with the '
+                                  'suite\'s flags); default: build it here')
     a = ap.parse_args()
     if a.bits:
         with open(a.bits, 'rb') as f:
@@ -110,7 +112,7 @@ def main():
         cases = CASES
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
-        exe, env = build(gcc(), tmp)
+        exe, env = (a.exe, dict(os.environ)) if a.exe else build(gcc(), tmp)
         for name, data, src, dst, ran in cases:
             print('%s: %d -> %d, RAN %d' % (name, src, dst, ran))
             bits = os.path.join(tmp, 'frames.bit')

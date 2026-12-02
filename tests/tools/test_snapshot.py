@@ -1,12 +1,11 @@
 """tools/debug/snapshot.py, the bench's before-and-after check of the radio's stored data: its addresses against the
 firmware's own, and its reader and comparison against a fake cable that packs replies as src/services/debug.c says"""
 import random
-import re
 import sys
 
 import pytest
 
-from testlib import ROOT
+from testlib import ROOT, defines
 from testlib.cc import CProgram
 
 DEBUG = str(ROOT / 'tools' / 'debug')
@@ -17,16 +16,6 @@ import snapshot  # noqa: E402
 LAYOUT = CProgram('snapshot_layout', sources=('tests/tools/snapshot_layout_test.c',), includes=('src/services',),
                   flags=tuple('-D%s=%d' % (n, getattr(snapshot, n))
                               for n in ('SETTINGS_SIZE', 'BITFIELD_AT', 'CURRENT_ZONE_AT', 'DW_PATH_AT')))
-
-
-def defines(path):
-    """the #define NAME value lines of a firmware file whose value is a number or a sum of numbers"""
-    found = {}
-    for name, value in re.findall(r'^#define (\w+)[ \t]+([^/\n]*)', (ROOT / path).read_text(), re.M):
-        value = value.strip()
-        if re.fullmatch(r'[(\d][0-9A-Fa-fxUL +*()<]*', value):
-            found[name] = eval(value.replace('UL', ''), {'__builtins__': {}})  # digits, x, + * << ( ) only
-    return found
 
 
 def test_settings_layout_matches_settings_t(check_c):

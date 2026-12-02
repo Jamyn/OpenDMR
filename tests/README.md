@@ -32,7 +32,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `hotspot/` | the MMDVM hotspot over the cable: replies and NAKs, band checks, CW ID, network calls to the transmitter, received calls to the host, timeout |
 | `m17/` | M17: packet text messages; the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
 | `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
-| `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |
+| `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
@@ -125,5 +125,4 @@ fails the test if the key was held longer than `seconds`. The power is recorded,
 The gate is `tests/lib/testlib/devices.py`. `bench/codeplug/` holds the zone tests: `tools/debug/codeplug_zone.py`
 swaps a test zone in for the radio's own zones and channels and puts them back (an English radio, Dual Watch off,
 no power-on PIN). `bench/scan/` holds the scan lockout test: two radios, the second transmitting on 144.100 MHz
-into a dummy load. `tools/debug/tests/ysf_dtmf.py` is a host check that still copies the firmware's tables; it
-joins `tests/` once it reads them from `ysf_core.c`.
+into a dummy load.

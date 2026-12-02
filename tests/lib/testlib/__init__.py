@@ -5,6 +5,7 @@ separated names, or all) makes it a failure instead, so a CI run cannot pass by 
 """
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +28,16 @@ HINTS = {
     'p25': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init p25'),
     'vocoder': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init vocoder'),
 }
+
+
+def defines(path):
+    """the #define NAME value lines of a firmware file whose value is a number or a sum of numbers"""
+    found = {}
+    for name, value in re.findall(r'^#define (\w+)[ \t]+([^/\n]*)', (ROOT / path).read_text(), re.M):
+        value = value.strip()
+        if re.fullmatch(r'[(\d][0-9A-Fa-fxUL +*()<]*', value):
+            found[name] = eval(value.replace('UL', ''), {'__builtins__': {}})  # digits, x, + * << ( ) only
+    return found
 
 
 def platform():

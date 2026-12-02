@@ -38,6 +38,7 @@ REQUIRED = {
     'tests/nxdn/test_coding.py': 'NXDN SACCH and FACCH1 coding',
     'tests/nxdn/test_loopback.py': 'an NXDN call transmitted and received',
     'tests/nxdn/test_lich.py': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
+    'tests/ysf/test_ysf_dtmf.py': 'YSF room command: the DTMF frames the firmware builds, read by the gateway',
     'tests/ysf/test_ysf_header.py': 'YSF header vector, FICH error correction and receiver recovery',
     'tests/dual_watch/test_scan.py': 'the dual watch back after a scan started from it (#198)',
     'tests/scan/test_scan_state.py': 'scan timing, keypad lockouts and saved VFO lockouts across restarts',

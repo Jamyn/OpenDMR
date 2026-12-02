@@ -4,7 +4,7 @@ devices, e.g. `python -m pytest bench --radio /dev/ttyUSB0`; the gate is tests/l
 from pathlib import Path
 
 from testlib import devices
-from testlib.devices import (ask, bench_session, radio, radio2, radio2_port, radio_port,  # noqa: F401 (fixtures)
+from testlib.devices import (ask, bench_session, ptt, radio, radio2, radio2_port, radio_port,  # noqa: F401
                              sdr_device)
 
 HERE = Path(__file__).parent
@@ -16,3 +16,7 @@ def pytest_addoption(parser):
 
 def pytest_collection_modifyitems(config, items):
     devices.gate(config, items, HERE)
+
+
+def pytest_report_collectionfinish(items):
+    return devices.transmit_lines(items)

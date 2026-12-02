@@ -109,6 +109,18 @@ must put back what it wrote. An empty comparison shows that nothing was written 
 yet saved (the radio saves when a menu closes or at power off) does not show. A session that stops leaves the files,
 and the next run refuses to start until the radio has been checked against them and they are deleted.
 
+A test that keys a transmitter says so, and keys only through `ptt`:
+
+    @pytest.mark.two_radios
+    @pytest.mark.transmits(144_100_000, power='low', load='dummy', licence='amateur', seconds=120)
+    def test_scan_stops_on_a_signal(radio, radio2, ptt):
+        with ptt(radio2):
+            ...
+
+It runs only when the bench states the same conditions (`--rf-load dummy --licence amateur`), and the run's header
+lists each transmission. `ptt` refuses a radio set to another frequency, releases the key however the block ends, and
+fails the test if the key was held longer than `seconds`. The power is recorded, not checked.
+
 `tests/selftest/test_devices.py` checks the gate, and that nothing in `tests/` uses a device marker, fixture or library.
 The gate is `tests/lib/testlib/devices.py`. The radio tests in `tools/debug/tests/` are still run by hand until they
 move to `bench/`.

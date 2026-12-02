@@ -29,7 +29,7 @@
 /*
  * OpenDMR, service: DMR packet data (dmr_data.h). The layouts checked against a TYT MD-380's text message as it
  * received it (md380tools applet/src/dmr.c, dmr_sms_arrive_hook(): its U_HEAD with CRC 83 0C, the IPv4 / UDP 4007
- * datagram, the CRC-32 9E 21 5A 5C), dmr_soft/c/sms_test.c.
+ * datagram, the CRC-32 9E 21 5A 5C), tests/messaging/dmr_sms_test.c.
  */
 
 #include <string.h>

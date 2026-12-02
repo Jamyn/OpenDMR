@@ -27,7 +27,7 @@
  */
 
 // DMR text messages, the formats the radios send (dmr_sms.c): built into a packet's bursts (dmr_data.h), and read
-// from a packet received. Pure functions: also built on the PC (dmr_soft/c/sms_test.c).
+// from a packet received. Pure functions: also built on the PC (tests/messaging/dmr_sms_test.c).
 #ifndef DM32_DMR_SMS_H
 #define DM32_DMR_SMS_H
 

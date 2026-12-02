@@ -39,9 +39,6 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program, `required.py` for the modules CI must run, the coverage summary |
 | `lib/c/` | C shared by several tests: `flashsim.c`, the SPI flash under the firmware's own `flash.c`; `m17_spec.h`, the M17 specification's CRC and addresses |
 
-Two C tests are kept in `dmr_soft/c/` and `tools/radio_fsm/`, where the firmware's comments cite them; their
-wrappers here are the only way they are built and run, with the same flags as every other test.
-
 ## Adding a regression test
 
 1. Write a C program next to its wrapper (`tests/<area>/<name>_test.c`). Link the firmware's own `.c` files and stub

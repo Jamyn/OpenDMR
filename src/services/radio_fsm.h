@@ -28,7 +28,7 @@
 
 // The radio task's state machine (radio_task.html of the OpenDM32 notes, section 6): who has the transceiver now. No
 // hardware and no OS here: the radio task gives it events and answers its questions, and does what it asks, through
-// rfsm_ops_t; built on the PC too (tools/radio_fsm), every state against every event.
+// rfsm_ops_t; built on the PC too (tests/radio/fsm_test.c), every state against every event.
 #ifndef RADIO_FSM_H
 #define RADIO_FSM_H
 

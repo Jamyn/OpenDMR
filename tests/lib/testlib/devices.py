@@ -6,13 +6,15 @@ only and never names a device (OPENDMR_REQUIRE=all covers the compiler, Python m
   radio        --radio PORT                       radio_port: one radio on its programming cable
   two_radios   --radio PORT --radio2 PORT         radio_port, radio2_port: two radios, each on its own cable
   sdr          --sdr SERIAL                       sdr_device: a receive-only RTL-SDR
-  manual       --manual, from a terminal          a person at the bench sets the radio up, presses keys, watches
+  manual       --manual                           ask: the person at the bench answers y or n (skips without a
+                                                  terminal, so --manual given by mistake cannot hang a run)
 
 A test with several markers needs all of them. A bench test without any of them is refused (it belongs in tests/), and
 so is a fixture used without its marker. tests/selftest/test_devices.py checks this, and that nothing in tests/ reaches
 for a device.
 """
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -64,7 +66,6 @@ def gate(config, items, root):
     check_markers(items)
     root = Path(root).resolve()
     given = named(config)
-    terminal = sys.stdin is not None and sys.stdin.isatty()
     unmarked = []
     for item in items:
         if root not in Path(item.path).resolve().parents:
@@ -78,18 +79,34 @@ def gate(config, items, root):
         if missing:
             item.add_marker(pytest.mark.skip(reason='needs %s: give %s' % (
                 ', '.join(markers), ' '.join(HOW[n] for n in missing))))
-        elif 'manual' in markers and not terminal:
-            item.add_marker(pytest.mark.skip(reason='manual: no terminal to ask the person at the bench'))
     if unmarked:
         raise pytest.UsageError('bench tests without a device marker (radio, two_radios, sdr, manual), which belong in '
                                 'tests/: %s' % ', '.join(unmarked))
 
 
-def _named(request, markers, name):
+def _need(request, markers):
     if not any(request.node.get_closest_marker(m) is not None for m in markers):
         pytest.fail('%s uses %s without a %s marker: it would run where no device is named'
                     % (request.node.nodeid, request.fixturename, ' or '.join(markers)), pytrace=False)
+
+
+def _named(request, markers, name):
+    _need(request, markers)
     return request.config.getoption(name).strip()
+
+
+@contextmanager
+def _terminal(config):
+    """pytest's capture suspended, stdin included, as its debugger does (a captured stdin is never a terminal):
+    True when a person can answer"""
+    capture = config.pluginmanager.getplugin('capturemanager')
+    if capture is not None:
+        capture.suspend(in_=True)
+    try:
+        yield sys.stdin is not None and sys.stdin.isatty()
+    finally:
+        if capture is not None:
+            capture.resume()
 
 
 @pytest.fixture
@@ -108,3 +125,24 @@ def radio2_port(request):
 def sdr_device(request):
     """the RTL-SDR's serial, for a test marked sdr"""
     return _named(request, ('sdr',), 'sdr')
+
+
+@pytest.fixture
+def ask(request):
+    """ask(question): True when the person at the bench answers y, for a test marked manual; the test skips
+    without a terminal, and the question and answer go in the report (user_properties)"""
+    _need(request, ('manual',))
+
+    def ask(question):
+        with _terminal(request.config) as terminal:
+            if not terminal:
+                pytest.skip('manual: no terminal to ask the person at the bench')
+            answer = ''
+            while answer not in ('y', 'n'):
+                try:
+                    answer = input('\n%s [y/n] ' % question).strip().lower()[:1]
+                except EOFError:
+                    pytest.fail('no answer to: %s' % question, pytrace=False)
+        request.node.user_properties.append(('asked', '%s %s' % (question, answer)))
+        return answer == 'y'
+    return ask

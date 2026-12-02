@@ -3,6 +3,7 @@ its devices are named, is refused without a device marker, and its fixtures refu
 tests/ itself never reaches for a device: every test there must run in CI."""
 import os
 import re
+import sys
 
 import pytest
 
@@ -23,9 +24,18 @@ def bench(pytester, monkeypatch):
     folder = pytester.mkdir('bench')
     (folder / 'conftest.py').write_text((ROOT / 'bench' / 'conftest.py').read_text())
 
-    def run(source, *args):
+    def run(source, *args, answers=None):
+        """answers: typed on a pseudo-terminal that is the run's stdin, as a person at the bench would"""
         (folder / 'test_it.py').write_text('import pytest\n\n' + source)
-        return pytester.runpytest_subprocess('bench', '-rs', *args, timeout=120)
+        if answers is None:
+            return pytester.runpytest_subprocess('bench', '-rs', *args, timeout=120)
+        typed, terminal = os.openpty()
+        try:
+            os.write(typed, answers.encode())
+            return pytester.run(sys.executable, '-m', 'pytest', 'bench', '-rs', *args, stdin=terminal, timeout=120)
+        finally:
+            os.close(typed)
+            os.close(terminal)
     return run
 
 
@@ -86,13 +96,37 @@ def test_a_wrong_device_name_stops_the_run(bench, args, message):
     assert message in result.stderr.str()
 
 
+ASKS = """@pytest.mark.manual
+def test_green(ask):
+    assert ask('Is the LED green?')
+
+@pytest.mark.manual
+def test_red(ask):
+    assert not ask('Is the LED red?')
+"""
+
+
 def test_manual_tests_skip_without_a_terminal(bench):
-    result = bench('@pytest.mark.manual\ndef test_ask():\n    pass\n', '--manual')
-    result.assert_outcomes(skipped=1)
+    result = bench(ASKS, '--manual')
+    result.assert_outcomes(skipped=2)
     assert 'no terminal to ask the person at the bench' in result.stdout.str()
 
 
-DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual)\b|\b(radio_port|radio2_port|sdr_device)\b|'
+@pytest.mark.skipif(not hasattr(os, 'openpty'), reason='no pseudo-terminals here (Windows): checked on Linux and macOS')
+def test_ask_reads_the_answers_from_a_terminal_without_s(bench):
+    """pytest captures stdin unless -s: ask() must reach the terminal anyway"""
+    result = bench(ASKS, '--manual', answers='maybe\ny\nn\n')
+    result.assert_outcomes(passed=2)
+    assert 'Is the LED green? [y/n]' in result.stdout.str()
+
+
+def test_ask_without_the_manual_marker_fails(bench):
+    result = bench('@pytest.mark.radio\ndef test_wrong(radio_port, ask):\n    pass\n', '--radio', 'X', '--manual')
+    result.assert_outcomes(errors=1)
+    assert 'uses ask without a manual marker' in result.stdout.str()
+
+
+DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual)\b|\b(radio_port|radio2_port|sdr_device)\b|def \w+\([^)]*\bask\b|'
                     r'^\s*(import serial|from serial|import radio\b|from radio import|import rtlsdr|from rtlsdr)', re.M)
 # the gate itself, and self-tests that write device markers into the sources of their own small sessions
 GATE = {ROOT / 'tests' / 'lib' / 'testlib' / 'devices.py', ROOT / 'tests' / 'selftest' / 'test_devices.py',

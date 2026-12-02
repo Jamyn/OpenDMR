@@ -98,7 +98,7 @@ which a plain `python -m pytest` never collects. They run only when you name thi
 | `radio` | `--radio PORT`: one radio on its programming cable | `radio_port` |
 | `two_radios` | `--radio PORT --radio2 PORT`: two radios, each on its own cable | `radio_port`, `radio2_port` |
 | `sdr` | `--sdr SERIAL`: a receive-only RTL-SDR | `sdr_device` |
-| `manual` | `--manual`, from a terminal: a person sets the radio up, presses keys, watches or listens | |
+| `manual` | `--manual`: a person sets the radio up, presses keys, watches or listens | `ask(question)`: True for y; skips without a terminal |
 
 A test with several markers needs all of them; one whose devices are not named is skipped, saying what to give
 (`-rs` lists them). A bench test without a device marker is refused, and so is a fixture used without its marker.

@@ -122,5 +122,6 @@ lists each transmission. `ptt` refuses a radio set to another frequency, release
 fails the test if the key was held longer than `seconds`. The power is recorded, not checked.
 
 `tests/selftest/test_devices.py` checks the gate, and that nothing in `tests/` uses a device marker, fixture or library.
-The gate is `tests/lib/testlib/devices.py`. The radio tests in `tools/debug/tests/` are still run by hand until they
-move to `bench/`.
+The gate is `tests/lib/testlib/devices.py`. `bench/codeplug/` holds the zone tests: `tools/debug/codeplug_zone.py`
+swaps a test zone in for the radio's own zones and channels and puts them back (an English radio, Dual Watch off,
+no power-on PIN). The radio tests still in `tools/debug/tests/` are run by hand until they move to `bench/`.

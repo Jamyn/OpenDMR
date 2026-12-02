@@ -64,7 +64,7 @@ static void blank_codeplug(void)
 
 static void full_first_bank(void)
 {
-    // CPS layout used by tools/debug/tests/codeplug_zone.py: bank 0 starts at 0x3780, then 128 56-byte records.
+    // CPS layout used by tools/debug/codeplug_zone.py: bank 0 starts at 0x3780, then 128 56-byte records.
     // Leave the bitmap at FF. In this case every bit is genuinely set and every record is programmed.
 
     flash_stub_erase();

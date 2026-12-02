@@ -1,4 +1,5 @@
-"""Helper for the tests here: swaps the radio's zones and channels for one test zone, and puts them back.
+"""For the bench codeplug tests (bench/codeplug/): swaps the radio's zones and channels for one test zone, and puts
+them back.
 
 The test zone is "Test zone", its channels "Test N" (FM, receive only, 146.520 MHz + (N - 1) x 20 kHz). Sectors are
 written as the CPS writes them and read back, then the radio restarts to load them. Needs an English radio with Dual
@@ -8,16 +9,15 @@ Watch off and no power-on PIN. Layout: src/services/codeplug.c.
     zone.write(1, 2, 3, 4)
     zone.restore()
 
-After a test that stopped half way:  py tools/debug/tests/codeplug_zone.py PORT restore zone-saved.bin
+After a test that stopped half way:  py tools/debug/codeplug_zone.py PORT restore bench-zone-saved.bin
 """
 import os
 import struct
 import sys
 import time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-import snapshot  # noqa: E402
-from radio import Radio  # noqa: E402
+import snapshot
+from radio import Radio
 
 SECTOR = 4096
 CHUNK = 1024                # 'X' 2: within CABLE_LINK_BUFFER_SIZE (cable_link.h)

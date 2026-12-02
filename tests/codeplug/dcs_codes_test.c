@@ -13,7 +13,7 @@
 #include "tones.h"
 
 // The OpenGD77 codeplug: channel 1 at 0x3790, VFO A at 0x7590, 56 octets each, little endian. Octets 16-23 the RX
-// and TX frequency (BCD, 10 Hz), 32-35 the RX and TX tone (tools/debug/tests/codeplug_zone.py writes the same). A
+// and TX frequency (BCD, 10 Hz), 32-35 the RX and TX tone (tools/debug/codeplug_zone.py writes the same). A
 // stored tone: CTCSS BCD in 0.1 Hz; DCS its octal digits as hex with 0x8000 set (0x4000: inverted); 0xFFFF none.
 #define CHANNEL_1 0x3790
 #define VFO_A     0x7590

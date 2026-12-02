@@ -286,8 +286,8 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
         return;
     }
     // two frames in step with their SACCH (above: of our RAN): the call begins now (the speaker starting,
-    // voice_play.c), not only once its VCALL is read (missed now and then). One frame is not enough: noise passes it
-    // some 6 times a minute. An individual call to another unit is told by the VCALL: ignored from then on (message())
+    // voice_play.c), not only once its VCALL is read (missed now and then). One frame is not enough: noise passes
+    // its checks about 1 time in 256. A unit called, not us: told by the VCALL, ignored from then on (message())
     bool was_active = call.active;
     if (!call.active && evident && !nxdn_play_frames) {
         call_begin();

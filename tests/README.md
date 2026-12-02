@@ -31,7 +31,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `dmrsoft/` | DMR in software: 4FSK demodulation from an independent signal generator, calls and data received and transmitted, direct and repeater timing |
 | `hotspot/` | the MMDVM hotspot over the cable: replies and NAKs, band checks, CW ID, network calls to the transmitter, received calls to the host, timeout |
 | `m17/` | M17: packet text messages; the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
-| `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
+| `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler, a call begun on two frames in step and never on noise |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |

@@ -1,8 +1,8 @@
 /*
  * When the NXDN receiver believes a call is on the air (src/services/nxdn_core.c nxdn_evidence_add(), used by
  * nxdn_radio.c to begin a call): two traffic frames in step, LICH and SACCH holding in both, of one RAN. Noise passes
- * one frame's checks some 6 times a minute on an empty channel (2026-12-01, the radio's own noise), so one frame must
- * not be enough.
+ * one frame's checks (LICH parity, a traffic type, CRC-6) about 1 time in 256, and an empty channel gives hundreds of
+ * tries a minute, so one frame must not be enough.
  *
  * Expected:
  *   1. the rule on frames made here: every way a pair can fail (out of step, another RAN, a bad LICH, a control

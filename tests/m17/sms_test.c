@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "m17_core.h"
+#include "m17_spec.h"
 
 static int failures;
 
@@ -20,24 +21,6 @@ static void checkf(int ok, const char *what, const char *detail)
     snprintf(line, sizeof(line), "%s: %s", what, detail);
     check(ok, line);
 }
-
-// the specification's CRC: polynomial 0x5935, initial 0xFFFF, MSB first; checked against its test vectors in main()
-static unsigned spec_crc(const uint8_t *d, int n)
-{
-    unsigned c = 0xFFFF;
-    for (int i = 0; i < n; i++) {
-        c ^= (unsigned)d[i] << 8;
-        for (int b = 0; b < 8; b++) {
-            c = ((c & 0x8000) ? ((c << 1) ^ 0x5935) : (c << 1)) & 0xFFFF;
-        }
-    }
-    return c;
-}
-
-// addresses in base 40, the first character the lowest digit, 6 octets big endian; FF..FF the broadcast
-static const uint8_t VA3BPF[6] = {0x00, 0x00, 0x27, 0x12, 0xAF, 0xBE};
-static const uint8_t BG8AM[6] = {0x00, 0x00, 0x01, 0xFD, 0xA5, 0xDA};
-static const uint8_t ALL[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 #define MAX_PARTS (2 + M17_PACKET_MAX / 25 + 2) // preamble, LSF, the most frames a packet may have, EoT, one spare
 

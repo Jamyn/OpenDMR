@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "m17_core.h"
+#include "m17_spec.h"
 
 static int failures;
 
@@ -16,24 +17,6 @@ static void check(int ok, const char *scenario, const char *what)
     printf("%s  %s: %s\n", ok ? "ok  " : "FAIL", scenario, what);
     failures += !ok;
 }
-
-// the specification's CRC (polynomial 0x5935, initial 0xFFFF); its vectors are checked in tests/m17/sms_test.c
-static unsigned spec_crc(const uint8_t *d, int n)
-{
-    unsigned c = 0xFFFF;
-    for (int i = 0; i < n; i++) {
-        c ^= (unsigned)d[i] << 8;
-        for (int b = 0; b < 8; b++) {
-            c = ((c & 0x8000) ? ((c << 1) ^ 0x5935) : (c << 1)) & 0xFFFF;
-        }
-    }
-    return c;
-}
-
-// base 40, the first character the lowest digit, 6 octets big endian
-static const uint8_t VA3BPF[6] = {0x00, 0x00, 0x27, 0x12, 0xAF, 0xBE};
-static const uint8_t BG8AM[6] = {0x00, 0x00, 0x01, 0xFD, 0xA5, 0xDA};
-static const uint8_t ALL[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 #define FRAMES 12 // two LICH cycles
 #define MAXD   (80 * M17_FRAME_DIBITS)

@@ -103,6 +103,9 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取所需的子模块）会跳过，最后的汇总写明缺什么、怎么装。
 设 `$env:OPENDMR_REQUIRE = "all"`（或 `gcc,numpy` 这样的列表）时这些算失败，给不允许靠跳过通过的 CI 用。
 
+需要电台、两台电台、RTL-SDR 或有人在场的测试放在 `bench/`。CI 从不运行它们；在这台电脑上只有指明设备时才运行
+（`py -3 -m pytest bench --radio COM6`），见 `tests/README.md` 的 "Hardware"。
+
 ## 刷机（开发时）
 
 下面命令里的 `COM6` 换成你的写频线的端口：插上写频线，在「设备管理器 → 端口 (COM 和 LPT)」里看是哪个 COM 口。

@@ -114,6 +114,9 @@ A test that cannot run here (no gcc, no numpy, a required submodule not checked 
 the end says what is missing and how to install it. With `$env:OPENDMR_REQUIRE = "all"` (or a list such as
 `gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping.
 
+Tests that need a radio, two radios, an RTL-SDR or a person live in `bench/`. They never run in CI and run here only
+when you name the devices (`py -3 -m pytest bench --radio COM6`): see `tests/README.md`, "Hardware".
+
 ## Flashing (development)
 
 Replace `COM6` in the commands with your programming cable's port: plug the cable in and look under Device Manager →

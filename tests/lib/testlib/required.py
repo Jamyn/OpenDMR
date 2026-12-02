@@ -45,6 +45,7 @@ REQUIRED = {
     'tests/selftest/test_need.py': 'the runner: prerequisites skip or fail',
     'tests/selftest/test_submodule.py': 'the runner: submodule checks',
     'tests/selftest/test_required.py': 'this check',
+    'tests/selftest/test_devices.py': 'the bench gate: devices named or skipped, nothing in tests/ needs a device',
     'tests/selftest/test_markers.py': 'the runner: a marker pytest.ini does not declare stops the run',
     'tests/settings/test_aprs_via.py': 'APRS Send via apart from the recent callers (#261)',
     'tests/settings/test_options_restart.py': 'options kept over a power cycle (#176)',

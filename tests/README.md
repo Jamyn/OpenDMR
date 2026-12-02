@@ -90,6 +90,21 @@ The Ubuntu job uploads the `host-coverage` artifact: `index.html` per file, `sum
 
 ## Hardware
 
-Nothing here needs hardware or a person, and nothing may: such a test cannot run in CI. The markers `radio`,
-`two_radios`, `sdr` and `manual` (`pytest --markers`) are reserved for those tests, which will live outside `tests/`
-and run only when you name the device. Until then the radio tests in `tools/debug/tests/` are run by hand.
+Nothing here needs hardware or a person, and nothing may: such a test cannot run in CI. Those tests live in `bench/`,
+which a plain `python -m pytest` never collects. They run only when you name this folder and their devices:
+
+    python3 -m pytest bench --radio /dev/ttyUSB0                  # Windows: py -3 -m pytest bench --radio COM6
+    python3 -m pytest bench --radio COM6 --radio2 COM7 --sdr 00001234 --manual
+
+| Marker | Needs | Fixture |
+|---|---|---|
+| `radio` | `--radio PORT`: one radio on its programming cable | `radio_port` |
+| `two_radios` | `--radio PORT --radio2 PORT`: two radios, each on its own cable | `radio_port`, `radio2_port` |
+| `sdr` | `--sdr SERIAL`: a receive-only RTL-SDR | `sdr_device` |
+| `manual` | `--manual`, from a terminal: a person sets the radio up, presses keys, watches or listens | |
+
+A test with several markers needs all of them; one whose devices are not named is skipped, saying what to give
+(`-rs` lists them). A bench test without a device marker is refused, and so is a fixture used without its marker.
+`tests/selftest/test_devices.py` checks the gate, and that nothing in `tests/` uses a device marker, fixture or library.
+The gate is `tests/lib/testlib/devices.py`. The radio tests in `tools/debug/tests/` are still run by hand until they
+move to `bench/`.

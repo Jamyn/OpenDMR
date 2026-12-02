@@ -4,7 +4,8 @@ devices, e.g. `python -m pytest bench --radio /dev/ttyUSB0`; the gate is tests/l
 from pathlib import Path
 
 from testlib import devices
-from testlib.devices import ask, radio2_port, radio_port, sdr_device  # noqa: F401 (fixtures for the bench tests)
+from testlib.devices import (ask, bench_session, radio, radio2, radio2_port, radio_port,  # noqa: F401 (fixtures)
+                             sdr_device)
 
 HERE = Path(__file__).parent
 

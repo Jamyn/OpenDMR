@@ -95,13 +95,20 @@ which a plain `python -m pytest` never collects. They run only when you name thi
 
 | Marker | Needs | Fixture |
 |---|---|---|
-| `radio` | `--radio PORT`: one radio on its programming cable | `radio_port` |
-| `two_radios` | `--radio PORT --radio2 PORT`: two radios, each on its own cable | `radio_port`, `radio2_port` |
+| `radio` | `--radio PORT`: one radio on its programming cable | `radio` (`tools/debug/radio.py`), or `radio_port` |
+| `two_radios` | `--radio PORT --radio2 PORT`: two radios, each on its own cable | `radio` and `radio2`, or their ports |
 | `sdr` | `--sdr SERIAL`: a receive-only RTL-SDR | `sdr_device` |
 | `manual` | `--manual`: a person sets the radio up, presses keys, watches or listens | `ask(question)`: True for y; skips without a terminal |
 
 A test with several markers needs all of them; one whose devices are not named is skipped, saying what to give
 (`-rs` lists them). A bench test without a device marker is refused, and so is a fixture used without its marker.
+Each radio is opened once a session and is at the home screen before each test. Before its first test its stored
+data is read (`tools/debug/snapshot.py`, about 30 s) and kept beside pytest's temporary folder as `bench-radio.json`
+and `.bin`; after the last test it is read again and the session fails if anything changed, so a test that writes
+must put back what it wrote. An empty comparison shows that nothing was written to flash: a setting changed and not
+yet saved (the radio saves when a menu closes or at power off) does not show. A session that stops leaves the files,
+and the next run refuses to start until the radio has been checked against them and they are deleted.
+
 `tests/selftest/test_devices.py` checks the gate, and that nothing in `tests/` uses a device marker, fixture or library.
 The gate is `tests/lib/testlib/devices.py`. The radio tests in `tools/debug/tests/` are still run by hand until they
 move to `bench/`.

@@ -9,6 +9,24 @@ import pytest
 
 from testlib import HINTS, ROOT
 
+# a radio in memory: open_radio and read_snapshot replaced, as the bench conftest's own imports see them
+FAKE = """from testlib import devices
+
+
+class FakeRadio:
+    def __init__(self, port):
+        self.port, self.image, self.homed = port, bytearray(b'\\xff' * 0x10000), 0
+
+    def home(self):
+        self.homed += 1
+
+    def close(self):
+        pass
+
+
+devices.open_radio = FakeRadio
+devices.read_snapshot = lambda radio: devices.tool('snapshot').snapshot(image=bytes(radio.image), span=(0, 0x10000))
+"""
 INI = ('[pytest]\naddopts = -p no:cacheprovider\nmarkers =\n    radio: r\n    two_radios: t\n    sdr: s\n'
        '    manual: m\n')
 
@@ -21,6 +39,7 @@ def bench(pytester, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('PYTHONPATH', os.pathsep.join(p for p in (lib, os.environ.get('PYTHONPATH')) if p))
     pytester.makefile('.ini', pytest=INI)
+    pytester.makeconftest(FAKE)
     folder = pytester.mkdir('bench')
     (folder / 'conftest.py').write_text((ROOT / 'bench' / 'conftest.py').read_text())
 
@@ -96,6 +115,38 @@ def test_a_wrong_device_name_stops_the_run(bench, args, message):
     assert message in result.stderr.str()
 
 
+SESSION = """seen = []
+
+@pytest.mark.radio
+def test_first(radio, tmp_path_factory):
+    seen.append(radio)
+    assert radio.port == 'COM6' and radio.homed == 1
+    assert (tmp_path_factory.getbasetemp().parent / 'bench-radio.json').exists()
+
+@pytest.mark.radio
+def test_second(radio):
+    assert radio is seen[0] and radio.homed == 2
+"""
+
+
+def test_a_radio_is_opened_once_a_session_and_its_snapshot_kept_while_it_runs(bench, pytester):
+    bench(SESSION, '--radio', 'COM6').assert_outcomes(passed=2)
+    assert list(pytester.path.rglob('bench-*')) == []
+
+
+def test_a_session_that_leaves_the_stored_data_changed_fails_and_the_next_one_refuses(bench, pytester):
+    result = bench('@pytest.mark.radio\ndef test_writes(radio):\n    radio.image[0x6000 + 0x4B + 36 + 1] ^= 0x04\n',
+                   '--radio', 'COM6')
+    result.assert_outcomes(passed=1, errors=1)
+    out = result.stdout.str()
+    assert 'left the stored data changed' in out and 'dual_watch_on: True -> False' in out
+    assert 'sector 0x006000 changed' in out
+    assert len(list(pytester.path.rglob('bench-radio.json'))) == 1
+    again = bench(SESSION, '--radio', 'COM6')
+    again.assert_outcomes(errors=2)
+    assert 'is left from a bench run that stopped' in again.stdout.str()
+
+
 ASKS = """@pytest.mark.manual
 def test_green(ask):
     assert ask('Is the LED green?')
@@ -126,7 +177,7 @@ def test_ask_without_the_manual_marker_fails(bench):
     assert 'uses ask without a manual marker' in result.stdout.str()
 
 
-DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual)\b|\b(radio_port|radio2_port|sdr_device)\b|def \w+\([^)]*\bask\b|'
+DEVICE = re.compile(r'mark\.(radio|two_radios|sdr|manual)\b|\b(radio_port|radio2_port|sdr_device|bench_session)\b|def \w+\([^)]*\b(ask|radio|radio2)\b|'
                     r'^\s*(import serial|from serial|import radio\b|from radio import|import rtlsdr|from rtlsdr)', re.M)
 # the gate itself, and self-tests that write device markers into the sources of their own small sessions
 GATE = {ROOT / 'tests' / 'lib' / 'testlib' / 'devices.py', ROOT / 'tests' / 'selftest' / 'test_devices.py',

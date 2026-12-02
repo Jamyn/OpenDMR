@@ -25,22 +25,21 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits |
 | `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
 | `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout |
-| `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement) and DMR ID database lookups in every format |
+| `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement), DMR text messages against captured radios, and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |
 | `dmrsoft/` | DMR in software: 4FSK demodulation from an independent signal generator, calls and data received and transmitted, direct and repeater timing |
 | `hotspot/` | the MMDVM hotspot over the cable: replies and NAKs, band checks, CW ID, network calls to the transmitter, received calls to the host, timeout |
-| `m17/` | M17: the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
-| `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
+| `m17/` | M17: packet text messages; the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
+| `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |
-| `firmware/` | other firmware host tests, not yet sorted into an area: DMR and M17 SMS, NXDN transmit |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program, `required.py` for the modules CI must run, the coverage summary |
 | `lib/c/` | C fakes shared by several tests: `flashsim.c`, the SPI flash under the firmware's own `flash.c` |
 
-A few C tests are kept in `dmr_soft/c/` and `tools/radio_fsm/`, where the firmware's comments cite them; their
+Two C tests are kept in `dmr_soft/c/` and `tools/radio_fsm/`, where the firmware's comments cite them; their
 wrappers here are the only way they are built and run, with the same flags as every other test.
 
 ## Adding a regression test

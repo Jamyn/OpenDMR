@@ -107,7 +107,7 @@ written in the repository.
    ```powershell
    py -3 -m pytest                    # every test (Linux, macOS: python3 -m pytest)
    py -3 -m pytest -k sms             # only the ones whose name has "sms"
-   py -3 -m pytest tests\firmware     # only one folder
+   py -3 -m pytest tests\nxdn         # only one folder
    ```
 
 A test that cannot run here (no gcc, no numpy, a required submodule not checked out) is skipped, and the summary at

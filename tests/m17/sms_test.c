@@ -1,5 +1,5 @@
 // M17 packet mode (src/services/m17_core.c) through its own receiver: an SMS packet's frames as dibits back in
-//   python3 -m pytest tests/firmware/test_m17_sms.py
+//   python3 -m pytest tests/m17/test_m17_sms.py
 // Expected octets come from the M17 specification (CRC, address encoding, packet and LSF layout), not from m17_core.c.
 #include <stdio.h>
 #include <string.h>

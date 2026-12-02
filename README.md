@@ -97,7 +97,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
    ```powershell
    py -3 -m pytest                    # 全部测试（Linux、macOS：python3 -m pytest）
    py -3 -m pytest -k sms             # 只跑名字里有 "sms" 的
-   py -3 -m pytest tests\firmware     # 只跑一个目录
+   py -3 -m pytest tests\nxdn         # 只跑一个目录
    ```
 
 在这台电脑上跑不了的测试（没有 gcc、没有 numpy、没有取所需的子模块）会跳过，最后的汇总写明缺什么、怎么装。

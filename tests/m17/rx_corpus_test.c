@@ -17,7 +17,7 @@ static void check(int ok, const char *scenario, const char *what)
     failures += !ok;
 }
 
-// the specification's CRC (polynomial 0x5935, initial 0xFFFF); its vectors are checked in dmr_soft/c/m17_sms_test.c
+// the specification's CRC (polynomial 0x5935, initial 0xFFFF); its vectors are checked in tests/m17/sms_test.c
 static unsigned spec_crc(const uint8_t *d, int n)
 {
     unsigned c = 0xFFFF;

@@ -102,7 +102,7 @@ def main():
     ap.add_argument('--src', type=int, default=4601)
     ap.add_argument('--dst', type=int, default=46025)
     ap.add_argument('--ran', type=int, default=1)
-    ap.add_argument('--exe', help='a test_tx already built (tests/firmware/test_nxdn_tx.py builds it with the '
+    ap.add_argument('--exe', help='a test_tx already built (tests/nxdn/test_nxdn_tx.py builds it with the '
                                   'suite\'s flags); default: build it here')
     a = ap.parse_args()
     if a.bits:

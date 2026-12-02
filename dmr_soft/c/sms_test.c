@@ -1,5 +1,5 @@
 // DMR text messages (src/services/dmr_data.c, dmr_sms.c) against captured radios:
-//   python3 -m pytest tests/firmware/test_dmr_sms.py
+//   python3 -m pytest tests/messaging/test_dmr_sms.py
 // - a TYT MD-380 receiving a TMS message from 3147092 to 99 (md380tools applet/src/dmr.c dmr_sms_arrive_hook())
 // - an AnyTone M-SMS "MOTO TEST" datagram (dmrgo v2/internal/appcapture TMS)
 // - TMS PDUs of dmrgo's and ok-dmrlib's tests; AnyTone H-SMS "HYT TEST" (dmrgo appcapture)

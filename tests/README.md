@@ -124,4 +124,6 @@ fails the test if the key was held longer than `seconds`. The power is recorded,
 `tests/selftest/test_devices.py` checks the gate, and that nothing in `tests/` uses a device marker, fixture or library.
 The gate is `tests/lib/testlib/devices.py`. `bench/codeplug/` holds the zone tests: `tools/debug/codeplug_zone.py`
 swaps a test zone in for the radio's own zones and channels and puts them back (an English radio, Dual Watch off,
-no power-on PIN). The radio tests still in `tools/debug/tests/` are run by hand until they move to `bench/`.
+no power-on PIN). `bench/scan/` holds the scan lockout test: two radios, the second transmitting on 144.100 MHz
+into a dummy load. `tools/debug/tests/ysf_dtmf.py` is a host check that still copies the firmware's tables; it
+joins `tests/` once it reads them from `ysf_core.c`.

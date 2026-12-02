@@ -22,7 +22,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `dual_watch/` | the dual watch: scheduling, hold on a signal, PTT path, on/off, keys and panels; back after a scan started from it (#198) |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart |
-| `radio/` | transmit eligibility, refusal reasons and configured band limits |
+| `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits |
 | `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
 | `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement) and DMR ID database lookups in every format |
@@ -33,14 +33,14 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `m17/` | M17: the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
 | `nxdn/` | NXDN: a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, and receiver reacquisition |
-| `firmware/` | other firmware host tests, not yet sorted into an area: state machine, DMR and M17 SMS, NXDN transmit |
+| `firmware/` | other firmware host tests, not yet sorted into an area: DMR and M17 SMS, NXDN transmit |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program |
 
-A few C tests are kept elsewhere (`tools/radio_fsm/`, `tools/custom_data/`, `dmr_soft/c/`); their wrappers here are
-the only way they are built and run, with the same flags as every other test.
+A few C tests are kept in `dmr_soft/c/` and `tools/radio_fsm/`, where the firmware's comments cite them; their
+wrappers here are the only way they are built and run, with the same flags as every other test.
 
 ## Adding a regression test
 

@@ -32,7 +32,7 @@ REQUIRED = {
     'tests/firmware/test_dmr_sms.py': 'DMR text messages against captured radios',
     'tests/firmware/test_m17_sms.py': 'M17 packet text messages',
     'tests/firmware/test_nxdn_tx.py': 'NXDN transmit against the reference model and TS 1-A',
-    'tests/firmware/test_radio_fsm.py': "the radio task's state machine",
+    'tests/radio/test_radio_fsm.py': "the radio task's state machine",
     'tests/radio/test_tx_eligibility.py': 'transmit refusal reasons and hardware and configured band limits',
     'tests/modules/test_p25.py': "the p25 submodule's own tests",
     'tests/nxdn/test_coding.py': 'NXDN SACCH and FACCH1 coding',

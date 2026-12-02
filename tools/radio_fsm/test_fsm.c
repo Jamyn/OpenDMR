@@ -2,7 +2,7 @@
  * The radio task's state machine (src/services/radio_fsm.c) on the PC: every state against every event, as the
  * transition table of the OpenDM32 notes' radio_task.html (6.2; SCAN set by the UI's level), then sequences.
  *
- *   python3 -m pytest tests/firmware/test_radio_fsm.py
+ *   python3 -m pytest tests/radio/test_radio_fsm.py
  */
 
 #include <stdio.h>

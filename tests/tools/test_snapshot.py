@@ -127,6 +127,18 @@ def test_a_change_shows_in_the_decoded_state_and_its_sector():
     assert 'sector 0x006000 changed' in changed and len([c for c in changed if c.startswith('sector')]) == 1
 
 
+def test_a_dropped_reply_is_asked_again():
+    class Drops(FakeCable):
+        dropped = False
+
+        def write(self, data):
+            super().write(data)
+            if not Drops.dropped:
+                Drops.dropped, self.pending = True, b''
+    data = image()
+    assert snapshot.read(Drops(data), 0x6000, 0x100) == bytes(data[0x6000:0x6100])
+
+
 def test_no_reply_is_an_error_not_a_hang():
     class Silent(FakeCable):
         def write(self, data):

@@ -83,10 +83,13 @@ def read(port, address, length, retries=3):
     while len(out) < length:
         at, left = address + len(out), length - len(out)
         for _ in range(retries):
-            for size in (min(left, 512), min(left, 128)):  # a dense run that does not fit packed: ask for less
-                packed = _ask(port, at, size)
-                if packed is not None:
-                    break
+            try:
+                for size in (min(left, 512), min(left, 128)):  # a dense run that does not fit packed: ask for less
+                    packed = _ask(port, at, size)
+                    if packed is not None:
+                        break
+            except RuntimeError:  # no reply: a dropped octet on the cable, asked again
+                packed = None
             if packed is not None:
                 got = unpack(packed)
                 if len(got) == size:
@@ -94,7 +97,8 @@ def read(port, address, length, retries=3):
                     break
             time.sleep(0.2)
         else:
-            raise RuntimeError('D Z at 0x%06X: no whole reply in %d tries' % (at, retries))
+            raise RuntimeError('no reply to D Z at 0x%06X in %d tries (radio on? cable in? running OpenDMR?)'
+                               % (at, retries))
     return bytes(out)
 
 

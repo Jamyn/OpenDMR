@@ -44,7 +44,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 | `nxdn/` | NXDN48 的研究和测试工具（自己按公开的 NXDN TS 1-A 写的）：[README.md](nxdn/README.md) 是过程和结果，`py/` 解调、帧、发射、和热点互通测试的脚本，`c/` 在电脑上编译固件的 NXDN 部分做对照 |
 | `docs/` | [安装手册](docs/installation.md)、[使用说明书](docs/manual.md)（截图在 `docs/manual/`）；开发文档：[architecture.md](docs/architecture.md)（架构）、[ui-design.md](docs/ui-design.md)（界面设计和界面框架）、[coding-style.md](docs/coding-style.md)、[fd6818-registers.md](docs/fd6818-registers.md)（射频芯片寄存器）、[i18n.md](docs/i18n.md)（多语言设计，想加语言的看这里） |
 | `tools/backup/` | `dm32_dump.py`：走芯片引导程序的备份 / 写入工具（和它上传到电台的 `dumper/`） |
-| `tools/debug/` | 数据线升级 `fw_update.py`（和 `updater/`）、调试命令 `dm32dbg.py`、截屏 `fshot.py`、模拟按键 `fkey.py`、话筒电平 `miclevel.py` 等 |
+| `tools/debug/` | 数据线升级 `fw_update.py`（和 `updater/`）、调试命令 `dm32dbg.py`、截屏 `fshot.py`、模拟按键 `fkey.py`、话筒电平 `miclevel.py`、测试前后比较存储数据 `snapshot.py` 等 |
 | `tools/fonts/` | 字体转换（`mkfont.py`）、字库文件（`mkfont_pack.py` → `build/cjk.bin`，由 CPS 写入电台；和各语言一起发布在 [opendmr-languages](https://github.com/va3bpf/opendmr-languages)） |
 | `tools/text/` | 界面文字表的生成脚本和原始语言文件（来自 OpenGD77） |
 | `tools/satellite/` | 业余卫星轨道根数写入（`write_keps.py`） |

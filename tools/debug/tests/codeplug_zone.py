@@ -16,6 +16,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import snapshot  # noqa: E402
 from radio import Radio  # noqa: E402
 
 SECTOR = 4096
@@ -128,32 +129,7 @@ class TestZone:
         raise RuntimeError('no answer to %r' % data[:2])
 
     def read(self, address, length):
-        """'D' 'Z' (debug.c): packed, a run of 3 or more as 0x80 + n - 3 and the octet, else c < 0x80 and c + 1 octets"""
-        out = bytearray()
-        while len(out) < length:
-            n = min(512, length - len(out))
-            for _ in range(3):
-                self.port.reset_input_buffer()
-                self.port.write(b'DZ' + struct.pack('>IH', address + len(out), n))
-                got, end, i = b'', time.time() + 2.0, -1
-                while time.time() < end:
-                    got += self.port.read(max(1, self.port.in_waiting))
-                    i = got.find(b'DZ')
-                    if (i >= 0) and (len(got) >= i + 5) and (len(got) >= i + 5 + ((got[i + 3] << 8) | got[i + 4])):
-                        break
-                if (i >= 0) and (len(got) >= i + 5) and (got[i + 2] == 1):
-                    packed, unpacked, j = got[i + 5:i + 5 + ((got[i + 3] << 8) | got[i + 4])], bytearray(), 0
-                    while j < len(packed):
-                        c = packed[j]
-                        unpacked += packed[j + 1:j + 2 + c] if c < 0x80 else (packed[j + 1:j + 2] * (c - 0x80 + 3))
-                        j += (c + 2) if c < 0x80 else 2
-                    if len(unpacked) == n:
-                        out += unpacked
-                        break
-                time.sleep(0.2)
-            else:
-                raise RuntimeError('no answer to D Z at 0x%06X' % (address + len(out)))
-        return bytes(out)
+        return snapshot.read(self.port, address, length)
 
     def read_sector(self, s):
         first = self.read(s * SECTOR, SECTOR)

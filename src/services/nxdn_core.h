@@ -65,6 +65,7 @@ typedef struct {
     uint8_t vch[4][9];    // the AMBE+2 frames (DMR's bit order), valid where halves says voice
     uint16_t fsw_corr;    // how well its FSW matched, Q12 (4096: perfectly)
     int32_t level;        // the +-3 deviation in sample units (the FSW fit)
+    bool in_step;         // one frame after the frame delivered before it, locked (not the frame a hunt found)
 } nxdn_frame_t;
 
 typedef void (*nxdn_frame_cb)(void *ctx, const nxdn_frame_t *frame);
@@ -94,6 +95,7 @@ typedef struct {
     // coasting and call tracking
     int8_t last_lich;            // last valid LICH received (-1: none)
     uint8_t coasted;             // consecutive coasted frames (up to 2)
+    bool stepping;               // the frame slot before t0 was delivered: the next one is in step
     // settings and stats
     int32_t deemph_q4;           // the de-emphasis time constant undone, samples Q4 (600 us at 8 kHz: 4.8 -> 77)
     uint32_t frames, lost_sync, hunts, false_locks;
@@ -113,6 +115,14 @@ typedef struct {
     uint32_t parts[4];
 } nxdn_sacch_super;
 bool nxdn_sacch_add(nxdn_sacch_super *s, const nxdn_frame_t *f, uint8_t msg[9]);
+
+// Enough to believe a call is on the air: noise passes one frame's LICH parity, traffic type and SACCH CRC-6 about 1
+// time in 256, so two traffic frames in step, LICH and SACCH holding in both, of one RAN. Every frame goes in.
+typedef struct {
+    bool last_ok;
+    uint8_t last_ran;
+} nxdn_evidence;
+bool nxdn_evidence_add(nxdn_evidence *e, const nxdn_frame_t *f);
 
 /* ---- transmit (TS 1-A 4.4 - 4.6; nxdn/py/tx.py the same in Python): symbols as dibits, +3 1, +1 0, -1 2, -3 3 ---- */
 

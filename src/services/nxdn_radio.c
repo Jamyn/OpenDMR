@@ -122,6 +122,9 @@ volatile uint32_t nxdn_tx_stats[4];     // calls, frames, encoder frames, underr
 
 static nxdn_call_t call;
 static bool ignored; // the call on the air is not for us (another unit called, another RAN)
+static nxdn_evidence evidence; // a call begins on two frames in step (nxdn_evidence_add()) or a FACCH1, not one
+static uint8_t held[4][9] OVERLAY_BSS; // the voice of a frame not yet believed, played if the next one confirms it
+static uint8_t held_halves;
 static TickType_t last_voice;
 static volatile TickType_t heard_at;
 static volatile bool heard;
@@ -243,6 +246,9 @@ static void voice(const uint8_t ambe[9])
 static void on_frame(void *ctx, const nxdn_frame_t *f)
 {
     (void)ctx;
+    bool evident = nxdn_evidence_add(&evidence, f);
+    uint8_t held_was = held_halves; // the frame before this one's voice, held (only if it was that one)
+    held_halves = 0;
     nxdn_radio_stats.frames++;
     if (!f->lich_ok) {
         nxdn_radio_stats.lich_bad++;
@@ -279,10 +285,11 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
         }
         return;
     }
-    // a frame whose SACCH holds, of our RAN (above): the call begins now (the speaker starting, voice_play.c), not only
-    // once its VCALL is read (the first frame's FACCH1s, missed now and then: a frame, 80 ms, later otherwise). An
-    // individual call to another unit is told by the VCALL: ignored from then on (message())
-    if (!call.active && f->sacch_ok && !nxdn_play_frames) {
+    // two frames in step with their SACCH (above: of our RAN): the call begins now (the speaker starting,
+    // voice_play.c), not only once its VCALL is read (missed now and then). One frame is not enough: noise passes it
+    // some 6 times a minute. An individual call to another unit is told by the VCALL: ignored from then on (message())
+    bool was_active = call.active;
+    if (!call.active && evident && !nxdn_play_frames) {
         call_begin();
     }
     uint8_t msg[9];
@@ -295,19 +302,27 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
             message(f->facch[h], 10, (uint8_t)(f->sacch_sr & 0x3F));
         }
     }
-    // a call begins with a frame whose SACCH or FACCH1 CRC holds (LICH parity alone: 1 in 2 by chance), noise
-    // decoded as voice otherwise
-    if (f->halves && !ignored && (call.active || f->sacch_ok || f->facch_ok) && !nxdn_play_frames) {
+    // voice: in a call, or one begun now on the evidence above or a FACCH1 (CRC12) beside it; noise decoded as voice
+    // otherwise. The frame before, held as not yet believed, played first: its voice not lost to the wait
+    if (f->halves && !ignored && (call.active || evident || f->facch_ok) && !nxdn_play_frames) {
         call_begin();
         last_voice = xTaskGetTickCount();
         if (rx_voice_logged < 3) {
             p25_ev_log(45, (uint16_t)rx_voice_logged++); // a voice frame received, before its decoding
+        }
+        for (int k = 0; (k < 4) && !was_active; k++) {
+            if (held_was & (1u << (k / 2))) {
+                voice(held[k]);
+            }
         }
         for (int k = 0; k < 4; k++) {
             if (f->halves & (1u << (k / 2))) {
                 voice(f->vch[k]);
             }
         }
+    } else if (f->halves && !ignored && !call.active && f->sacch_ok && !nxdn_play_frames) {
+        memcpy(held, f->vch, sizeof(held)); // perhaps a call's first voice: kept until the next frame tells
+        held_halves = f->halves;
     }
     call_publish();
 }
@@ -446,6 +461,8 @@ static void rx_init(void)
     nxdn_rx_init(&rx, on_frame, NULL);
     memset(&super, 0, sizeof(super));
     memset(&call, 0, sizeof(call));
+    memset(&evidence, 0, sizeof(evidence));
+    held_halves = 0;
     vocoderReset();
     ignored = false;
 }

@@ -37,6 +37,7 @@ REQUIRED = {
     'tests/modules/test_p25.py': "the p25 submodule's own tests",
     'tests/nxdn/test_coding.py': 'NXDN SACCH and FACCH1 coding',
     'tests/nxdn/test_loopback.py': 'an NXDN call transmitted and received',
+    'tests/nxdn/test_evidence.py': 'NXDN: a call begun on two frames in step, never on noise',
     'tests/nxdn/test_lich.py': 'NXDN FSW, LICH parity and PN9 against MMDVMHost and TS 1-A',
     'tests/ysf/test_ysf_dtmf.py': 'YSF room command: the DTMF frames the firmware builds, read by the gateway',
     'tests/ysf/test_ysf_header.py': 'YSF header vector, FICH error correction and receiver recovery',

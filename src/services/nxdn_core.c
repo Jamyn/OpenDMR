@@ -413,8 +413,10 @@ static bool frame_decode(const nxdn_rx *r, int32_t t0, int polarity, int32_t c, 
     return (lich_traffic && (f.sacch_ok || f.facch_ok)) || (can_coast && f.halves);
 }
 
-static void deliver(nxdn_rx *r, const nxdn_frame_t *f)
+static void deliver(nxdn_rx *r, nxdn_frame_t *f)
 {
+    f->in_step = r->stepping;
+    r->stepping = true;
     r->frames++;
     if (r->cb) {
         r->cb(r->ctx, f);
@@ -545,6 +547,7 @@ static void process(nxdn_rx *r)
             r->t0 = r->cand_t[pick];
             r->state = 1;
             r->unchecked = 0;
+            r->stepping = false;
             if (f.lich_ok) {
                 r->last_lich = (int8_t)f.lich;
                 r->coasted = 0;
@@ -562,6 +565,7 @@ static void process(nxdn_rx *r)
         }
         if (r->t0 < oldest) { // fell behind the ring (the task late): hunting from the newest samples
             r->state = 0;
+            r->stepping = false;
             r->hunt_t = oldest;
             r->hunt_first = -1;
             r->lost_sync++;
@@ -604,17 +608,21 @@ static void process(nxdn_rx *r)
                 r->coasted = 0;
                 r->lost_sync++;
                 deliver(r, &f);
+                r->stepping = false;
                 continue;
             }
             deliver(r, &f);
-        } else if (++r->misses >= MAX_MISSES) {
-            r->state = 0;
-            r->hunt_t = r->t0;
-            r->hunt_first = -1;
-            r->last_lich = -1;
-            r->coasted = 0;
-            r->lost_sync++;
-            continue;
+        } else {
+            r->stepping = false; // this frame's slot not delivered: the next one is not in step
+            if (++r->misses >= MAX_MISSES) {
+                r->state = 0;
+                r->hunt_t = r->t0;
+                r->hunt_first = -1;
+                r->last_lich = -1;
+                r->coasted = 0;
+                r->lost_sync++;
+                continue;
+            }
         }
         r->t0 += NXDN_FRAME_SYMS * r->period;
     }
@@ -683,6 +691,18 @@ bool nxdn_sacch_add(nxdn_sacch_super *s, const nxdn_frame_t *f, uint8_t msg[9])
     }
     s->got = 0;
     return true;
+}
+
+bool nxdn_evidence_add(nxdn_evidence *e, const nxdn_frame_t *f)
+{
+    int rf = NXDN_LICH_RF(f->lich);
+    bool ok = f->lich_ok && ((rf == 1) || (rf == 2)) && f->sacch_ok;
+    uint8_t ran = (uint8_t)(f->sacch_sr & 0x3F);
+    bool both = ok && f->in_step && e->last_ok && (ran == e->last_ran);
+
+    e->last_ok = ok;
+    e->last_ran = ran;
+    return both;
 }
 
 /* ---- transmit (TS 1-A 4.4 - 4.6; nxdn/py/tx.py) ---- */

@@ -9,8 +9,10 @@ INCLUDES = ('tests/dmr', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 's
             'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803')
 FLAGS = ('-Wno-asm-operand-widths',)  # clang: the CK803 port's inline asm, never run here
 
+# -Wno-format-truncation: gcc sees that aprs.c build_frame()'s rounded hundredths can reach 100 (minutes_round_up
+# below) and, at -O2 on some builds (MinGW), refuses to build the program over it
 APRS = CProgram('position_aprs', sources=('tests/position/aprs_test.c', 'src/services/aprs.c', 'src/services/crc.c'),
-                includes=INCLUDES, flags=FLAGS)
+                includes=INCLUDES, flags=FLAGS + ('-Wno-format-truncation',))
 
 APRS_SCENARIOS = (
     'frame_plain', 'frame_hemispheres', 'frame_compressed',

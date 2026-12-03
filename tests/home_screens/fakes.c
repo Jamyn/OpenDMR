@@ -1,0 +1,523 @@
+// The PC side of everything the channel and VFO screens reach besides the UI stack, the codeplug, the settings, the
+// key map, the TX target and the scan (those are the firmware's own): the RTOS queue, the clock, the LCD panel, the
+// radio task (what it is tuned to), the sounds, the other screens (only that they were opened), the calls heard.
+#include <stdio.h>
+#include <string.h>
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include "home_fakes.h"
+#include "panel.h"
+#include "framebuffer.h"
+#include "radio.h"
+#include "sound.h"
+#include "systime.h"
+#include "custom_data.h"
+#include "font_cjk.h"
+#include "extra_options.h"
+#include "language.h"
+#include "battery.h"
+#include "datetime.h"
+#include "gps.h"
+#include "sms.h"
+#include "aprs.h"
+#include "list_screen.h"
+#include "menus.h"
+#include "number_entry.h"
+#include "fm_radio.h"
+#include "channel_details.h"
+#include "lock_screen.h"
+#include "quick_menu.h"
+#include "quick_keys.h"
+#include "contacts.h"
+#include "dual_watch.h"
+#include "qso_panel.h"
+#include "tx_screen.h"
+#include "nxdn_id.h"
+
+/* The RTOS: the UI task's queue as a ring; the task itself is never started (ui_unit.c runs its loop) */
+
+static ui_event_t queue_items[64];
+static int queue_head;
+static int queue_count;
+volatile uint32_t xPortSwitchRequired;
+
+QueueHandle_t xQueueGenericCreateStatic(const UBaseType_t length, const UBaseType_t size, uint8_t *storage,
+                                        StaticQueue_t *buffer, const uint8_t type)
+{
+    (void)length;
+    (void)size;
+    (void)storage;
+    (void)type;
+    return (QueueHandle_t)buffer;
+}
+
+BaseType_t xQueueGenericSend(QueueHandle_t q, const void *const item, TickType_t wait, const BaseType_t position)
+{
+    (void)q;
+    (void)wait;
+    (void)position;
+    if (queue_count >= (int)(sizeof(queue_items) / sizeof(queue_items[0]))) {
+        return pdFALSE;
+    }
+    memcpy(&queue_items[(queue_head + queue_count) % 64], item, sizeof(ui_event_t));
+    queue_count++;
+    return pdTRUE;
+}
+
+BaseType_t xQueueGenericSendFromISR(QueueHandle_t q, const void *const item, BaseType_t *const woken,
+                                    const BaseType_t position)
+{
+    *woken = pdFALSE;
+    return xQueueGenericSend(q, item, 0, position);
+}
+
+BaseType_t xQueueReceive(QueueHandle_t q, void *const buffer, TickType_t wait)
+{
+    (void)q;
+    (void)wait;
+    if (queue_count == 0) {
+        return pdFALSE;
+    }
+    memcpy(buffer, &queue_items[queue_head], sizeof(ui_event_t));
+    queue_head = (queue_head + 1) % 64;
+    queue_count--;
+    return pdTRUE;
+}
+
+TaskHandle_t xTaskCreateStatic(TaskFunction_t code, const char *const name, const uint32_t depth, void *const arg,
+                               UBaseType_t priority, StackType_t *const stack, StaticTask_t *const tcb)
+{
+    (void)code;
+    (void)name;
+    (void)depth;
+    (void)arg;
+    (void)priority;
+    (void)stack;
+    return (TaskHandle_t)tcb;
+}
+
+void vPortEnterCritical(void) {}
+void vPortExitCritical(void) {}
+
+/* The clock */
+
+uint32_t now_ms = 1000;
+volatile uint32_t systime_ms;
+
+uint32_t systime_get_ms(void)
+{
+    return now_ms;
+}
+
+/* The LCD: CASET / RASET / RAMWR decoded into an image of what it shows */
+
+static uint16_t lcd[FB_HEIGHT][FB_WIDTH];
+static uint8_t lcd_cmd;
+static int lcd_x0, lcd_x1, lcd_y0, lcd_y1, lcd_x, lcd_y;
+static int lcd_byte;
+static uint8_t lcd_low;
+int lcd_pixels;
+
+void panel_bus_take(void) {}
+
+void panel_bus_give(void)
+{
+    shown_frame_done(); // the end of fb_flush()
+}
+
+void panel_write_cmd(uint8_t cmd)
+{
+    lcd_cmd = cmd;
+    lcd_x = lcd_x0;
+    lcd_y = lcd_y0;
+    lcd_byte = 0;
+}
+
+void panel_write_cmd_data(uint8_t cmd, const uint8_t *data, int len)
+{
+    lcd_cmd = cmd;
+    if ((len == 4) && (cmd == PANEL_CMD_CASET)) {
+        lcd_x0 = (data[0] << 8) | data[1];
+        lcd_x1 = (data[2] << 8) | data[3];
+    } else if ((len == 4) && (cmd == PANEL_CMD_RASET)) {
+        lcd_y0 = (data[0] << 8) | data[1];
+        lcd_y1 = (data[2] << 8) | data[3];
+    }
+}
+
+void panel_write_data(uint8_t data)
+{
+    if (lcd_cmd != PANEL_CMD_RAMWR) {
+        return;
+    }
+    if (lcd_byte++ % 2 == 0) {
+        lcd_low = data;
+        return;
+    }
+    if ((lcd_y <= lcd_y1) && (lcd_y < FB_HEIGHT) && (lcd_x < FB_WIDTH)) {
+        lcd[lcd_y][lcd_x] = (uint16_t)(lcd_low | (data << 8));
+        lcd_pixels++;
+    }
+    if (++lcd_x > lcd_x1) {
+        lcd_x = lcd_x0;
+        lcd_y++;
+    }
+}
+
+uint16_t panel_rgb888_to_native(uint32_t rgb)
+{
+    uint16_t c = (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
+
+    return (uint16_t)((c >> 8) | (c << 8));
+}
+
+uint16_t lcd_pixel(int32_t x, int32_t y)
+{
+    return lcd[y][x];
+}
+
+/* Custom data (the key map, the scan's skip list): blocks in RAM */
+
+static struct {
+    uint32_t type;
+    uint32_t length;
+    uint8_t data[512];
+} blocks[4];
+
+uint32_t custom_data_find(uint32_t type, uint32_t *length)
+{
+    for (int i = 0; i < 4; i++) {
+        if (blocks[i].length && (blocks[i].type == type)) {
+            *length = blocks[i].length;
+            return 0x1000 + (uint32_t)i;
+        }
+    }
+    return 0;
+}
+
+bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
+{
+    for (int i = 0; i < 4; i++) {
+        if (blocks[i].length && (blocks[i].type == type) && (blocks[i].length == length)) {
+            memcpy(data, blocks[i].data, length);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
+{
+    for (int i = 0; (i < 4) && (length <= sizeof(blocks[i].data)); i++) {
+        if ((blocks[i].length == 0) || (blocks[i].type == type)) {
+            blocks[i].type = type;
+            blocks[i].length = length;
+            memcpy(blocks[i].data, data, length);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The radio task: the channel the UI gives it, and what it hears */
+
+codeplug_channel_t radio_channel;
+int radio_tunes;
+int radio_off_tunes;
+bool radio_receiving;
+bool radio_audio;
+bool radio_carrier;
+bool radio_scanning;
+uint8_t scan_peak;
+
+void radio_set_channel(const codeplug_channel_t *channel)
+{
+    if (channel) {
+        radio_channel = *channel;
+        radio_tunes++;
+    } else {
+        memset(&radio_channel, 0, sizeof(radio_channel));
+        radio_off_tunes++;
+    }
+}
+
+int radio_band_of(uint32_t frequency) // the settings' squelch defaults: 0 VHF, 1 220 MHz, 2 UHF
+{
+    return (frequency >= 40000000) ? 2 : (frequency >= 20000000) ? 1 : 0;
+}
+
+int radio_signal_dbm(void) { return radio_receiving ? -73 : -130; }
+bool radio_is_receiving(void) { return radio_receiving; }
+bool radio_audio_heard(void) { return radio_audio; }
+bool radio_has_carrier(void) { return radio_carrier; }
+void radio_set_scanning(bool on) { radio_scanning = on; }
+
+uint8_t radio_scan_peak(uint16_t *samples)
+{
+    *samples = 4;
+    return scan_peak;
+}
+
+/* Calls heard */
+
+bool dmr_call_on;
+dmr_call_t dmr_call_now;
+bool p25_call_on;
+p25_call_t p25_call_now;
+bool nxdn_call_on;
+nxdn_call_t nxdn_call_now;
+bool m17_call_on;
+m17_call_t m17_call_now;
+bool ysf_call_on;
+ysf_call_t ysf_call_now;
+bool p25_control;
+bool dmr_sync;
+
+bool dmr_call(dmr_call_t *call)
+{
+    if (dmr_call_on) {
+        *call = dmr_call_now;
+    }
+    return dmr_call_on;
+}
+
+bool p25_radio_call(p25_call_t *out)
+{
+    if (p25_call_on) {
+        *out = p25_call_now;
+    }
+    return p25_call_on;
+}
+
+bool nxdn_radio_call(nxdn_call_t *out)
+{
+    if (nxdn_call_on) {
+        *out = nxdn_call_now;
+    }
+    return nxdn_call_on;
+}
+
+bool m17_radio_call(m17_call_t *out)
+{
+    if (m17_call_on) {
+        *out = m17_call_now;
+    }
+    return m17_call_on;
+}
+
+bool ysf_radio_call(ysf_call_t *out)
+{
+    if (ysf_call_on) {
+        *out = ysf_call_now;
+    }
+    return ysf_call_on;
+}
+
+bool p25_radio_control_heard(void) { return p25_control; }
+bool dmr_has_sync(void) { return dmr_sync; }
+bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+
+// What tx_target_apply() gives the digital modes
+uint32_t dmr_tx_id;
+uint8_t ysf_dgid_set;
+uint8_t m17_can_set;
+
+void dmr_set_tx_id(uint32_t id) { dmr_tx_id = id; }
+void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
+void nxdn_radio_set_target(uint8_t ran, uint16_t src, uint16_t dst, bool individual)
+{
+    (void)ran;
+    (void)src;
+    (void)dst;
+    (void)individual;
+}
+void m17_radio_set_can(uint8_t can) { m17_can_set = can; }
+void ysf_radio_set_dgid(uint8_t dgid) { ysf_dgid_set = dgid; }
+uint16_t nxdn_id_get(void) { return 1234; }
+
+// The caller panel: who it shows
+char qso_name[48];
+int qso_draws;
+
+static void qso(const char *name)
+{
+    snprintf(qso_name, sizeof(qso_name), "%s", name);
+    qso_draws++;
+}
+
+void qso_panel_draw(const dmr_call_t *call, const char *name, uint8_t cc, const char *power)
+{
+    (void)call;
+    (void)cc;
+    (void)power;
+    qso(name);
+}
+void qso_panel_draw_p25(const p25_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
+void qso_panel_draw_nxdn(const nxdn_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
+void qso_panel_draw_m17(const m17_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
+void qso_panel_draw_ysf(const ysf_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
+
+/* Sounds: one array each, so the beep heard can be told */
+
+const int16_t SOUND_KEY[] = {1, 0};
+const int16_t SOUND_KEY_LONG[] = {2, 0};
+const int16_t SOUND_KEY_FIRST_ITEM[] = {3, 0};
+const int16_t SOUND_ACK[] = {4, 0};
+const int16_t SOUND_ERROR[] = {5, 0};
+const int16_t *last_sound;
+int sounds;
+const int16_t *sound_history[16]; // the last ones, by sounds % 16
+
+void sound_play(const int16_t *melody)
+{
+    last_sound = melody;
+    sound_history[sounds % 16] = melody;
+    sounds++;
+}
+
+/* The other screens: only that they were opened, and with what */
+
+const ui_screen_t *entered_screen;
+void *entered_arg;
+
+static void fake_enter_ne(void *arg);
+static void fake_enter_fm(void *arg);
+static void fake_enter_cd(void *arg);
+
+static bool fake_handle(const ui_event_t *ev)
+{
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_RED)) {
+        ui_pop();
+    }
+    return false;
+}
+
+const ui_screen_t number_entry_screen = {.enter = fake_enter_ne, .handle = fake_handle};
+const ui_screen_t fm_radio_screen = {.enter = fake_enter_fm, .handle = fake_handle};
+const ui_screen_t channel_details_screen = {.enter = fake_enter_cd, .handle = fake_handle};
+
+static void fake_enter(const ui_screen_t *screen, void *arg)
+{
+    if (arg || (entered_screen != screen)) { // back on top (NULL): not opened again
+        entered_screen = screen;
+        entered_arg = arg;
+    }
+}
+
+static void fake_enter_ne(void *arg) { fake_enter(&number_entry_screen, arg); }
+static void fake_enter_fm(void *arg) { fake_enter(&fm_radio_screen, arg); }
+static void fake_enter_cd(void *arg) { fake_enter(&channel_details_screen, arg); }
+
+// The main menu: two pages that are not there yet (list.c shows them as such)
+static const ui_item_t menu_items[] = {
+    {TEXT_ZONE, ICONS_COUNT, UI_ITEM_SCREEN, NULL, (void *)(uintptr_t)TEXT_ZONE},
+    {TEXT_RSSI, ICONS_COUNT, UI_ITEM_SCREEN, NULL, (void *)(uintptr_t)TEXT_RSSI},
+};
+const ui_list_t main_menu = {TEXT_MENU, menu_items, 2, NULL, NULL};
+
+int dgid_opens;
+void (*dgid_set)(uint8_t dgid);
+
+void number_entry_open_dgid(uint8_t current, void (*set)(uint8_t dgid))
+{
+    (void)current;
+    dgid_opens++;
+    dgid_set = set;
+}
+
+char tx_label[48];
+char tx_title[48];
+codeplug_channel_t tx_channel;
+int tx_opens;
+
+void tx_screen_open(const char *label, const char *title, const codeplug_channel_t *channel)
+{
+    snprintf(tx_label, sizeof(tx_label), "%s", label);
+    snprintf(tx_title, sizeof(tx_title), "%s", title);
+    tx_channel = *channel;
+    tx_opens++;
+}
+
+int quick_menu_channel_opens;
+int quick_menu_vfo_opens;
+bool talkaround;
+
+void quick_menu_open_channel(void) { quick_menu_channel_opens++; }
+void quick_menu_open_vfo(void) { quick_menu_vfo_opens++; }
+bool quick_menu_talkaround(void) { return talkaround; }
+
+int contact_list_opens;
+bool contact_list_dtmf;
+
+void contacts_open_quick_list(bool dtmf)
+{
+    contact_list_opens++;
+    contact_list_dtmf = dtmf;
+}
+
+int aprs_toggles;
+int aprs_sends;
+
+void aprs_toggle(void) { aprs_toggles++; }
+void aprs_send(void) { aprs_sends++; }
+bool aprs_is_active(void) { return false; }
+
+int lock_calls;
+bool keypad_locked;
+
+void lock_screen_lock(bool keypad, bool ptt)
+{
+    (void)ptt;
+    lock_calls++;
+    keypad_locked = keypad;
+}
+bool lock_screen_is_keypad_locked(void) { return keypad_locked; }
+bool lock_screen_is_ptt_locked(void) { return false; }
+bool lock_screen_filter(const ui_event_t *ev) { (void)ev; return false; }
+
+bool quick_keys_home(const ui_event_t *ev) { (void)ev; return false; }
+
+bool dual_watch_on;
+int dual_watch_shows;
+
+bool dual_watch_show(void)
+{
+    dual_watch_shows++;
+    return dual_watch_on;
+}
+void dual_watch_scan_ended(void) {}
+
+/* The status bar's and the text's sources */
+
+uint32_t extra_options;
+
+bool extra_option(uint32_t bit) { return (extra_options & bit) != 0; }
+const char *language_string(uint16_t id) { (void)id; return NULL; }
+int battery_percent(void) { return 80; }
+bool battery_is_low(void) { return false; }
+bool gps_has_fix(void) { return false; }
+int sms_unread(void) { return 0; }
+
+bool datetime_format_local_time(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "12:34");
+    return true;
+}
+
+bool font_cjk_get_glyph(uint32_t code, uint8_t ascent, font_cjk_glyph_t *glyph)
+{
+    (void)code;
+    (void)ascent;
+    (void)glyph;
+    return false;
+}
+void font_cjk_draw_glyph(int32_t x, int32_t baseline, const font_cjk_glyph_t *glyph, uint16_t colour)
+{
+    (void)x;
+    (void)baseline;
+    (void)glyph;
+    (void)colour;
+}
+uint16_t font_cjk_gb2312_to_unicode(uint8_t high, uint8_t low) { (void)high; (void)low; return 0; }

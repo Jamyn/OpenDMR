@@ -1,0 +1,97 @@
+// What the fakes of tests/home_screens record: the radio's channel, the beeps, the screens opened, the text drawn and
+// the LCD; and the knobs a scenario turns (calls heard, the clock).
+#ifndef HOME_FAKES_H
+#define HOME_FAKES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "codeplug.h"
+#include "dmr.h"
+#include "p25_radio.h"
+#include "nxdn_radio.h"
+#include "m17_radio.h"
+#include "ysf_radio.h"
+#include "ui.h"
+
+// flash_sim.c
+void flash_sim_erase(void);
+void flash_sim_put(uint32_t address, const void *data, uint32_t length);
+void flash_sim_get(uint32_t address, void *data, uint32_t length);
+void power_off_save_all(void);
+extern int flash_writes;
+
+// ui_unit.c: the UI task's loop, one step at a time
+void ui_unit_begin(void);              // the UI task's start: the home screen entered, the radio tuned
+void ui_unit_run(void);                // the events posted, each as the UI task takes it, then the drawing
+bool ui_unit_timer_due(uint32_t *due); // the screen's timer runs (when)
+void ui_unit_fire_timer(void);         // its time came: the timer event
+
+// font_unit.c and the LCD: the texts of the last frame flushed
+#define SHOWN_MAX 160
+typedef struct {
+    int32_t x;
+    int32_t y;
+    char text[64];
+} shown_t;
+extern shown_t shown[SHOWN_MAX];
+extern int shown_count;
+extern int frames;          // frames flushed to the LCD
+extern int lcd_pixels;      // pixels the LCD was sent
+void shown_frame_done(void); // fb_flush(): the texts drawn since the last one are the frame's
+const shown_t *shown_find(const char *text); // drawn exactly so; NULL: not
+bool shown_contains(const char *part);       // in one of the texts
+void shown_row(int32_t y, char *out, size_t size); // the texts drawn at y, left to right, joined
+uint16_t lcd_pixel(int32_t x, int32_t y);
+
+// fakes.c
+extern uint32_t now_ms;
+extern codeplug_channel_t radio_channel;
+extern int radio_tunes;      // radio_set_channel() calls with a channel
+extern int radio_off_tunes;  // with NULL
+extern bool radio_receiving;
+extern bool radio_audio;
+extern bool radio_carrier;
+extern bool radio_scanning;
+extern const int16_t *last_sound;
+extern int sounds;
+extern const int16_t *sound_history[16];
+extern bool dmr_call_on;
+extern dmr_call_t dmr_call_now;
+extern bool p25_call_on;
+extern p25_call_t p25_call_now;
+extern bool nxdn_call_on;
+extern nxdn_call_t nxdn_call_now;
+extern bool m17_call_on;
+extern m17_call_t m17_call_now;
+extern bool ysf_call_on;
+extern ysf_call_t ysf_call_now;
+extern bool p25_control;
+extern bool dmr_sync;
+extern char qso_name[48];
+extern int qso_draws;
+extern char tx_label[48];
+extern char tx_title[48];
+extern codeplug_channel_t tx_channel;
+extern int tx_opens;
+extern int quick_menu_channel_opens;
+extern int quick_menu_vfo_opens;
+extern bool talkaround;
+extern int contact_list_opens;
+extern bool contact_list_dtmf;
+extern int aprs_toggles;
+extern int aprs_sends;
+extern int lock_calls;
+extern bool keypad_locked;
+extern int dgid_opens;
+extern void (*dgid_set)(uint8_t dgid);
+extern uint32_t extra_options;
+extern const ui_screen_t *entered_screen; // the last fake screen entered
+extern void *entered_arg;
+extern bool dual_watch_on;
+extern int dual_watch_shows;
+extern uint32_t dmr_tx_id;
+extern uint8_t ysf_dgid_set;
+extern uint8_t m17_can_set;
+extern uint8_t scan_peak;
+
+#endif

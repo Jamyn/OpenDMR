@@ -1,0 +1,1772 @@
+// The channel and VFO home screens (src/app/channel_screen.c, src/app/vfo_screen.c) on the real UI stack: ui.c's loop
+// (ui_unit.c), the list screen, the widgets, the frame buffer and the fonts, the key map, the TX target, the scan, the
+// settings and the codeplug, read from a CPS image in the simulated flash. The keys come as the key driver posts them;
+// what is checked is what the radio is tuned to, what the LCD shows, the beeps and what is written.
+// Expected behaviour: docs/manual.en.md (1 Keys, 3 Channel mode, 4 VFO mode). Usage: home_screens <scenario>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "home_fakes.h"
+#include "settings.h"
+#include "keymap.h"
+#include "theme.h"
+#include "tones.h"
+#include "channel_screen.h"
+#include "vfo_screen.h"
+#include "scan.h"
+#include "tx_target.h"
+#include "extra_options.h"
+#include "list_screen.h"
+#include "number_entry.h"
+#include "fm_radio.h"
+#include "channel_details.h"
+#include "last_heard.h"
+#include "sound.h"
+#include "fonts.h"
+
+extern volatile int channel_screen_zone; // channel_screen.c: what is shown, for dm32dbg.py
+extern volatile int channel_screen_channel;
+
+static int failures;
+
+// HOME_SCREENS_DUMP=1: the texts of the last frame, to see what a screen shows
+static void dump_shown(void)
+{
+    for (int i = 0; i < shown_count; i++) {
+        printf("  %4d,%4d  %s\n", (int)shown[i].x, (int)shown[i].y, shown[i].text);
+    }
+}
+
+#define CHECK(what, cond)                                                                                              \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            printf("FAIL %s:%d %s\n", __FILE__, __LINE__, (what));                                                     \
+            failures++;                                                                                                \
+        }                                                                                                              \
+    } while (0)
+
+/* The codeplug: a CPS image (BCD frequencies and tones, 0xFF padded names, 16 channels a zone) */
+
+#define ADDR_CHANNEL_BITMAP 0x3780
+#define ADDR_CHANNELS       0x3790
+#define ADDR_ZONE_IN_USE    0x8010
+#define ADDR_ZONES          0x8030
+#define ADDR_VFO_A          0x7590
+#define ADDR_CONTACTS       (0x20000 + 0x87620)
+#define ADDR_RX_GROUP_LEN   (0x20000 + 0x8D620)
+#define ADDR_RX_GROUPS      (0x20000 + 0x8D6A0)
+#define CSS_NONE            0xFFFF
+#define DCS_023N            0x8023
+
+typedef struct {
+    const char *name;
+    uint8_t mode;         // stored: 0 analog, 1 digital
+    uint8_t opendmr_mode; // 0xA0 | 1 AM, 2 USB, 3 LSB; | 4 P25, 5 NXDN, 6 M17, 7 YSF
+    uint32_t rx_bcd;
+    uint32_t tx_bcd;
+    uint16_t rx_tone; // BCD CTCSS, DCS flags, CSS_NONE
+    uint16_t tx_tone;
+    uint8_t colour; // DMR CC, P25 NAC low, NXDN RAN, M17 CAN, YSF DG-ID
+    uint8_t flag2;  // 0x40 TS2
+    uint8_t flag4;  // 0x02 25 kHz, 0x04 Rx only, 0x20 zone skip
+    uint16_t contact;
+    uint8_t rx_group;
+    uint8_t sql;
+    uint8_t power;
+    uint8_t tag; // unused2: P25 0xA0 | NAC high nibble, YSF 0xB0
+} raw_channel_t;
+
+// Zone 0 "Local": 1 - 5; zone 1 "Digital": 6 - 10; then All channels (zone 2)
+static const raw_channel_t channels[] = {
+    {"Repeater A", 1, 0, 0x43912500, 0x43412500, CSS_NONE, CSS_NONE, 1, 0x40, 0, 1, 0, 0, 0, 0},
+    {"Simplex FM", 0, 0, 0x14652000, 0x14652000, 0x0885, 0x0885, 0, 0, 0x02, 0, 0, 0, 0, 0},
+    {"Air AM", 0, 0xA1, 0x11910000, 0x11910000, CSS_NONE, CSS_NONE, 0, 0, 0, 0, 0, 0, 0, 0},
+    {"DCS Rpt", 0, 0, 0x14531000, 0x14471000, DCS_023N, DCS_023N, 0, 0, 0x04, 0, 0, 6, 3, 0},
+    {"P25 Ch", 1, 0xA4, 0x44100000, 0x44100000, CSS_NONE, CSS_NONE, 0xA5, 0, 0, 1, 0, 0, 0, 0xA3},
+    {"NXDN Ch", 1, 0xA5, 0x44200000, 0x44200000, CSS_NONE, CSS_NONE, 5, 0, 0, 2, 0, 0, 0, 0},
+    {"M17 Ch", 1, 0xA6, 0x43300000, 0x43300000, CSS_NONE, CSS_NONE, 7, 0, 0, 0, 0, 0, 0, 0},
+    {"YSF Ch", 1, 0xA7, 0x43500000, 0x43500000, CSS_NONE, CSS_NONE, 12, 0, 0, 0, 0, 0, 0, 0xB0},
+    {"SSB Call", 0, 0xA2, 0x14430000, 0x14430000, CSS_NONE, CSS_NONE, 0, 0, 0, 0, 0, 0, 0, 0},
+    {"DMR Group", 1, 0, 0x43870000, 0x43870000, CSS_NONE, CSS_NONE, 3, 0, 0, 0, 1, 0, 0, 0},
+};
+#define CHANNELS ((int)(sizeof(channels) / sizeof(channels[0])))
+
+static void put_name(uint8_t *at, const char *name)
+{
+    memset(at, 0xFF, 16);
+    memcpy(at, name, strlen(name));
+}
+
+static void put_channel(int number, const raw_channel_t *c)
+{
+    codeplug_channel_t r; // the 56 stored bytes have the layout of the struct
+
+    memset(&r, 0, sizeof(r));
+    put_name((uint8_t *)r.name, c->name);
+    r.rx_freq = c->rx_bcd;
+    r.tx_freq = c->tx_bcd;
+    r.mode = c->mode;
+    r.opendmr_mode = c->opendmr_mode;
+    r.rx_tone = c->rx_tone;
+    r.tx_tone = c->tx_tone;
+    r.tx_colour = c->colour;
+    r.flag2 = c->flag2;
+    r.flag4 = c->flag4;
+    r.contact = c->contact;
+    r.rx_group_list = c->rx_group;
+    r.sql = c->sql;
+    r.libre_dmr_power = c->power;
+    r.unused2 = c->tag;
+    flash_sim_put(ADDR_CHANNELS + ((uint32_t)(number - 1) * 56), &r, 56);
+}
+
+static void put_zone(int index, const char *name, int first, int count)
+{
+    uint8_t z[48];
+
+    memset(z, 0, sizeof(z));
+    put_name(z, name);
+    for (int i = 0; i < count; i++) {
+        z[16 + (2 * i)] = (uint8_t)(first + i);
+    }
+    flash_sim_put(ADDR_ZONES + ((uint32_t)index * 48), z, sizeof(z));
+}
+
+static void put_contact(int index, const char *name, uint32_t id_bcd, uint8_t type, uint8_t ts_override)
+{
+    uint8_t c[24];
+
+    memset(c, 0xFF, sizeof(c));
+    put_name(c, name);
+    c[16] = (uint8_t)(id_bcd >> 24); // byte swapped BCD
+    c[17] = (uint8_t)(id_bcd >> 16);
+    c[18] = (uint8_t)(id_bcd >> 8);
+    c[19] = (uint8_t)id_bcd;
+    c[20] = type;
+    c[23] = ts_override;
+    flash_sim_put(ADDR_CONTACTS + ((uint32_t)(index - 1) * 24), c, sizeof(c));
+}
+
+static void build_codeplug(void)
+{
+    static const uint8_t bitmap[16] = {0xFF, 0x03};
+    static const uint8_t zones[32] = {0x03};
+    static const uint8_t group_len[1] = {3};
+
+    flash_sim_erase();
+    for (int i = 0; i < CHANNELS; i++) {
+        put_channel(i + 1, &channels[i]);
+    }
+    flash_sim_put(ADDR_CHANNEL_BITMAP, bitmap, sizeof(bitmap));
+    flash_sim_put(ADDR_ZONE_IN_USE, zones, sizeof(zones));
+    put_zone(0, "Local", 1, 5);
+    put_zone(1, "Digital", 6, 5);
+    put_contact(1, "Local 3100", 0x00003100, 0, 0x01);
+    put_contact(2, "Worldwide", 0x00000091, 0, 0x01);
+    flash_sim_put(ADDR_RX_GROUP_LEN, group_len, sizeof(group_len));
+    {
+        uint8_t list[80];
+
+        memset(list, 0, sizeof(list));
+        put_name(list, "Group 1");
+        list[16] = 1;
+        list[18] = 2;
+        flash_sim_put(ADDR_RX_GROUPS, list, sizeof(list));
+    }
+}
+
+/* Keys as the key driver posts them: the side keys held go with each event */
+
+static void post(ui_event_type_t type, uint8_t key, uint8_t modifiers, bool long_press)
+{
+    ui_event_t ev = {.type = type, .key = key, .modifiers = modifiers, .long_press = long_press};
+
+    (void)ui_post(&ev);
+}
+
+static uint8_t side_of(uint8_t modifiers)
+{
+    return (modifiers & UI_MODIFIER_SK2) ? UI_KEY_SK2 : UI_KEY_SK1;
+}
+
+static int sounds_before; // sounds played before the last key
+
+// The melody was played for the last key (with its side keys)
+static bool beeped(const int16_t *melody)
+{
+    for (int i = sounds_before; i < sounds; i++) {
+        if (sound_history[i % 16] == melody) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A short press, with the side keys of modifiers held around it
+static void tap_with(uint8_t key, uint8_t modifiers)
+{
+    sounds_before = sounds;
+    if (modifiers) {
+        post(UI_EVENT_KEY_PRESS, side_of(modifiers), modifiers, false);
+    }
+    post(UI_EVENT_KEY_PRESS, key, modifiers, false);
+    post(UI_EVENT_KEY_RELEASE, key, modifiers, false);
+    if (modifiers) {
+        post(UI_EVENT_KEY_RELEASE, side_of(modifiers), 0, false);
+    }
+    ui_unit_run();
+}
+
+static void tap(uint8_t key)
+{
+    tap_with(key, 0);
+}
+
+// Held past the long press time
+static void hold_with(uint8_t key, uint8_t modifiers)
+{
+    sounds_before = sounds;
+    if (modifiers) {
+        post(UI_EVENT_KEY_PRESS, side_of(modifiers), modifiers, false);
+    }
+    post(UI_EVENT_KEY_PRESS, key, modifiers, false);
+    post(UI_EVENT_KEY_LONG, key, modifiers, false);
+    post(UI_EVENT_KEY_RELEASE, key, modifiers, true);
+    if (modifiers) {
+        post(UI_EVENT_KEY_RELEASE, side_of(modifiers), 0, false);
+    }
+    ui_unit_run();
+}
+
+static void hold(uint8_t key)
+{
+    hold_with(key, 0);
+}
+
+static void knob(int steps)
+{
+    ui_event_t ev = {.type = UI_EVENT_ROTARY, .steps = (int16_t)steps};
+
+    (void)ui_post(&ev);
+    ui_unit_run();
+}
+
+static void data_event(uint16_t what)
+{
+    ui_event_t ev = {.type = UI_EVENT_DATA, .what = what};
+
+    (void)ui_post(&ev);
+    ui_unit_run();
+}
+
+static const uint8_t digit_keys[10] = {UI_KEY_0, UI_KEY_1, UI_KEY_2, UI_KEY_3, UI_KEY_4,
+                                       UI_KEY_5, UI_KEY_6, UI_KEY_7, UI_KEY_8, UI_KEY_9};
+
+static void type(const char *digits)
+{
+    for (const char *d = digits; *d; d++) {
+        tap(digit_keys[*d - '0']);
+    }
+}
+
+// The clock on by ms, the screen's timer events as they fall due
+static void advance(uint32_t ms)
+{
+    uint32_t end = now_ms + ms;
+    uint32_t due;
+
+    while (ui_unit_timer_due(&due) && ((int32_t)(due - end) <= 0)) {
+        if ((int32_t)(due - now_ms) > 0) {
+            now_ms = due;
+        }
+        ui_unit_fire_timer();
+    }
+    now_ms = end;
+}
+
+/* Start: the codeplug, the settings, the key map and the theme as main.c has them, then the UI on a home screen */
+
+static void start(const ui_screen_t *home)
+{
+    build_codeplug();
+    codeplug_init();
+    (void)settings_load(); // erased: the defaults
+    keymap_load();         // none stored: the defaults
+    theme_init();
+    ui_start(home, NULL);
+    ui_unit_begin();
+    ui_unit_run();
+}
+
+static void start_channel(void)
+{
+    start(&channel_screen);
+}
+
+static const char *top_name(void)
+{
+    const ui_screen_t *t = ui_top_screen();
+
+    return (t == &channel_screen) ? "channel" : (t == &vfo_screen) ? "vfo" : (t == &list_screen) ? "list" : "other";
+}
+
+static bool on(const char *name)
+{
+    return strcmp(top_name(), name) == 0;
+}
+
+// The LCD's pixels in rows [y0, y1), summed: changes when what it shows there does
+static uint32_t lcd_rows_sum(int32_t y0, int32_t y1)
+{
+    uint32_t sum = 0;
+
+    for (int32_t y = y0; y < y1; y++) {
+        for (int32_t x = 0; x < 240; x++) {
+            sum = (sum * 31u) + lcd_pixel(x, y);
+        }
+    }
+    return sum;
+}
+
+/* Channel mode */
+
+static void channel_shown(void)
+{
+    start_channel();
+    CHECK("the channel screen is home", on("channel"));
+    CHECK("the radio is tuned to channel 1 of zone Local", radio_tunes > 0 && radio_channel.rx_freq == 43912500);
+    CHECK("its TX frequency is the codeplug's", radio_channel.tx_freq == 43412500);
+    CHECK("its mode is DMR", radio_channel.mode == CODEPLUG_MODE_DMR);
+    CHECK("its colour code is 1", codeplug_colour_code(&radio_channel) == 1);
+    CHECK("its timeslot is 2 (the channel's)", (radio_channel.flag2 & 0x40) != 0);
+    CHECK("the name is shown", shown_find("Repeater A") != NULL);
+    CHECK("the zone and position are shown", shown_contains("Local") && shown_contains("1/5"));
+    CHECK("the RX frequency is shown", shown_contains("439.1250"));
+    CHECK("the TG is the channel's contact", shown_contains("Local 3100"));
+    CHECK("TS and CC in the bottom bar", shown_contains("TS2") && shown_contains("CC1"));
+    CHECK("the LCD was sent the frame", frames > 0 && lcd_pixels > 0);
+    CHECK("the LCD shows the background outside the texts", lcd_pixel(2, 240) == theme_colour(THEME_COLOUR_BACKGROUND));
+    uint32_t before = lcd_rows_sum(71, 100);
+    tap(UI_KEY_UP);
+    CHECK("another channel: the name's rows on the LCD change", lcd_rows_sum(71, 100) != before);
+}
+
+// The radio on the channel of the codeplug with that number (its frequencies and mode)
+static bool tuned_to(int number)
+{
+    codeplug_channel_t c;
+
+    return codeplug_get_channel(number, &c) && (radio_channel.rx_freq == c.rx_freq) &&
+           (radio_channel.mode == c.mode) && (channel_screen_channel == number);
+}
+
+// UP until that channel of the zone shown
+static void go_to(int number)
+{
+    for (int i = 0; (i < 12) && !tuned_to(number); i++) {
+        tap(UI_KEY_UP);
+    }
+}
+
+// Manual 3: "Go to channel N of the zone: type the number, then the menu key (back key cancels)"
+static void channel_number(void)
+{
+    start_channel();
+    type("3");
+    CHECK("the number typed is shown in place of the name", shown_find("-> 3") != NULL);
+    CHECK("typing alone doesn't change the channel", tuned_to(1));
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key goes to channel 3 of the zone", tuned_to(3) && shown_find("Air AM"));
+    CHECK("3/5 is shown", shown_contains("3/5"));
+    CHECK("not the channel's menu", quick_menu_channel_opens == 0);
+
+    type("9");
+    CHECK("9 is not in a zone of 5: error beep", last_sound == SOUND_ERROR);
+    CHECK("and nothing is typed", channel_screen_typed() == 0 && !shown_contains("->"));
+    type("12");
+    CHECK("12 is not in a zone of 5: error beep", last_sound == SOUND_ERROR && channel_screen_typed() == 0);
+    type("0");
+    CHECK("0 is no channel: error beep", last_sound == SOUND_ERROR && channel_screen_typed() == 0);
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key without a number: the channel's menu", quick_menu_channel_opens == 1 && tuned_to(3));
+
+    type("5");
+    CHECK("5 is typed", channel_screen_typed() == 5);
+    tap(UI_KEY_RED);
+    CHECK("the back key cancels the number", channel_screen_typed() == 0 && !shown_contains("->"));
+    CHECK("and stays on channel 3 of the channel screen", on("channel") && tuned_to(3));
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key after the cancel: the channel's menu, not channel 5", quick_menu_channel_opens == 2 &&
+                                                                                    tuned_to(3));
+    type("5");
+    tap_with(UI_KEY_1, UI_MODIFIER_SK2);
+    CHECK("SK2 + a digit is not part of the number", channel_screen_typed() == 5);
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key goes to channel 5", tuned_to(5) && shown_find("P25 Ch"));
+}
+
+// Manual 3: UP / DOWN or the knob change channel; the lists wrap at the ends (manual 2)
+static void channel_up_down(void)
+{
+    start_channel();
+    tap(UI_KEY_DOWN);
+    CHECK("DOWN on the first channel wraps to the last of the zone", tuned_to(5) && shown_contains("5/5"));
+    tap(UI_KEY_UP);
+    CHECK("UP on the last wraps to the first", tuned_to(1) && shown_find("Repeater A"));
+    tap(UI_KEY_UP);
+    CHECK("UP: the next channel", tuned_to(2) && shown_find("Simplex FM") && shown_contains("2/5"));
+    knob(2);
+    CHECK("the knob two steps on", tuned_to(4) && shown_find("DCS Rpt"));
+    knob(-4);
+    CHECK("the knob four steps back, round the start", tuned_to(5));
+    post(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0, false);
+    post(UI_EVENT_KEY_REPEAT, UI_KEY_UP, 0, false);
+    post(UI_EVENT_KEY_REPEAT, UI_KEY_UP, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_UP, 0, false);
+    ui_unit_run();
+    CHECK("UP held repeats", tuned_to(3));
+}
+
+// Manual 3: SK2 + UP / DOWN change zone; the zone is kept in the settings
+static void channel_zone(void)
+{
+    start_channel();
+    tap(UI_KEY_UP); // channel 2 of Local
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    CHECK("SK2 + UP: the next zone, Digital, on its first channel", tuned_to(6) && shown_contains("Digital  1/5"));
+    CHECK("the zone is in the settings", settings.current_zone == 1);
+    CHECK("SK2 + UP is not the channel's UP", channel_screen_zone == 1);
+    tap(UI_KEY_UP);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    CHECK("the last zone is All channels: the channels in use, no zone name", shown_contains("1/10") &&
+                                                                                !shown_contains("Digital"));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    CHECK("round to the first zone, on the channel it was left on", tuned_to(2) && shown_contains("Local  2/5"));
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("SK2 + DOWN twice: Digital, on its channel left", tuned_to(7) && shown_contains("Digital  2/5"));
+
+    // The positions are written at power off and read again at the start
+    power_off_save_all();
+    (void)settings_save_if_changed();
+    codeplug_init();
+    CHECK("Local's position after power off", codeplug_get_last_used_channel(0) == 1);
+    CHECK("Digital's position after power off", codeplug_get_last_used_channel(1) == 1);
+    settings.current_zone = 0;
+    CHECK("the zone saved in the settings", settings_load() && settings.current_zone == 1);
+}
+
+// A zone's last used position past its end (the zone shortened by the CPS): its first channel
+static void channel_zone_last_past_end(void)
+{
+    build_codeplug();
+    codeplug_init();
+    (void)settings_load();
+    keymap_load();
+    theme_init();
+    codeplug_set_last_used_channel(0, 5); // Local has 5 channels: positions 0 to 4
+    ui_start(&channel_screen, NULL);
+    ui_unit_begin();
+    ui_unit_run();
+    CHECK("the first channel of Local", tuned_to(1) && shown_contains("Local  1/5"));
+}
+
+static void check_applied(int number, const char *what)
+{
+    codeplug_channel_t c;
+
+    (void)codeplug_get_channel(number, &c);
+    CHECK(what, tuned_to(number) && (radio_channel.tx_freq == c.tx_freq) && (radio_channel.rx_tone == c.rx_tone) &&
+                    (radio_channel.tx_tone == c.tx_tone) && (radio_channel.flag4 == c.flag4) &&
+                    (radio_channel.sql == c.sql));
+}
+
+// What the radio gets and the screen shows for each mode, from the CPS image
+static void channel_modes(void)
+{
+    char row[80];
+
+    start_channel();
+    tap(UI_KEY_UP);
+    check_applied(2, "FM: the channel as in the codeplug");
+    CHECK("FM: 146.52 MHz and the CTCSS tone 88.5 Hz both ways", radio_channel.rx_freq == 14652000 &&
+                                                                    radio_channel.rx_tone == 885 &&
+                                                                    radio_channel.tx_tone == 885);
+    CHECK("FM: the tone shown", shown_find("88.5Hz") != NULL);
+    CHECK("FM: 25 kHz shown", shown_find("25K") != NULL && shown_find("FM") != NULL);
+    CHECK("FM: the band's default squelch, 10 (45 %), shown", shown_find("45%") != NULL);
+    tap(UI_KEY_UP);
+    check_applied(3, "AM: the channel as in the codeplug");
+    CHECK("AM in the aviation band: receive only", shown_find("AM") && shown_find(text(TEXT_RX_ONLY)));
+    tap(UI_KEY_UP);
+    check_applied(4, "DCS: the channel as in the codeplug");
+    CHECK("DCS: D023N both ways, its own squelch 6 (25 %)", radio_channel.rx_tone == DCS_023N &&
+                                                               shown_find("D023N") && shown_find("25%"));
+    CHECK("Rx only channel: no TX frequency", shown_find("--") != NULL);
+    CHECK("its own power byte 3: level 2, 1W", shown_find("1W") != NULL);
+    tap(UI_KEY_UP);
+    check_applied(5, "P25: the channel as in the codeplug");
+    CHECK("P25: its NAC 3A5 and the mode", codeplug_p25_nac(&radio_channel) == 0x3A5 && shown_find("P25") &&
+                                               shown_contains("3A5"));
+    p25_control = true;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("P25: CC when the control channel is heard", shown_contains("CC  "));
+    CHECK("P25: the contact's TG", shown_find("Local 3100") && shown_find("TG 3100"));
+
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // Digital
+    check_applied(6, "NXDN: the channel as in the codeplug");
+    CHECK("NXDN: RAN 5, 6.25K, the contact", shown_find("RAN 5") && shown_find("6.25K") &&
+                                                  shown_find("Worldwide"));
+    tap(UI_KEY_UP);
+    check_applied(7, "M17: the channel as in the codeplug");
+    CHECK("M17: CAN 7 to ALL", shown_find("CAN 7") && shown_find(text(TEXT_ALL)) && m17_can_set == 7);
+    tap(UI_KEY_UP);
+    check_applied(8, "YSF: the channel as in the codeplug");
+    CHECK("YSF: DG-ID 12", shown_find("DG-ID 12") && ysf_dgid_set == 12);
+    tap(UI_KEY_UP);
+    check_applied(9, "USB: the channel as in the codeplug");
+    CHECK("USB: 3K, receive only", shown_find("USB") && shown_find("3K") && shown_find(text(TEXT_RX_ONLY)));
+    tap(UI_KEY_UP);
+    check_applied(10, "DMR with an RX group list: the channel as in the codeplug");
+    CHECK("DMR: TS1 (the channel's), CC3", (radio_channel.flag2 & 0x40) == 0 && shown_find("TS1  CC3"));
+    CHECK("DMR: the RX group list's first TG", shown_find("Local 3100") && dmr_tx_id == 3100);
+    shown_row(71, row, sizeof(row));
+    CHECK("the name on its row", strcmp(row, "DMR Group") == 0);
+}
+
+// Manual 1: "What the keys change on a channel is for now ... nothing is written into the codeplug"
+static void channel_for_now(void)
+{
+    int writes;
+
+    start_channel();
+    writes = flash_writes;
+    tap(UI_KEY_UP); // Simplex FM, squelch 45 %
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT on FM: squelch up to 50 %", shown_find("50%") && radio_channel.sql == 11);
+    tap(UI_KEY_LEFT);
+    tap(UI_KEY_LEFT);
+    CHECK("LEFT twice: 40 %", shown_find("40%") && radio_channel.sql == 9);
+    tap(UI_KEY_STAR);
+    CHECK("* on FM: 12.5 kHz", shown_find("12.5K") && !(radio_channel.flag4 & 0x02));
+    tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    CHECK("SK2 + RIGHT: power up from 3W to 4W", shown_find("4W") && radio_channel.libre_dmr_power == 6);
+    tap_with(UI_KEY_LEFT, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_LEFT, UI_MODIFIER_SK2);
+    CHECK("SK2 + LEFT twice: 2W", shown_find("2W") && radio_channel.libre_dmr_power == 4);
+    hold_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    CHECK("SK2 + RIGHT held: the user power", shown_find("+W-") && radio_channel.libre_dmr_power == 10);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("SK1 + *: FM to AM", radio_channel.mode == CODEPLUG_MODE_AM && shown_find("AM"));
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_UP);
+    check_applied(2, "another channel and back: the channel's own squelch, bandwidth, power and mode");
+    CHECK("45 % and 25K again", shown_find("45%") && shown_find("25K") && shown_find("FM") && shown_find("3W"));
+
+    tap(UI_KEY_DOWN); // Repeater A: DMR TS2
+    tap(UI_KEY_STAR);
+    CHECK("* on DMR: TS1", (radio_channel.flag2 & 0x40) == 0 && shown_find("TS1  CC1"));
+    tap(UI_KEY_STAR);
+    CHECK("* again: TS2", (radio_channel.flag2 & 0x40) != 0 && shown_find("TS2  CC1"));
+    tap(UI_KEY_STAR);
+    hold(UI_KEY_STAR);
+    CHECK("* held: the channel's own timeslot again", (radio_channel.flag2 & 0x40) != 0);
+    tap(UI_KEY_STAR);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    CHECK("another channel and back: the channel's TS2", (radio_channel.flag2 & 0x40) != 0);
+    tap(UI_KEY_STAR);
+    tap(UI_KEY_RED); // the VFO
+    tap(UI_KEY_RED); // back
+    CHECK("the VFO and back: the channel's TS2", on("channel") && (radio_channel.flag2 & 0x40) != 0);
+    CHECK("nothing was written into the codeplug", flash_writes == writes);
+}
+
+// Manual 1 and 4: the back key goes to the VFO, there back to the channel; the home mode is kept in the settings
+static void channel_vfo_toggle(void)
+{
+    start_channel();
+    tap(UI_KEY_UP);
+    tap(UI_KEY_RED);
+    CHECK("back key: the VFO", on("vfo") && shown_find("VFO A"));
+    CHECK("the radio on VFO A", radio_channel.rx_freq == vfo_screen_vfo(0)->rx_freq && vfo_screen_is_home());
+    CHECK("VFO home in the settings", settings.initial_menu_number == VFO_SCREEN_MENU_VFO);
+    tap(UI_KEY_RED);
+    CHECK("back key again: the channel screen, the same channel", on("channel") && tuned_to(2));
+    CHECK("channel home in the settings", settings.initial_menu_number == VFO_SCREEN_MENU_CHANNEL &&
+                                              !vfo_screen_is_home());
+}
+
+// Manual 1 and 3: the menu key opens the channel's menu, held the main menu; SK2 + menu key the channel details
+static void channel_menus(void)
+{
+    char row[80];
+
+    start_channel();
+    tap(UI_KEY_GREEN);
+    CHECK("menu key: the channel's quick menu", quick_menu_channel_opens == 1);
+    hold(UI_KEY_GREEN);
+    CHECK("menu key held: the main menu", on("list") && shown_find("Menu") && shown_find("Zone"));
+    CHECK("the radio stays on the channel under the menu", tuned_to(1));
+    CHECK("the list's position", shown_contains("1/2"));
+    tap(UI_KEY_DOWN);
+    CHECK("DOWN in the menu: its second row", shown_contains("2/2"));
+    shown_row(shown_find("RSSI") ? shown_find("RSSI")->y : -1, row, sizeof(row));
+    CHECK("RSSI on its row", strstr(row, "RSSI") != NULL);
+    tap(UI_KEY_DOWN);
+    CHECK("DOWN on the last row wraps to the first (manual 2)", shown_contains("1/2"));
+    tap(UI_KEY_UP);
+    CHECK("UP on the first wraps to the last", shown_contains("2/2"));
+    knob(-1);
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key opens the row's page", !on("list") && !on("channel"));
+    tap(UI_KEY_RED);
+    CHECK("back: the menu", on("list"));
+    tap(UI_KEY_RED);
+    CHECK("back key: home again", on("channel") && shown_find("Repeater A"));
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
+    hold(UI_KEY_RED);
+    CHECK("back key held on a page: home", on("channel"));
+    tap_with(UI_KEY_GREEN, UI_MODIFIER_SK2);
+    CHECK("SK2 + menu key: the channel details", entered_screen == &channel_details_screen);
+    tap(UI_KEY_RED);
+    CHECK("back from them: the channel screen", on("channel"));
+    hold(UI_KEY_RED);
+    CHECK("back key held on the channel screen: still there", on("channel"));
+}
+
+static int notice_actions;
+
+static void notice_action(void)
+{
+    notice_actions++;
+}
+
+// A notice over the channel screen: the next key only closes it (ui.h); the left key does its action
+static void channel_notice(void)
+{
+    start_channel();
+    (void)ui_notify(TEXT_ZONE, TEXT_COUNT, UI_NOTICE_INFO, 2000);
+    ui_unit_run();
+    CHECK("the notice shown over the channel", shown_find("Zone") && shown_find("Repeater A"));
+    tap(UI_KEY_UP);
+    CHECK("UP only closed it", tuned_to(1) && !shown_find("Zone"));
+    tap(UI_KEY_UP);
+    CHECK("then UP works", tuned_to(2));
+    ui_set_notice_action(UI_NOTICE_MAIL, notice_action, TEXT_RSSI);
+    (void)ui_notify_text(TEXT_ZONE, "VA3XYZ", UI_NOTICE_MAIL, 2000);
+    ui_unit_run();
+    CHECK("its own text and the action on the left soft key", shown_contains("VA3XYZ") && shown_find("RSSI"));
+    tap(UI_KEY_GREEN);
+    CHECK("the left key: its action, not the channel's menu", notice_actions == 1 && quick_menu_channel_opens == 0);
+    (void)ui_notify(TEXT_ZONE, TEXT_COUNT, UI_NOTICE_OK, 2000);
+    knob(1);
+    CHECK("the knob only closes it", tuned_to(2) && !shown_find("Zone"));
+    (void)ui_notify(TEXT_ZONE, TEXT_COUNT, UI_NOTICE_TX, 2000);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
+    ui_unit_run();
+    CHECK("the PTT closes it and transmits", tx_opens == 1);
+}
+
+static void channel_ptt(void)
+{
+    start_channel();
+    post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_PTT, 0, false);
+    ui_unit_run();
+    CHECK("PTT: transmit with the zone line and the name", tx_opens == 1 && strcmp(tx_label, "Local  1/5") == 0 &&
+                                                               strcmp(tx_title, "Repeater A") == 0);
+    CHECK("on the channel the radio has", tx_channel.tx_freq == 43412500 && (tx_channel.flag2 & 0x40));
+}
+
+// The shortcuts of manual 1 on the channel screen
+static void channel_shortcuts(void)
+{
+    start_channel();
+    tap(UI_KEY_HASH);
+    CHECK("# on DMR: the TG / private call entry", entered_screen == &number_entry_screen &&
+                                                      entered_arg == NUMBER_ENTRY_TX_TARGET);
+    tap(UI_KEY_RED);
+    CHECK("back from it: the channel screen", on("channel"));
+    tap_with(UI_KEY_HASH, UI_MODIFIER_SK2);
+    CHECK("SK2 + # on DMR: the contact list", contact_list_opens == 1 && !contact_list_dtmf);
+    hold(UI_KEY_HASH);
+    CHECK("# held: reverse repeater, RX and TX swapped", radio_channel.rx_freq == 43412500 &&
+                                                            radio_channel.tx_freq == 43912500);
+    CHECK("REV on the right, TS and CC beside it", shown_find(text(TEXT_UI_REVERSED)) && shown_find("TS2  CC1"));
+    hold(UI_KEY_HASH);
+    CHECK("# held again: not reversed", radio_channel.rx_freq == 43912500 && !shown_find(text(TEXT_UI_REVERSED)));
+    hold(UI_KEY_HASH);
+    tap(UI_KEY_UP);
+    CHECK("another channel: not reversed", radio_channel.rx_freq == 14652000 && radio_channel.tx_freq == 14652000);
+    tap(UI_KEY_HASH);
+    CHECK("# on FM: DTMF entry", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_DTMF);
+    tap(UI_KEY_RED);
+    tap_with(UI_KEY_HASH, UI_MODIFIER_SK2);
+    CHECK("SK2 + # on FM: the DTMF contacts", contact_list_opens == 2 && contact_list_dtmf);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // DCS Rpt: Rx only, so reversed has a TX frequency of the RX one
+    hold(UI_KEY_HASH);
+    CHECK("FM reversed: REV on the right", shown_find(text(TEXT_UI_REVERSED)) && radio_channel.rx_freq == 14471000);
+    tap(UI_KEY_SK1);
+    CHECK("SK1 alone: the FM radio", entered_screen == &fm_radio_screen);
+    tap(UI_KEY_RED);
+    tap_with(UI_KEY_1, UI_MODIFIER_SK1);
+    CHECK("SK1 + 1: APRS on / off", aprs_toggles == 1);
+    tap_with(UI_KEY_3, UI_MODIFIER_SK1);
+    CHECK("SK1 + 3: a beacon now", aprs_sends == 1);
+    tap_with(UI_KEY_HASH, UI_MODIFIER_SK1);
+    CHECK("SK1 + #: the keypad lock", lock_calls == 1 && keypad_locked);
+    data_event(UI_DATA_AUTOLOCK);
+    CHECK("locked already: the auto lock does nothing more", lock_calls == 1);
+    keypad_locked = false;
+    data_event(UI_DATA_AUTOLOCK);
+    CHECK("the auto lock locks the keypad", lock_calls == 2);
+    dual_watch_on = true;
+    data_event(UI_DATA_DUAL_WATCH);
+    CHECK("dual watch back after a scan: shown", dual_watch_shows >= 2);
+}
+
+// YSF: # changes the DG-ID for now; # twice quickly a room command (manual 4, YSF)
+static void channel_ysf(void)
+{
+    start_channel();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // YSF Ch
+    tap(UI_KEY_HASH);
+    CHECK("# waits for a second one", dgid_opens == 0);
+    advance(500);
+    CHECK("then the DG-ID entry", dgid_opens == 1 && dgid_set != NULL);
+    dgid_set(42);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("the DG-ID set: on the channel and shown", shown_find("DG-ID 42") && ysf_dgid_set == 42);
+    tap(UI_KEY_HASH);
+    advance(100);
+    tap(UI_KEY_HASH);
+    CHECK("# twice: the room command entry", entered_screen == &number_entry_screen &&
+                                                 entered_arg == NUMBER_ENTRY_YSF_ROOM);
+    tap(UI_KEY_RED);
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_UP);
+    advance(500);
+    CHECK("another key after #: no DG-ID entry", dgid_opens == 1);
+    tap(UI_KEY_DOWN);
+    CHECK("another channel and back: its own DG-ID 12", shown_find("DG-ID 12") && ysf_dgid_set == 12);
+}
+
+// RIGHT / LEFT on DMR: the TG through the RX group list, for now (manual 1)
+static void channel_talk_groups(void)
+{
+    start_channel();
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT on a channel without a group list: its contact still", shown_find("Local 3100") &&
+                                                                          dmr_tx_id == 3100);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // All channels
+    tap(UI_KEY_DOWN);                     // channel 10, DMR Group
+    CHECK("channel 10 in All channels", tuned_to(10) && shown_contains("10/10"));
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT: the group list's next TG", shown_find("Worldwide") && dmr_tx_id == 91);
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT: round to the first", shown_find("Local 3100") && dmr_tx_id == 3100 && last_sound == SOUND_KEY_FIRST_ITEM);
+    tap(UI_KEY_LEFT);
+    CHECK("LEFT: back round to the last", shown_find("Worldwide") && dmr_tx_id == 91);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    CHECK("another channel and back: the first TG again", shown_find("Local 3100") && dmr_tx_id == 3100);
+}
+
+// A call heard: the caller panel; SK2 calls back its TG on its timeslot (manual 1)
+static void channel_calls(void)
+{
+    start_channel();
+    dmr_call_on = true;
+    dmr_call_now.source = 2345678;
+    dmr_call_now.tg_or_pc = 91;
+    dmr_call_now.timeslot = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("DMR call: the caller panel with the channel name", qso_draws > 0 && strcmp(qso_name, "Repeater A") == 0);
+    tap(UI_KEY_SK2);
+    CHECK("SK2: transmit to TG 91 on TS1", dmr_tx_id == 91 && (radio_channel.flag2 & 0x40) == 0 &&
+                                               last_sound == SOUND_ACK);
+    tap(UI_KEY_SK2);
+    CHECK("SK2 again: already so, a key beep", last_sound == SOUND_KEY && dmr_tx_id == 91);
+    dmr_call_now.tg_or_pc = (3UL << 24) | 1234567;
+    tap(UI_KEY_SK2);
+    CHECK("a private call: call the caller back", dmr_tx_id == ((3UL << 24) | 2345678));
+    dmr_call_on = false;
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    CHECK("another channel and back: the channel's TG and TS2", dmr_tx_id == 3100 && (radio_channel.flag2 & 0x40));
+    tap(UI_KEY_UP);
+    dmr_call_on = true;
+    tap(UI_KEY_SK2);
+    CHECK("SK2 on FM: nothing to call back", dmr_tx_id == 3100);
+    dmr_call_on = false;
+
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // P25
+    qso_draws = 0;
+    p25_call_on = true;
+    p25_call_now.src = 100;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("P25 call: the caller panel", qso_draws == 1 && strcmp(qso_name, "P25 Ch") == 0);
+    p25_call_on = false;
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // NXDN
+    nxdn_call_on = true;
+    nxdn_call_now.src = 200;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("NXDN call: the caller panel", strcmp(qso_name, "NXDN Ch") == 0);
+    nxdn_call_on = false;
+    tap(UI_KEY_UP);
+    m17_call_on = true;
+    strcpy(m17_call_now.src, "N0CALL");
+    data_event(UI_DATA_SIGNAL);
+    CHECK("M17 call: the caller panel", strcmp(qso_name, "M17 Ch") == 0);
+    m17_call_on = false;
+    tap(UI_KEY_UP);
+    ysf_call_on = true;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("YSF call: the caller panel", strcmp(qso_name, "YSF Ch") == 0);
+    ysf_call_on = false;
+}
+
+// The last callers under a DMR channel, of its protocol; the display options hide rows (manual 11)
+static void channel_recent(void)
+{
+    start_channel();
+    last_heard_add(2345678, 91, 1, "VA3XYZ");
+    last_heard_add(3456789, (3UL << 24) | 1234567, 0, "VE3ABC");
+    last_heard_add(4567890, 10200, LAST_HEARD_TS_UNKNOWN, "P25CALL");
+    data_event(UI_DATA_LAST_HEARD);
+    CHECK("a DMR channel shows its last DMR callers", shown_contains("Va3xyz") || shown_contains("VA3XYZ"));
+    CHECK("with their TG or PC", shown_find("TG 91") && shown_find(text(TEXT_PC)));
+    CHECK("not the P25 one", !shown_contains("P25CALL") && !shown_contains("P25call"));
+    tap(UI_KEY_UP);
+    CHECK("an FM channel shows none", !shown_find("TG 91"));
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // P25
+    CHECK("a P25 channel: the P25 caller", shown_find("TG 10200") && !shown_find("TG 91"));
+    tap(UI_KEY_UP);
+    extra_options = EXTRA_OPTION_HIDE_RECENT_CALLERS | EXTRA_OPTION_HIDE_FREQUENCY;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("hidden: no callers, no frequencies", !shown_find("TG 91") && !shown_contains("439.1250"));
+    CHECK("the name still", shown_find("Repeater A") != NULL);
+}
+
+// Dist sort (channel quick menu): the zone's channels by distance from the settings' location, those without one
+// after them in their order. Channel 4 at 45.5 N 75 W, channel 2 at 46 N 75 W; the settings at 45 N 75 W.
+static void put_location(int number, int lat_degrees, int lat_ten_thousandths, int lon_degrees)
+{
+    codeplug_channel_t c;
+    uint32_t lat = ((uint32_t)lat_degrees << 15) | (uint32_t)lat_ten_thousandths; // fixed24: sign 23, degrees 22:15
+    uint32_t lon = 0x800000UL | ((uint32_t)lon_degrees << 15);                     // west: negative
+
+    (void)codeplug_get_channel(number, &c);
+    c.libre_dmr_flag1 |= 0x08; // use location
+    c.location_lat0 = (uint8_t)lat;
+    c.location_lat1 = (uint8_t)(lat >> 8);
+    c.location_lat2 = (uint8_t)(lat >> 16);
+    c.location_lon0 = (uint8_t)lon;
+    c.location_lon1 = (uint8_t)(lon >> 8);
+    c.location_lon2 = (uint8_t)(lon >> 16);
+    (void)codeplug_write_channel(number, &c);
+}
+
+static void start_sorted(void)
+{
+    start_channel();
+    put_location(4, 45, 5000, 75);
+    put_location(2, 46, 0, 75);
+    settings.location_lat = (45UL << 23);
+    settings.location_lon = 0x80000000UL | (75UL << 23);
+    settings.bitfield_options |= (1UL << 20); // BIT_SORT_CHANNEL_DISTANCE, set by the quick menu
+    tap(UI_KEY_RED);
+    tap(UI_KEY_RED); // back on the channel screen: the zone read again, sorted
+}
+
+static void channel_distance(void)
+{
+    start_sorted();
+    CHECK("sorted: 4, 2, then 1, 3, 5: channel 1 is third", tuned_to(1) && shown_contains("3/5"));
+    tap(UI_KEY_DOWN);
+    CHECK("before it the further one, channel 2", tuned_to(2) && shown_contains("2/5"));
+    tap(UI_KEY_DOWN);
+    CHECK("first the nearest, channel 4", tuned_to(4) && shown_contains("1/5"));
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    CHECK("after channel 1 the ones without a place, in order", tuned_to(3));
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN); // channel 2: second in both orders
+    settings.bitfield_options &= ~(1UL << 20);
+    tap(UI_KEY_RED);
+    tap(UI_KEY_RED);
+    CHECK("sort off: the zone's order again", tuned_to(2) && shown_contains("2/5"));
+    tap(UI_KEY_UP);
+    CHECK("channel 3 after 2", tuned_to(3));
+}
+
+// The zone left and come back to (or power off and on), or the sort turned off: on the channel it was left on
+static void channel_sorted_return(void)
+{
+    start_sorted();
+    tap(UI_KEY_UP); // channel 3, fourth in the sorted zone
+    CHECK("on channel 3", tuned_to(3) && shown_contains("4/5"));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("another zone and back: channel 3 again", tuned_to(3));
+    for (int i = 0; (i < 5) && !tuned_to(3); i++) {
+        tap(UI_KEY_UP); // channel 3 again, whatever the zone change did
+    }
+    settings.bitfield_options &= ~(1UL << 20);
+    tap(UI_KEY_RED);
+    tap(UI_KEY_RED);
+    CHECK("sort off: still channel 3", tuned_to(3) && shown_contains("3/5"));
+}
+
+// Manual 7: SK1 + UP scans the zone; a signal pauses it; * skips the channel (held: for good); a key stops it
+static void channel_scan(void)
+{
+    codeplug_channel_t c;
+
+    build_codeplug();
+    start_channel();
+    (void)codeplug_get_channel(3, &c);
+    c.flag4 |= 0x20; // zone skip
+    (void)codeplug_write_channel(3, &c);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("SK1 + UP: scanning", radio_scanning && channel_screen_scanning() == 1);
+    advance(60);
+    CHECK("the next channel", tuned_to(2));
+    advance(40);
+    CHECK("channel 3 skipped (zone skip): 4", tuned_to(4));
+    advance(40);
+    advance(40);
+    CHECK("round the zone to 1", tuned_to(5) || tuned_to(1));
+    while (!tuned_to(2)) {
+        advance(10);
+    }
+    radio_carrier = true;
+    advance(40);
+    CHECK("a signal on channel 2: paused there", tuned_to(2) && channel_screen_scanning() == 2);
+    tap(UI_KEY_STAR);
+    CHECK("* on it: skipped for this scan", last_sound == SOUND_KEY || last_sound == SOUND_KEY_FIRST_ITEM);
+    radio_carrier = false;
+    advance(100);
+    CHECK("the scan goes on without it", !tuned_to(2) && radio_scanning);
+    CHECK("how many are left out, shown", shown_contains(text(TEXT_SCAN_SKIPPED)));
+    for (int i = 0; (i < 50) && !tuned_to(4); i++) {
+        advance(10);
+    }
+    radio_carrier = true;
+    advance(40);
+    CHECK("paused on channel 4", tuned_to(4) && channel_screen_scanning() == 2);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_STAR, 0, false);
+    post(UI_EVENT_KEY_LONG, UI_KEY_STAR, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_STAR, 0, true);
+    ui_unit_run();
+    CHECK("* held: channel 4 skipped for good (written)", codeplug_get_channel(4, &c) && (c.flag4 & 0x20) &&
+                                                             last_sound != SOUND_ERROR);
+    radio_carrier = false;
+    advance(100);
+    tap(UI_KEY_DOWN);
+    CHECK("a key stops the scan", !radio_scanning && channel_screen_scanning() == 0);
+    tap(UI_KEY_DOWN);
+    CHECK("then the key works again", channel_screen_scanning() == 0 && on("channel"));
+
+    // Only channel 1 and 5 left: SK1 + DOWN scans down from where it is
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK1);
+    CHECK("SK1 + DOWN: scanning", radio_scanning);
+    tap(UI_KEY_PTT);
+    CHECK("PTT stops the scan and transmits", !radio_scanning && tx_opens == 1);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    knob(1);
+    CHECK("the knob stops the scan", !radio_scanning);
+}
+
+// The changes for now stay while a menu is over the channel screen, and go with another channel (manual 1)
+static void channel_keep_over_menus(void)
+{
+    start_channel();
+    tap(UI_KEY_UP); // Simplex FM
+    tap(UI_KEY_RIGHT);
+    tap(UI_KEY_STAR);
+    tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    hold(UI_KEY_GREEN);
+    CHECK("the main menu over it", on("list"));
+    CHECK("the radio keeps the changes under the menu", radio_channel.sql == 11 && radio_channel.libre_dmr_power == 6);
+    tap(UI_KEY_RED);
+    CHECK("back: squelch, bandwidth and power as changed", shown_find("50%") && shown_find("12.5K") &&
+                                                             shown_find("4W") && radio_channel.sql == 11);
+    channel_screen_forget_power(); // Power To All
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    CHECK("the power forgotten, the squelch kept", shown_find("3W") && shown_find("50%"));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    CHECK("the mode kept over the menu", radio_channel.mode == CODEPLUG_MODE_AM && shown_find("AM"));
+    CHECK("the channel details get the codeplug's channel", channel_screen_edit() &&
+                                                              channel_screen_edit()->mode == CODEPLUG_MODE_FM &&
+                                                              channel_screen_edit()->sql == 0);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("and the changes are gone", radio_channel.mode == CODEPLUG_MODE_FM && shown_find("45%") &&
+                                          shown_find("25K"));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // YSF Ch
+    tap(UI_KEY_HASH);
+    advance(500);
+    dgid_set(5);
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    CHECK("the DG-ID kept over the menu", shown_find("DG-ID 5") && ysf_dgid_set == 5);
+    tap(UI_KEY_DOWN); // M17 Ch
+    for (int i = 0; i < 12; i++) {
+        tap_with(UI_KEY_LEFT, UI_MODIFIER_SK2);
+    }
+    CHECK("SK2 + LEFT down to the lowest power", shown_find("50mW") && beeped(SOUND_KEY_FIRST_ITEM));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    go_to(2);
+    for (int i = 0; i < 12; i++) {
+        tap(UI_KEY_LEFT);
+    }
+    CHECK("LEFT down to squelch 0 %", shown_find("0%") && last_sound == SOUND_KEY_FIRST_ITEM);
+    talkaround = true;
+    go_to(1);
+    CHECK("talkaround: TX on the repeater's output", radio_channel.tx_freq == 43912500 &&
+                                                        radio_channel.rx_freq == 43912500);
+}
+
+// The calls the other screens make (zone list, quick menu, dual watch, lockouts)
+static void channel_api(void)
+{
+    codeplug_channel_t c;
+
+    start_channel();
+    CHECK("a channel not in use: false", !channel_screen_select(99) && !channel_screen_select(0));
+    CHECK("channel 7 is not in Local: found in All channels", channel_screen_select(7));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("shown and tuned", tuned_to(7) && shown_contains("7/10") && settings.current_zone == 2);
+    CHECK("channel 3 in the zone shown", channel_screen_select(3));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("All channels, 3/10", tuned_to(3) && shown_contains("3/10"));
+    channel_screen_set_squelch(30);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("the squelch set, at most 100 %", radio_channel.sql == 21 && shown_find("100%"));
+    CHECK("lock out: the All skip flag written in All channels", channel_screen_lock_out(5) &&
+                                                                  codeplug_get_channel(5, &c) && (c.flag4 & 0x10));
+    CHECK("lock out of no channel: false", !channel_screen_lock_out(0));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("All channels again: on channel 3", tuned_to(3));
+    CHECK("channel 2 in the zone shown", channel_screen_select(2));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("All channels, 2/10", tuned_to(2) && shown_contains("2/10"));
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // Digital
+    settings.current_zone = 0;            // the zone list picked Local, the screen not shown since
+    CHECK("channel 2 from the settings' zone", channel_screen_select(2));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Local, 2/5", tuned_to(2) && shown_contains("Local  2/5"));
+    CHECK("channel 6 is added to Local", codeplug_add_channel_to_zone(0, 6));
+    channel_screen_zone_changed();
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    CHECK("back from the menu: Local read again, 6 channels", shown_contains("Local  2/6"));
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    CHECK("its new last channel", tuned_to(6));
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("All channels", shown_contains("/10"));
+    memset(&c, 0, sizeof(c));
+    strcpy(c.name, "New");
+    c.rx_freq = c.tx_freq = 14600000;
+    c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
+    CHECK("a channel written", codeplug_write_new_channel(&c) == 11);
+    hold(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    CHECK("back from the menu: the same channel, 11 in All channels", shown_contains("/11"));
+    channel_screen_edit()->sql = 3;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("the channel details edit the channel shown in place", radio_channel.sql == 3 && shown_find("10%"));
+}
+
+// The scan can't start without a channel to go to; it starts on one it scans; it ends when none is left
+static void channel_scan_limits(void)
+{
+    codeplug_channel_t c;
+
+    build_codeplug();
+    start_channel();
+    for (int n = 2; n <= 5; n++) {
+        (void)codeplug_get_channel(n, &c);
+        c.flag4 |= 0x20;
+        (void)codeplug_write_channel(n, &c);
+    }
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("every other channel skipped: no scan, error beep", !radio_scanning && beeped(SOUND_ERROR));
+    (void)codeplug_get_channel(3, &c);
+    c.flag4 &= (uint8_t)~0x20;
+    (void)codeplug_write_channel(3, &c);
+    (void)codeplug_get_channel(1, &c);
+    c.flag4 |= 0x20;
+    (void)codeplug_write_channel(1, &c);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("on a skipped channel: the scan starts on one it scans", radio_scanning && tuned_to(3));
+    radio_carrier = true;
+    advance(100);
+    CHECK("paused on channel 3", channel_screen_scanning() == 2);
+    tap(UI_KEY_STAR);
+    radio_carrier = false;
+    advance(100);
+    CHECK("channel 3 skipped too: none left, the scan ends", !radio_scanning);
+}
+
+/* VFO mode. VFO A: 145.50000 FM, step 12.5 kHz, no tones; VFO B: 433.00000 FM, step 25 kHz, CTCSS 100.0 Hz */
+
+static void put_vfo(int vfo, uint32_t rx_bcd, uint32_t tx_bcd, uint16_t tone_bcd, uint8_t step_index)
+{
+    codeplug_channel_t r;
+
+    memset(&r, 0, sizeof(r));
+    put_name((uint8_t *)r.name, vfo ? "VFO B" : "VFO A");
+    r.rx_freq = rx_bcd;
+    r.tx_freq = tx_bcd;
+    r.rx_tone = tone_bcd;
+    r.tx_tone = tone_bcd;
+    r.vfo_flag5 = (uint8_t)(step_index << 4);
+    flash_sim_put(ADDR_VFO_A + ((uint32_t)vfo * 56), &r, 56);
+}
+
+static void start_vfo(void)
+{
+    build_codeplug();
+    put_vfo(0, 0x14550000, 0x14550000, CSS_NONE, 4);
+    put_vfo(1, 0x43300000, 0x43300000, 0x1000, 5);
+    codeplug_init();
+    (void)settings_load();
+    keymap_load();
+    theme_init();
+    ui_start(&vfo_screen, NULL);
+    ui_unit_begin();
+    ui_unit_run();
+}
+
+static void rx_shown(char *row, size_t size)
+{
+    shown_row(66, row, size); // RX_Y: the RX frequency, large
+}
+
+static void tx_shown(char *row, size_t size)
+{
+    shown_row(118, row, size); // TX_Y
+}
+
+static void vfo_shown(void)
+{
+    char row[40];
+
+    start_vfo();
+    CHECK("the VFO screen is home", on("vfo") && vfo_screen_is_home());
+    CHECK("VFO A, its step", shown_find("VFO A") && shown_find("Step 12.5k"));
+    rx_shown(row, sizeof(row));
+    CHECK("the RX frequency large", strcmp(row, "145.50000") == 0);
+    tx_shown(row, sizeof(row));
+    CHECK("the TX frequency large", strcmp(row, "145.50000") == 0);
+    CHECK("RX and TX labels", shown_find(text(TEXT_UI_RX)) && shown_find(text(TEXT_UI_TX)));
+    CHECK("FM, 12.5K, the band's squelch 45 %", shown_find("FM") && shown_find("12.5K") && shown_find("45%"));
+    CHECK("the power from the radio's default (3W)", shown_find("3W") != NULL);
+    CHECK("the radio on VFO A", radio_channel.rx_freq == 14550000 && radio_channel.tx_freq == 14550000 &&
+                                     radio_channel.mode == CODEPLUG_MODE_FM);
+}
+
+// Manual 4: "Type a frequency: digits (e.g. 43500000: it is set after the 8th digit, or with the menu key)"
+static void vfo_type(void)
+{
+    char row[40];
+
+    start_vfo();
+    type("435");
+    CHECK("typing: OK and Delete on the soft keys", vfo_screen_typing() && shown_find(text(TEXT_UI_OK)) &&
+                                                       shown_find(text(TEXT_UI_DELETE)));
+    rx_shown(row, sizeof(row));
+    CHECK("the digits typed, then zeros, in the RX line", strcmp(row, "435.00000") == 0);
+    CHECK("the radio stays on the frequency meanwhile", radio_channel.rx_freq == 14550000);
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key sets it: 435.00000", radio_channel.rx_freq == 43500000 && last_sound == SOUND_ACK);
+    CHECK("the TX frequency set on its own", radio_channel.tx_freq == 14550000);
+    CHECK("not the VFO's menu", quick_menu_vfo_opens == 0 && !vfo_screen_typing());
+    type("43312500");
+    CHECK("the 8th digit sets it", radio_channel.rx_freq == 43312500 && !vfo_screen_typing() &&
+                                       last_sound == SOUND_ACK);
+    rx_shown(row, sizeof(row));
+    CHECK("shown", strcmp(row, "433.12500") == 0);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    type("43812500");
+    CHECK("SK2 + DOWN, then digits: the TX frequency", radio_channel.tx_freq == 43812500 &&
+                                                         radio_channel.rx_freq == 43312500);
+    type("0");
+    CHECK("0 first: nothing under 100 MHz, no entry", !vfo_screen_typing());
+    type("4");
+    tap_with(UI_KEY_3, UI_MODIFIER_SK2);
+    CHECK("SK2 + a digit: not typed", vfo_screen_typing() && radio_channel.tx_freq == 43812500);
+    knob(1);
+    CHECK("the knob while typing: no step", radio_channel.tx_freq == 43812500);
+}
+
+// Out of band: refused with the error beep, the frequency kept, the last digit to type again; LEFT deletes a digit
+static void vfo_reject(void)
+{
+    char row[40];
+
+    start_vfo();
+    type("19000000");
+    CHECK("190 MHz is out of band: error beep", last_sound == SOUND_ERROR);
+    CHECK("the frequency is kept", radio_channel.rx_freq == 14550000);
+    CHECK("still typing, the 8th digit to type again", vfo_screen_typing());
+    type("0");
+    CHECK("still out of band", last_sound == SOUND_ERROR && radio_channel.rx_freq == 14550000);
+    for (int i = 0; i < 6; i++) {
+        tap(UI_KEY_LEFT);
+    }
+    type("4");
+    rx_shown(row, sizeof(row));
+    CHECK("LEFT deleted six of the seven digits: 1, then 4 typed", strcmp(row, "140.00000") == 0 &&
+                                                                     vfo_screen_typing());
+    type("62");
+    tap(UI_KEY_LEFT);
+    type("5");
+    tap(UI_KEY_GREEN);
+    CHECK("then the menu key: 146.50000", radio_channel.rx_freq == 14650000);
+    type("4351");
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_GREEN, 0, false);
+    ui_unit_run();
+    CHECK("a menu key release without its press: the entry stays", vfo_screen_typing());
+    tap(UI_KEY_RED);
+    CHECK("the back key ends the entry, nothing set", !vfo_screen_typing() && radio_channel.rx_freq == 14650000);
+    CHECK("and stays on the VFO", on("vfo"));
+    tap(UI_KEY_RED);
+    CHECK("the back key again: the channel screen", on("channel"));
+}
+
+// Manual 4: "Type a frequency ... the back key deletes one" (and the soft key over it says Delete)
+static void vfo_back_deletes_digit(void)
+{
+    start_vfo();
+    type("4351");
+    tap(UI_KEY_RED);
+    CHECK("the back key deleted one digit: still typing", vfo_screen_typing());
+    tap(UI_KEY_GREEN);
+    CHECK("the menu key sets the three left: 435.00000", radio_channel.rx_freq == 43500000);
+}
+
+// Manual 4: UP / DOWN or the knob step the chosen frequency; SK2 + UP / DOWN choose RX or TX
+static void vfo_step(void)
+{
+    char row[40];
+
+    start_vfo();
+    tap(UI_KEY_UP);
+    CHECK("UP: one 12.5 kHz step", radio_channel.rx_freq == 14551250 && radio_channel.tx_freq == 14550000);
+    knob(2);
+    CHECK("the knob: two steps", radio_channel.rx_freq == 14553750);
+    tap(UI_KEY_DOWN);
+    rx_shown(row, sizeof(row));
+    CHECK("DOWN: one step back, shown", radio_channel.rx_freq == 14552500 && strcmp(row, "145.52500") == 0);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("SK2 + DOWN: the TX frequency chosen", vfo_screen_editing_tx());
+    tap(UI_KEY_UP);
+    CHECK("UP: the TX frequency alone", radio_channel.tx_freq == 14551250 && radio_channel.rx_freq == 14552500);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    CHECK("SK2 + UP: the RX one again", !vfo_screen_editing_tx());
+    post(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0, false);
+    post(UI_EVENT_KEY_REPEAT, UI_KEY_UP, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_UP, 0, false);
+    ui_unit_run();
+    CHECK("UP held repeats", radio_channel.rx_freq == 14555000);
+    type("17999000");
+    tap(UI_KEY_UP);
+    CHECK("past the end of the band: the start of the next", radio_channel.rx_freq == 20000000);
+    tap(UI_KEY_DOWN);
+    CHECK("back: the end of the band before", radio_channel.rx_freq == 18000000);
+    type("52000000");
+    tap(UI_KEY_UP);
+    CHECK("past the last band: stays", radio_channel.rx_freq == 52000000);
+    type("10800000");
+    tap(UI_KEY_DOWN);
+    CHECK("under the first band: stays", radio_channel.rx_freq == 10800000);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    type("52000000");
+    tap(UI_KEY_UP);
+    CHECK("TX past the band: stays", radio_channel.tx_freq == 52000000);
+}
+
+// Manual 4: hold the back key to switch VFO; each keeps its own frequency and settings
+static void vfo_a_b(void)
+{
+    char row[40];
+
+    start_vfo();
+    tap(UI_KEY_RIGHT); // VFO A's squelch 50 %
+    hold(UI_KEY_RED);
+    CHECK("back key held: VFO B", shown_find("VFO B") && vfo_screen_current() == 1 && on("vfo"));
+    rx_shown(row, sizeof(row));
+    CHECK("B's frequency, step and tone", strcmp(row, "433.00000") == 0 && shown_find("Step 25.0k") &&
+                                              shown_find("100.0Hz") && shown_find("45%"));
+    CHECK("the radio on B", radio_channel.rx_freq == 43300000 && radio_channel.rx_tone == 1000);
+    type("43400000");
+    hold(UI_KEY_RED);
+    rx_shown(row, sizeof(row));
+    CHECK("held again: A, as it was", vfo_screen_current() == 0 && strcmp(row, "145.50000") == 0 &&
+                                          shown_find("50%") && !shown_find("100.0Hz"));
+    hold(UI_KEY_RED);
+    CHECK("B kept its frequency", radio_channel.rx_freq == 43400000);
+    CHECK("the VFO in use in the settings", settings.current_vfo_number == 1);
+}
+
+// The VFOs changed on the screen are written at power off (vfo_screen.c), the VFO in use with the settings
+static void vfo_saved(void)
+{
+    codeplug_channel_t raw;
+    codeplug_channel_t read;
+    int writes;
+
+    start_vfo();
+    writes = flash_writes;
+    type("43500000");
+    tap(UI_KEY_RIGHT);
+    hold(UI_KEY_RED);
+    tap(UI_KEY_UP);
+    CHECK("nothing written while on the screen", flash_writes == writes);
+    power_off_save_all();
+    (void)settings_save_if_changed();
+    flash_sim_get(ADDR_VFO_A, &raw, 56);
+    CHECK("VFO A written: 435.00000 in BCD", raw.rx_freq == 0x43500000 && raw.tx_freq == 0x14550000);
+    CHECK("its squelch 11 (50 %)", raw.sql == 11);
+    flash_sim_get(ADDR_VFO_A + 56, &raw, 56);
+    CHECK("VFO B written: one 25 kHz step up", raw.rx_freq == 0x43302500 && raw.rx_tone == 0x1000);
+    CHECK("read back by the codeplug", codeplug_read_vfo(0, &read) && read.rx_freq == 43500000);
+    settings.current_vfo_number = 0;
+    CHECK("VFO B in use, in the saved settings", settings_load() && settings.current_vfo_number == 1);
+    writes = flash_writes;
+    power_off_save_all();
+    CHECK("nothing changed since: nothing written", flash_writes == writes);
+    vfo_screen_save(0);
+    CHECK("vfo_screen_save(): written at once", flash_writes == writes + 1);
+}
+
+// The keys of manual 1 on the VFO: what they change is kept (manual 1, last paragraph)
+static void vfo_keys(void)
+{
+    start_vfo();
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT: squelch 50 %", shown_find("50%") && radio_channel.sql == 11);
+    for (int i = 0; i < 12; i++) {
+        tap(UI_KEY_LEFT);
+    }
+    CHECK("LEFT down to 0 %", shown_find("0%") && radio_channel.sql == 1 && last_sound == SOUND_KEY_FIRST_ITEM);
+    tap(UI_KEY_STAR);
+    CHECK("*: 25 kHz", shown_find("25K") && (radio_channel.flag4 & 0x02));
+    tap(UI_KEY_STAR);
+    CHECK("* again: 12.5 kHz", shown_find("12.5K") && !(radio_channel.flag4 & 0x02));
+    tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    CHECK("SK2 + RIGHT: 4W", shown_find("4W") && radio_channel.libre_dmr_power == 6);
+    for (int i = 0; i < 9; i++) {
+        tap_with(UI_KEY_LEFT, UI_MODIFIER_SK2);
+    }
+    CHECK("SK2 + LEFT down to 50mW", shown_find("50mW") && radio_channel.libre_dmr_power == 1);
+    for (int i = 0; i < 10; i++) {
+        tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    }
+    CHECK("SK2 + RIGHT up to 10W", shown_find("10W") && radio_channel.libre_dmr_power == 9);
+    hold_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
+    CHECK("held: the user power", shown_find("+W-") && radio_channel.libre_dmr_power == 10);
+    tap_with(UI_KEY_LEFT, UI_MODIFIER_SK2);
+    CHECK("down from the user power: 7W", shown_find("7W"));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("SK1 + *: AM, receive only", shown_find("AM") && shown_find(text(TEXT_RX_ONLY)) &&
+                                           radio_channel.mode == CODEPLUG_MODE_AM);
+    tap(UI_KEY_STAR);
+    CHECK("* on AM: no bandwidth", radio_channel.mode == CODEPLUG_MODE_AM && !(radio_channel.flag4 & 0x02));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("USB: 3K, 100 Hz steps", shown_find("USB") && shown_find("3K") && vfo_screen_step() == 10);
+    tap(UI_KEY_UP);
+    CHECK("the knob tunes 100 Hz on USB", radio_channel.rx_freq == 14550010);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("DMR: TS1 and CC0", shown_find("DMR") && shown_find("TS1  CC0") && radio_channel.mode == CODEPLUG_MODE_DMR);
+    CHECK("DMR without a contact: TG 9", shown_find("TG 9") && dmr_tx_id == 9);
+    tap(UI_KEY_STAR);
+    CHECK("* on DMR: TS2", shown_find("TS2  CC0") && (radio_channel.flag2 & 0x40));
+    hold(UI_KEY_STAR);
+    CHECK("* held: the VFO's own timeslot", shown_find("TS1  CC0"));
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT on DMR without a group list: TG 9 still", dmr_tx_id == 9);
+    tap(UI_KEY_HASH);
+    CHECK("# on DMR: the TG entry", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_TX_TARGET);
+    tap(UI_KEY_RED);
+    tap_with(UI_KEY_HASH, UI_MODIFIER_SK2);
+    CHECK("SK2 + # on DMR: the contacts", contact_list_opens == 1 && !contact_list_dtmf);
+    tap(UI_KEY_RED);
+    tap(UI_KEY_RED);
+    CHECK("the channel screen and back", on("vfo"));
+    CHECK("the VFO kept DMR and its timeslot", radio_channel.mode == CODEPLUG_MODE_DMR && shown_find("TS1  CC0"));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("P25: the NAC 293 (the default)", shown_find("P25") && shown_contains("293") && shown_find("TG 1"));
+    p25_control = true;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("CC while the control channel is heard", shown_contains("CC  "));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("NXDN: RAN 0, 6.25K", shown_find("NXDN") && shown_find("RAN 0") && shown_find("6.25K"));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("M17: CAN 0 to ALL", shown_find("M17") && shown_find("CAN 0") && shown_find(text(TEXT_ALL)));
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("YSF: DG-ID 0", shown_find("YSF") && shown_find("DG-ID 0"));
+    tap(UI_KEY_HASH);
+    advance(500);
+    CHECK("YSF #: the DG-ID entry", dgid_opens == 1);
+    dgid_set(33);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("the DG-ID kept on the VFO", shown_find("DG-ID 33") && ysf_dgid_set == 33);
+    tap(UI_KEY_HASH);
+    advance(100);
+    tap(UI_KEY_HASH);
+    CHECK("# twice: the room command", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_YSF_ROOM);
+    tap(UI_KEY_RED);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("then FM again", shown_find("FM") && radio_channel.mode == CODEPLUG_MODE_FM);
+    tap(UI_KEY_HASH);
+    CHECK("# on FM: DTMF", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_DTMF);
+    tap(UI_KEY_RED);
+    hold(UI_KEY_STAR);
+    tap(UI_KEY_SK1);
+    CHECK("SK1 alone: the FM radio", entered_screen == &fm_radio_screen);
+    tap(UI_KEY_RED);
+    tap_with(UI_KEY_1, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_3, UI_MODIFIER_SK1);
+    CHECK("SK1 + 1, SK1 + 3: APRS", aprs_toggles == 1 && aprs_sends == 1);
+    tap_with(UI_KEY_HASH, UI_MODIFIER_SK1);
+    CHECK("SK1 + #: lock", lock_calls == 1);
+    keypad_locked = false;
+    data_event(UI_DATA_AUTOLOCK);
+    CHECK("the auto lock", lock_calls == 2);
+    data_event(UI_DATA_AUTOLOCK);
+    CHECK("locked already: nothing", lock_calls == 2);
+    dual_watch_on = true;
+    data_event(UI_DATA_DUAL_WATCH);
+    CHECK("the dual watch shown again", dual_watch_shows >= 2);
+}
+
+// Manual 4: SK1 + SK2 held show RX and TX swapped
+static void vfo_swap(void)
+{
+    char row[40];
+
+    start_vfo();
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    type("14460000"); // TX 144.60000
+    post(UI_EVENT_KEY_PRESS, UI_KEY_SK1, UI_MODIFIER_SK1, false);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_SK2, UI_MODIFIER_SK1 | UI_MODIFIER_SK2, false);
+    ui_unit_run();
+    rx_shown(row, sizeof(row));
+    CHECK("both held: the TX frequency on the RX line", strcmp(row, "144.60000") == 0);
+    tx_shown(row, sizeof(row));
+    CHECK("and the RX one on the TX line", strcmp(row, "145.50000") == 0);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_SK2, UI_MODIFIER_SK1, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_SK1, 0, false);
+    ui_unit_run();
+    rx_shown(row, sizeof(row));
+    CHECK("released: as they are", strcmp(row, "145.50000") == 0);
+    CHECK("the radio never swapped", radio_channel.rx_freq == 14550000 && radio_channel.tx_freq == 14460000);
+}
+
+static void vfo_menus(void)
+{
+    start_vfo();
+    tap(UI_KEY_GREEN);
+    CHECK("menu key: the VFO's quick menu", quick_menu_vfo_opens == 1);
+    hold(UI_KEY_GREEN);
+    CHECK("held: the main menu", on("list") && shown_find("Menu"));
+    CHECK("the radio on the VFO under it", radio_channel.rx_freq == 14550000);
+    tap(UI_KEY_RED);
+    CHECK("back: the VFO", on("vfo"));
+    tap_with(UI_KEY_GREEN, UI_MODIFIER_SK2);
+    CHECK("SK2 + menu key: the VFO's details", entered_screen == &channel_details_screen);
+    tap(UI_KEY_RED);
+    CHECK("back: the VFO", on("vfo") && quick_menu_vfo_opens == 1);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_GREEN, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_RED, 0, false);
+    ui_unit_run();
+    CHECK("a release without its press here does nothing", on("vfo") && quick_menu_vfo_opens == 1);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
+    ui_unit_run();
+    CHECK("PTT: transmit on VFO A", tx_opens == 1 && strcmp(tx_label, "VFO") == 0 &&
+                                        strcmp(tx_title, "VFO A") == 0 && tx_channel.rx_freq == 14550000);
+    type("43");
+    post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
+    ui_unit_run();
+    CHECK("PTT while typing: the entry dropped", tx_opens == 2 && !vfo_screen_typing());
+}
+
+static void vfo_calls(void)
+{
+    start_vfo();
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // DMR
+    dmr_call_on = true;
+    dmr_call_now.source = 2345678;
+    dmr_call_now.tg_or_pc = 91;
+    dmr_call_now.timeslot = 1;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("DMR call: the caller panel, VFO A", strcmp(qso_name, "VFO A") == 0);
+    tap(UI_KEY_SK2);
+    CHECK("SK2: TG 91 on TS2", dmr_tx_id == 91 && (radio_channel.flag2 & 0x40) && last_sound == SOUND_ACK);
+    tap(UI_KEY_SK2);
+    CHECK("again: already", last_sound == SOUND_KEY);
+    dmr_call_on = false;
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // P25
+    p25_call_on = true;
+    p25_call_now.src = 5;
+    hold(UI_KEY_RED); // VFO B: FM
+    hold(UI_KEY_RED);
+    qso_draws = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("P25 call", qso_draws == 1);
+    p25_call_on = false;
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    nxdn_call_on = true;
+    nxdn_call_now.src = 7;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("NXDN call", qso_draws == 2);
+    nxdn_call_on = false;
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    m17_call_on = true;
+    strcpy(m17_call_now.src, "N0CALL");
+    data_event(UI_DATA_SIGNAL);
+    CHECK("M17 call", qso_draws == 3);
+    m17_call_on = false;
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    ysf_call_on = true;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("YSF call", qso_draws == 4 && strcmp(qso_name, "VFO A") == 0);
+    ysf_call_on = false;
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // FM
+    dmr_call_on = true;
+    tap(UI_KEY_SK2);
+    CHECK("SK2 on FM: nothing", dmr_tx_id == 91);
+}
+
+// Manual 7: SK1 + UP scans the VFO's range (the band without limits); a signal pauses it, * skips the frequency
+static void vfo_scan(void)
+{
+    char row[60];
+    uint32_t paused;
+
+    start_vfo();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("SK1 + UP: scanning", radio_scanning && vfo_screen_scanning() == 1);
+    shown_row(128, row, sizeof(row));
+    CHECK("the band as the range on the TX line", strstr(row, "137.000 - 180.000") != NULL);
+    advance(35);
+    CHECK("one step up", radio_channel.rx_freq == 14551250);
+    radio_carrier = true;
+    advance(40);
+    CHECK("a signal: paused", vfo_screen_scanning() == 2);
+    tap(UI_KEY_STAR);
+    radio_carrier = false;
+    advance(SCAN_TICK_MS);
+    CHECK("* skipped it, the scan goes on", radio_channel.rx_freq == 14552500 && vfo_screen_scanning() == 1);
+    CHECK("how many are left out", shown_find(text(TEXT_SCAN_SKIPPED)) != NULL);
+    radio_carrier = true;
+    advance(40);
+    paused = radio_channel.rx_freq;
+    post(UI_EVENT_KEY_PRESS, UI_KEY_STAR, 0, false);
+    post(UI_EVENT_KEY_LONG, UI_KEY_STAR, 0, false);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_STAR, 0, true);
+    ui_unit_run();
+    CHECK("* held: left out for good", vfo_screen_scanning() && scan_skip_has(paused) && last_sound == SOUND_ACK);
+    radio_carrier = false;
+    advance(40);
+    tap(UI_KEY_DOWN);
+    CHECK("a key stops it", !radio_scanning && vfo_screen_scanning() == 0);
+
+    // The limits of the quick menu: round from the high one to the low one
+    settings.vfo_scan_low[0] = 14500000;
+    settings.vfo_scan_high[0] = 14502500;
+    type("14600000");
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("out of the range: the scan starts at its low end", radio_channel.rx_freq == 14500000);
+    shown_row(128, row, sizeof(row));
+    CHECK("the range shown", strstr(row, "145.000 - 145.025") != NULL);
+    advance(35);
+    advance(35);
+    advance(35);
+    CHECK("round from the high end to the low one", radio_channel.rx_freq == 14500000);
+    tap(UI_KEY_PTT);
+    CHECK("PTT stops it and transmits", !radio_scanning && tx_opens == 1);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK1);
+    advance(35);
+    CHECK("SK1 + DOWN: down, round to the high end", radio_channel.rx_freq == 14502500);
+    knob(1);
+    CHECK("the knob stops it", !radio_scanning);
+    type("43300000");
+    settings.vfo_scan_low[0] = 0;
+    settings.vfo_scan_high[0] = 0;
+    type("52000000");
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("UHF band", radio_scanning);
+    hold(UI_KEY_RED);
+    CHECK("the back key held stops it too", !radio_scanning);
+}
+
+// The quick menu's tone scan: the RX tone steps through the tones of the type until one opens the squelch, which
+// becomes the TX tone too; a key stops it on its tone
+static void vfo_tone_scan(void)
+{
+    start_vfo();
+    vfo_screen_tone_scan(1);
+    ui_unit_run();
+    CHECK("from the first CTCSS tone", vfo_screen_vfo(0)->rx_tone == tones_at(1));
+    advance(250);
+    CHECK("the next tone after its time", vfo_screen_vfo(0)->rx_tone == tones_at(2));
+    radio_audio = true;
+    advance(250);
+    CHECK("heard: the tone is the TX tone too", vfo_screen_vfo(0)->tx_tone == tones_at(2) && last_sound == SOUND_ACK);
+    radio_audio = false;
+    vfo_screen_tone_scan(2);
+    ui_unit_run();
+    CHECK("DCS: from the first DCS code", (vfo_screen_vfo(0)->rx_tone & TONES_DCS) != 0);
+    advance(450);
+    tap(UI_KEY_UP);
+    CHECK("a key stops it on its tone", (vfo_screen_vfo(0)->rx_tone & TONES_DCS) != 0 &&
+                                            radio_channel.rx_freq == 14550000);
+    advance(450);
+    vfo_screen_tone_scan(3);
+    knob(1);
+    CHECK("the knob stops it too", (vfo_screen_vfo(0)->rx_tone & TONES_DCS_INVERTED) != 0);
+    vfo_screen_tone_scan(0);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
+    ui_unit_run();
+    CHECK("PTT stops it and transmits", tx_opens == 1);
+}
+
+// The ends of the CTCSS tones: from the last one the scan starts at the first, and after the last it wraps to it
+static void vfo_tone_scan_wrap(void)
+{
+    int last = tones_count() - 1;
+
+    while ((last > 1) && (tones_at(last) & TONES_DCS)) {
+        last--;
+    }
+    start_vfo();
+    vfo_screen_vfo(0)->rx_tone = tones_at(last);
+    vfo_screen_tone_scan(1);
+    ui_unit_run();
+    CHECK("on the last CTCSS tone: from the first", vfo_screen_vfo(0)->rx_tone == tones_at(1));
+    vfo_screen_vfo(0)->rx_tone = tones_at(last - 1);
+    vfo_screen_tone_scan(1);
+    ui_unit_run();
+    CHECK("on the one before: from the last", vfo_screen_vfo(0)->rx_tone == tones_at(last));
+    advance(250);
+    CHECK("after the last: the first again", vfo_screen_vfo(0)->rx_tone == tones_at(1));
+    tap(UI_KEY_UP);
+}
+
+// The calls the other screens make
+static void vfo_api(void)
+{
+    start_vfo();
+    vfo_screen_set_power(8);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Power To All: the VFO in RAM takes it", shown_find("7W") && radio_channel.libre_dmr_power == 8);
+    CHECK("the step of VFO A", vfo_screen_step() == 1250);
+    type("43");
+    CHECK("typing: the entry drawn where asked", vfo_screen_draw_entry(0, 0, &font_roboto20));
+    tap(UI_KEY_RED);
+    CHECK("not typing: nothing drawn", !vfo_screen_draw_entry(0, 0, &font_roboto20));
+    vfo_screen_leave();
+    ui_unit_run();
+    CHECK("vfo_screen_leave(): the channel screen", on("channel") && !vfo_screen_is_home());
+    vfo_screen_show();
+    ui_unit_run();
+    CHECK("vfo_screen_show(): the VFO", on("vfo") && vfo_screen_is_home());
+}
+
+
+typedef struct {
+    const char *name;
+    void (*run)(void);
+} scenario_t;
+
+static const scenario_t scenarios[] = {
+    {"channel_shown", channel_shown},
+    {"channel_number", channel_number},
+    {"channel_up_down", channel_up_down},
+    {"channel_zone", channel_zone},
+    {"channel_zone_last_past_end", channel_zone_last_past_end},
+    {"channel_modes", channel_modes},
+    {"channel_for_now", channel_for_now},
+    {"channel_vfo_toggle", channel_vfo_toggle},
+    {"channel_menus", channel_menus},
+    {"channel_ptt", channel_ptt},
+    {"channel_notice", channel_notice},
+    {"channel_shortcuts", channel_shortcuts},
+    {"channel_ysf", channel_ysf},
+    {"channel_talk_groups", channel_talk_groups},
+    {"channel_calls", channel_calls},
+    {"channel_recent", channel_recent},
+    {"channel_distance", channel_distance},
+    {"channel_sorted_return", channel_sorted_return},
+    {"channel_scan", channel_scan},
+    {"channel_keep_over_menus", channel_keep_over_menus},
+    {"channel_api", channel_api},
+    {"channel_scan_limits", channel_scan_limits},
+    {"vfo_shown", vfo_shown},
+    {"vfo_type", vfo_type},
+    {"vfo_reject", vfo_reject},
+    {"vfo_back_deletes_digit", vfo_back_deletes_digit},
+    {"vfo_step", vfo_step},
+    {"vfo_a_b", vfo_a_b},
+    {"vfo_saved", vfo_saved},
+    {"vfo_keys", vfo_keys},
+    {"vfo_swap", vfo_swap},
+    {"vfo_menus", vfo_menus},
+    {"vfo_calls", vfo_calls},
+    {"vfo_scan", vfo_scan},
+    {"vfo_tone_scan", vfo_tone_scan},
+    {"vfo_tone_scan_wrap", vfo_tone_scan_wrap},
+    {"vfo_api", vfo_api},
+};
+
+int main(int argc, char **argv)
+{
+    if (getenv("HOME_SCREENS_DUMP")) {
+        atexit(dump_shown);
+    }
+    if (argc != 2) {
+        printf("usage: home_screens <scenario>\n");
+        return 2;
+    }
+    for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
+        if (strcmp(argv[1], scenarios[i].name) == 0) {
+            scenarios[i].run();
+            if (failures) {
+                printf("%d check(s) failed in %s\n", failures, argv[1]);
+                return 1;
+            }
+            printf("ok %s\n", argv[1]);
+            return 0;
+        }
+    }
+    printf("no scenario %s\n", argv[1]);
+    return 2;
+}

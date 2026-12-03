@@ -1,0 +1,372 @@
+// The editor screens' tests: checks, keys, the screen as text, the codeplug fixture, and main() (argv[1]: the scenario).
+#include <stdlib.h>
+
+#include "harness.h"
+#include "widgets.h"
+
+int failures;
+const int16_t *beep;
+
+void check(const char *what, bool ok)
+{
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        failures++;
+    }
+}
+
+void check_int(const char *what, long got, long want)
+{
+    if (got != want) {
+        printf("FAIL %s: is %ld, expected %ld\n", what, got, want);
+        failures++;
+    }
+}
+
+void check_str(const char *what, const char *got, const char *want)
+{
+    if ((got == NULL) || (strcmp(got, want) != 0)) {
+        printf("FAIL %s: is \"%s\", expected \"%s\"\n  on the screen:", what, got ? got : "(none)", want);
+        for (int i = 0; i < shown_count; i++) {
+            printf(" [%s]", shown[i].text);
+        }
+        printf("\n");
+        failures++;
+    }
+}
+
+/* ---- keys ---- */
+
+static void send(ui_event_type_t type, uint8_t key, uint8_t modifiers, bool long_press)
+{
+    ui_event_t ev = {.type = type, .key = key, .modifiers = modifiers, .long_press = long_press};
+
+    beep = ui_unit_event(&ev);
+}
+
+void press(uint8_t key) { send(UI_EVENT_KEY_PRESS, key, 0, false); }
+void release(uint8_t key) { send(UI_EVENT_KEY_RELEASE, key, 0, false); }
+void repeat(uint8_t key) { send(UI_EVENT_KEY_REPEAT, key, 0, false); }
+
+void tap(uint8_t key)
+{
+    press(key);
+    release(key);
+}
+
+void sk2_tap(uint8_t key)
+{
+    send(UI_EVENT_KEY_PRESS, key, UI_MODIFIER_SK2, false);
+    send(UI_EVENT_KEY_RELEASE, key, UI_MODIFIER_SK2, false);
+}
+
+void hold(uint8_t key)
+{
+    press(key);
+    send(UI_EVENT_KEY_LONG, key, 0, false);
+    send(UI_EVENT_KEY_RELEASE, key, 0, true);
+}
+
+void rotary(int steps)
+{
+    ui_event_t ev = {.type = UI_EVENT_ROTARY, .steps = (int16_t)steps};
+
+    beep = ui_unit_event(&ev);
+}
+
+void timer(void)
+{
+    ui_event_t ev = {.type = UI_EVENT_TIMER};
+
+    if (ui_unit_timer_running()) {
+        ui_timer_stop();
+        beep = ui_unit_event(&ev);
+    }
+}
+
+uint8_t digit_key(int digit)
+{
+    static const uint8_t keys[10] = {UI_KEY_0, UI_KEY_1, UI_KEY_2, UI_KEY_3, UI_KEY_4,
+                                     UI_KEY_5, UI_KEY_6, UI_KEY_7, UI_KEY_8, UI_KEY_9};
+
+    return keys[digit % 10];
+}
+
+void type(const char *keys)
+{
+    for (; *keys; keys++) {
+        tap((*keys == '*') ? UI_KEY_STAR : ((*keys == '#') ? UI_KEY_HASH : digit_key(*keys - '0')));
+    }
+}
+
+/* ---- the screen ---- */
+
+void screen(void)
+{
+    shown_count = 0;
+    ui_unit_draw();
+}
+
+bool screen_has(const char *text)
+{
+    for (int i = 0; i < shown_count; i++) {
+        if (strcmp(shown[i].text, text) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The list row a text is on (list_view_draw_row()); -1: not in the rows
+static int row_of(const shown_t *s)
+{
+    if ((s->y < LIST_VIEW_TOP) || (s->y >= LIST_VIEW_TOP + (LIST_VIEW_ROWS * LIST_VIEW_ROW_HEIGHT))) {
+        return -1;
+    }
+    return (s->y - LIST_VIEW_TOP) / LIST_VIEW_ROW_HEIGHT;
+}
+
+const char *screen_value(const char *label)
+{
+    for (int i = 0; i < shown_count; i++) {
+        int row = row_of(&shown[i]);
+
+        if ((row < 0) || (shown[i].align != FONT_ALIGN_LEFT) || (strcmp(shown[i].text, label) != 0)) {
+            continue;
+        }
+        // The value is drawn before the name, on the same row
+        for (int j = i - 1; j >= 0; j--) {
+            if (row_of(&shown[j]) == row) {
+                return shown[j].text;
+            }
+        }
+        return "";
+    }
+    return NULL;
+}
+
+const char *screen_title(void)
+{
+    for (int i = 0; i < shown_count; i++) {
+        if ((shown[i].y < WIDGET_STATUS_BAR_HEIGHT) && (shown[i].align == FONT_ALIGN_LEFT)) {
+            return shown[i].text;
+        }
+    }
+    return "";
+}
+
+static const char *soft(font_align_t align)
+{
+    const char *found = "";
+
+    for (int i = 0; i < shown_count; i++) {
+        if ((shown[i].y > WIDGET_BOTTOM_BAR_TOP) && (shown[i].align == align)) {
+            found = shown[i].text; // the last drawn: a notice's keys over the screen's
+        }
+    }
+    return found;
+}
+
+const char *soft_left(void) { return soft(FONT_ALIGN_LEFT); }
+const char *soft_right(void) { return soft(FONT_ALIGN_RIGHT); }
+
+void screen_dump(void)
+{
+    for (int i = 0; i < shown_count; i++) {
+        printf("  shown x %d y %d align %d \"%s\"\n", (int)shown[i].x, (int)shown[i].y, (int)shown[i].align,
+               shown[i].text);
+    }
+}
+
+/* ---- the codeplug ---- */
+
+static uint8_t *before;
+
+void flash_snapshot(void)
+{
+    if (!before) {
+        before = malloc(FLASH_STUB_SIZE);
+    }
+    memcpy(before, flash_stub_image(), FLASH_STUB_SIZE);
+}
+
+bool flash_changed_only(uint32_t start, uint32_t length, int *count)
+{
+    const uint8_t *now = flash_stub_image();
+    bool only = true;
+    int changed = 0;
+
+    for (uint32_t a = 0; a < FLASH_STUB_SIZE; a++) {
+        if (now[a] != before[a]) {
+            changed++;
+            if ((a < start) || (a >= start + length)) {
+                if (only) {
+                    printf("  first octet changed outside 0x%X + %u: 0x%X (0x%02X -> 0x%02X)\n", (unsigned)start,
+                           (unsigned)length, (unsigned)a, before[a], now[a]);
+                }
+                only = false;
+            }
+        }
+    }
+    if (count) {
+        *count = changed;
+    }
+    return only;
+}
+
+bool flash_byte_changed(uint32_t address)
+{
+    return flash_stub_image()[address] != before[address];
+}
+
+uint8_t flash_byte(uint32_t address)
+{
+    return flash_stub_image()[address];
+}
+
+static void set_name(char *name, const char *text)
+{
+    memset(name, 0xFF, CODEPLUG_NAME_LENGTH);
+    memcpy(name, text, strlen(text));
+}
+
+codeplug_channel_t fm_test_channel(const char *name, uint32_t rx, uint32_t tx)
+{
+    codeplug_channel_t c;
+
+    memset(&c, 0, sizeof(c));
+    set_name(c.name, name);
+    c.rx_freq = rx;
+    c.tx_freq = tx;
+    c.mode = CODEPLUG_MODE_FM;
+    c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
+    c.rx_signaling = 0x00;
+    c.arts_interval = 0x16;
+    c.encrypt = 0x00; // the CPS's "no channel DMR ID" (DMR_ID_DEFAULT of channel_details.c)
+    c.sql = 10;
+    return c;
+}
+
+codeplug_channel_t dmr_test_channel(const char *name, uint32_t rx, uint32_t tx)
+{
+    codeplug_channel_t c = fm_test_channel(name, rx, tx);
+
+    c.mode = CODEPLUG_MODE_DMR;
+    c.tx_colour = 1;
+    c.contact = 1;
+    return c;
+}
+
+void put_contact(int index, const char *name, uint32_t id, uint8_t call_type, uint8_t ts_override)
+{
+    codeplug_contact_t c;
+
+    memset(&c, 0, sizeof(c));
+    set_name(c.name, name);
+    c.id = id;
+    c.call_type = call_type;
+    c.ts_override = ts_override;
+    codeplug_save_contact(index, &c);
+}
+
+// The DTMF contacts are in the EEPROM part from 0x2F88, 32 octets: the name, the code (0 - 15, 0xFF after it)
+void put_dtmf_contact(int index, const char *name, const char *code)
+{
+    codeplug_dtmf_contact_t c;
+
+    set_name(c.name, name);
+    memset(c.code, 0xFF, sizeof(c.code));
+    for (int i = 0; code[i] && (i < CODEPLUG_DTMF_CODE_LENGTH); i++) {
+        c.code[i] = (uint8_t)((code[i] == '*') ? 14 : ((code[i] == '#') ? 15 : (code[i] - '0')));
+    }
+    flash_stub_put(0x2F88 + (uint32_t)(index - 1) * 32u, &c, sizeof(c));
+}
+
+void codeplug_fixture(void)
+{
+    codeplug_channel_t c;
+
+    flash_stub_erase();
+    codeplug_init();
+
+    c = fm_test_channel("Simplex FM", 14652000, 14652000);
+    codeplug_write_new_channel(&c); // 1
+    c = dmr_test_channel("Repeater DMR", 43910000, 43010000);
+    c.libre_dmr_power = 3;
+    c.tot = 4;
+    codeplug_write_new_channel(&c); // 2
+    c = fm_test_channel("Neighbour", 14550000, 14490000);
+    c.rx_tone = 885; // CTCSS 88.5 Hz
+    codeplug_write_new_channel(&c); // 3
+
+    // Contacts: TG 91, TG 3100 (in the RX group list), a private call with a TS2 override
+    put_contact(1, "World", 91, CODEPLUG_CALL_GROUP, CODEPLUG_CONTACT_NO_TS_OVERRIDE);
+    put_contact(2, "USA", 3100, CODEPLUG_CALL_GROUP, CODEPLUG_CONTACT_NO_TS_OVERRIDE);
+    put_contact(3, "Bob", 1234567, CODEPLUG_CALL_PRIVATE, CODEPLUG_CONTACT_TS2);
+
+    // RX group list 1 "Local" holding contact 2; the CPS writes 0 as the length of the lists not in use
+    uint8_t lengths[CODEPLUG_RX_GROUPS_MAX] = {1};
+    codeplug_rx_group_t group;
+
+    memset(&group, 0, sizeof(group));
+    set_name(group.name, "Local");
+    group.contacts[0] = 2;
+    flash_stub_put(0x20000 + 0x8D620, lengths, sizeof(lengths));
+    flash_stub_put(0x20000 + 0x8D6A0, &group, 80);
+
+    // APRS configuration 1 "APRS1" (magic 0x4152)
+    codeplug_aprs_config_t aprs;
+
+    memset(&aprs, 0, sizeof(aprs));
+    memcpy(aprs.name, "APRS1\xFF\xFF\xFF", 8);
+    aprs.magic[0] = 0x52;
+    aprs.magic[1] = 0x41;
+    flash_stub_put(0x1588, &aprs, sizeof(aprs));
+
+    put_dtmf_contact(1, "Gate", "12*#");
+    put_dtmf_contact(2, "Node", "4567");
+
+    codeplug_set_dmr_id(2345678);
+    codeplug_init(); // the tables again, as at start
+
+    // The VFOs: A on 145.000 FM, B on 433.000 DMR
+    fake_vfos[0] = fm_test_channel("", 14500000, 14500000);
+    memset(fake_vfos[0].name, 0xFF, CODEPLUG_NAME_LENGTH);
+    fake_vfos[0].not_in_codeplug_flag = 0x01;
+    fake_vfos[1] = dmr_test_channel("", 43300000, 43300000);
+    memset(fake_vfos[1].name, 0xFF, CODEPLUG_NAME_LENGTH);
+    fake_vfos[1].not_in_codeplug_flag = 0x03;
+    codeplug_write_vfo(0, &fake_vfos[0]);
+    codeplug_write_vfo(1, &fake_vfos[1]);
+}
+
+/* ---- main ---- */
+
+static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
+                                           contacts_scenarios};
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        printf("usage: editors <scenario>\n");
+        return 2;
+    }
+    for (unsigned t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
+        for (const scenario_t *s = tables[t]; s->name; s++) {
+            if (strcmp(s->name, argv[1]) == 0) {
+                fakes_reset();
+                codeplug_fixture();
+                ui_unit_reset(&fake_home);
+                flash_stub_writes = 0;
+                s->run();
+                if (failures) {
+                    screen();
+                    screen_dump();
+                }
+                return failures ? 1 : 0;
+            }
+        }
+    }
+    printf("FAIL no scenario %s\n", argv[1]);
+    return 2;
+}

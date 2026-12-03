@@ -1,0 +1,133 @@
+// The editor screens' tests (tests/editors): the real screens, UI framework, widgets, fonts and codeplug on the PC.
+#ifndef EDITORS_HARNESS_H
+#define EDITORS_HARNESS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "codeplug.h"
+#include "font.h"
+#include "lockouts.h"
+#include "sound.h"
+#include "ui.h"
+
+/* ---- the flash (flash_stub.c) ---- */
+#define FLASH_STUB_SIZE 0x100000
+void flash_stub_erase(void);
+void flash_stub_put(uint32_t address, const void *data, uint32_t length);
+const uint8_t *flash_stub_image(void);
+void flash_stub_power_off(void); // the power off savers, as power.c does
+extern bool flash_stub_fails;
+extern int flash_stub_writes;
+
+/* ---- the text on the screen (font_unit.c) ---- */
+typedef struct {
+    int32_t x;
+    int32_t y;
+    font_align_t align;
+    char text[64];
+} shown_t;
+#define SHOWN_MAX 512
+extern shown_t shown[SHOWN_MAX];
+extern int shown_count;
+
+/* ---- the UI framework (ui_unit.c) ---- */
+void ui_unit_reset(const ui_screen_t *home);
+const int16_t *ui_unit_event(const ui_event_t *ev);
+bool ui_unit_timer_running(void);
+void ui_unit_draw(void);
+bool ui_unit_notice(text_id_t *line1, const char **line2);
+int ui_unit_depth(void);
+
+/* ---- checks (harness.c) ---- */
+extern int failures;
+void check(const char *what, bool ok);
+void check_int(const char *what, long got, long want);
+void check_str(const char *what, const char *got, const char *want);
+
+/* ---- keys: each event through the UI step; beep: the key beep the last one played (NULL: none) ---- */
+extern const int16_t *beep;
+void press(uint8_t key);
+void release(uint8_t key);
+void tap(uint8_t key);      // press and release
+void sk2_tap(uint8_t key);  // with SK2 held
+void hold(uint8_t key);     // press, long press, release
+void repeat(uint8_t key);   // an auto repeat (held)
+void rotary(int steps);
+void timer(void);           // the screen's timer is due
+void type(const char *keys); // digits, '*' and '#' tapped
+uint8_t digit_key(int digit);
+
+/* ---- the screen as drawn ---- */
+void screen(void); // draws the screen on top, the text list from it
+bool screen_has(const char *text);
+const char *screen_value(const char *label); // the value of the list row named label; NULL: no such row
+const char *screen_title(void);
+const char *soft_left(void); // "" when none
+const char *soft_right(void);
+void screen_dump(void);      // on failure: what was drawn
+
+/* ---- the codeplug ---- */
+#define CHANNEL_RECORD(n) (0x3790u + ((uint32_t)(n) - 1u) * 56u) // channels 1 - 128: the EEPROM part's bank
+#define VFO_RECORD(v)     (0x7590u + (uint32_t)(v) * 56u)
+void flash_snapshot(void);
+// The octets changed since flash_snapshot() all within [start, start + length); count: how many changed
+bool flash_changed_only(uint32_t start, uint32_t length, int *count);
+bool flash_byte_changed(uint32_t address);
+uint8_t flash_byte(uint32_t address);
+void codeplug_fixture(void); // channels 1 - 3, the VFOs, contacts, DTMF contacts, an RX group list, an APRS config
+codeplug_channel_t fm_test_channel(const char *name, uint32_t rx, uint32_t tx);
+codeplug_channel_t dmr_test_channel(const char *name, uint32_t rx, uint32_t tx);
+void put_contact(int index, const char *name, uint32_t id, uint8_t call_type, uint8_t ts_override);
+void put_dtmf_contact(int index, const char *name, const char *code);
+
+/* ---- the fakes (fakes.c) ---- */
+extern const ui_screen_t fake_home;
+void home_channel(int number); // the channel screen at home on channel number
+void home_vfo(int vfo);        // the VFO screen at home on VFO vfo
+codeplug_channel_t *home_channel_edit(void);
+extern codeplug_channel_t fake_vfos[2];
+extern int fake_vfo_saves;
+extern int fake_vfo_shown;
+extern int fake_vfo_left;
+extern int fake_tone_scan;
+extern int fake_zone_changed;
+extern int fake_zone_list_channel;
+extern bool fake_dual_watch;
+extern int fake_dual_watch_sets;
+extern lockout_t fake_lockout;
+extern bool fake_lockout_fails;
+extern int fake_settings_saves;
+extern bool fake_settings_dirty;
+extern uint32_t fake_tx_id;
+extern bool fake_tx_private;
+extern int fake_tx_sets;
+extern int fake_tx_timeslot;
+extern int fake_own_id;
+extern bool fake_dtmf_ok;
+extern uint8_t fake_dtmf[CODEPLUG_DTMF_CODE_LENGTH];
+extern int fake_dtmf_sends;
+extern uint16_t fake_nxdn_id;
+extern int fake_nxdn_sets;
+extern uint32_t fake_gateway;
+extern int fake_gateway_sets;
+extern bool fake_ysf_ok;
+extern int fake_ysf_sends;
+extern uint8_t fake_ysf_code[CODEPLUG_DTMF_CODE_LENGTH];
+extern int fake_quick_key_contact;
+extern const int16_t *fake_sound; // sound_play() outside the key beeps
+void fakes_reset(void);
+
+/* ---- the scenarios of each file ---- */
+typedef struct {
+    const char *name;
+    void (*run)(void);
+} scenario_t;
+extern const scenario_t channel_details_scenarios[];
+extern const scenario_t quick_menu_scenarios[];
+extern const scenario_t number_entry_scenarios[];
+extern const scenario_t contacts_scenarios[];
+
+#endif

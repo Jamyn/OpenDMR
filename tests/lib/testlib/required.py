@@ -80,6 +80,8 @@ REQUIRED = {
         "PTT through the task",
     'tests/m17/test_m17_rx.py':
         'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
+    'tests/editors/test_editors.py':
+        'channel details, quick menus, number entry and contacts: what they show and what each save writes',
 }
 
 

@@ -1,0 +1,784 @@
+// The channel details (src/app/channel_details.c; docs/manual.en.md "Channel details"): the channel of the home
+// screen edited row by row; the menu key saves into the codeplug and goes home, the back key leaves without saving.
+// The fixture's channel 2 is DMR (439.1 / 430.1 MHz, CC 1, power 3, TOT 4), channel 1 FM simplex, channel 3 FM.
+#include <stddef.h>
+
+#include "harness.h"
+#include "channel_details.h"
+#include "tones.h"
+#include "widgets.h"
+
+enum { // the rows, in the screen's order (channel_details.c ITEM_x)
+    NAME, RX, TX, MODE, DMR_ID, COLOUR_CODE, TIMESLOT, TG_LIST, CONTACT, RX_CSS, TX_CSS, BANDWIDTH, STEP, TOT,
+    RX_ONLY, ZONE_SKIP, ALL_SKIP, VOX, POWER, SQUELCH, BEEP, ECO, TA_TS1, TA_TS2, APRS, FORCE_DMO, ROWS
+};
+
+#define OFF(field) ((uint32_t)offsetof(codeplug_channel_t, field))
+
+static int at; // the row selected
+
+static codeplug_channel_t stored(int number)
+{
+    codeplug_channel_t c;
+
+    codeplug_get_channel(number, &c);
+    return c;
+}
+
+static void open_channel(int number)
+{
+    home_channel(number);
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    flash_snapshot();
+    flash_stub_writes = 0;
+}
+
+static void go(int row)
+{
+    for (; at < row; at++) {
+        tap(UI_KEY_DOWN);
+    }
+    for (; at > row; at--) {
+        tap(UI_KEY_UP);
+    }
+}
+
+static void right(int n)
+{
+    for (int i = 0; i < n; i++) {
+        tap(UI_KEY_RIGHT);
+    }
+}
+
+static void left(int n)
+{
+    for (int i = 0; i < n; i++) {
+        tap(UI_KEY_LEFT);
+    }
+}
+
+static const char *value(const char *label)
+{
+    screen();
+    return screen_value(label);
+}
+
+static bool on_details(void)
+{
+    return ui_top_screen() == &channel_details_screen;
+}
+
+// Saved with the menu key: home, and only the octets [from, from + length) of the channel's record changed
+static void save_only(const char *what, int number, uint32_t from, uint32_t length)
+{
+    char label[96];
+    int count = 0;
+
+    press(UI_KEY_GREEN);
+    release(UI_KEY_GREEN);
+    snprintf(label, sizeof(label), "%s: the menu key goes home", what);
+    check(label, ui_unit_depth() == 1);
+    snprintf(label, sizeof(label), "%s: only the edited octets of channel %d written", what, number);
+    check(label, flash_changed_only(CHANNEL_RECORD(number) + from, length, &count));
+    snprintf(label, sizeof(label), "%s: something written", what);
+    check(label, count > 0);
+}
+
+/* ---- what is shown ---- */
+
+static void rows_shown(void)
+{
+    open_channel(2);
+    screen();
+    check_str("title", screen_title(), text(TEXT_CHANNEL_DETAILS));
+    check("position 1/26", screen_has("1/26"));
+    check_str("name", screen_value(text(TEXT_NAME)), "Repeater DMR");
+    check_str("rx", screen_value(text(TEXT_RX)), "439.10000MHz");
+    check_str("tx", screen_value(text(TEXT_TX)), "430.10000MHz");
+    check_str("mode", screen_value(text(TEXT_MODE)), "DMR");
+    check_str("no channel DMR ID", screen_value(text(TEXT_DMR_ID)), text(TEXT_NONE));
+    check_str("nothing changed: no OK", soft_left(), "");
+    check_str("nothing changed: Back", soft_right(), text(TEXT_UI_BACK));
+
+    go(COLOUR_CODE);
+    check_str("colour code", value(text(TEXT_COLOUR_CODE)), "1");
+    check_str("timeslot", screen_value(text(TEXT_TIMESLOT)), "1");
+    check_str("no TG list", screen_value(text(TEXT_TG_LIST)), text(TEXT_NONE));
+    check_str("contact by name", screen_value(text(TEXT_CONTACT)), "World");
+    go(BANDWIDTH);
+    check_str("DMR: tones not used", value("Rx CTCSS"), text(TEXT_N_A));
+    check_str("DMR: no bandwidth choice", screen_value(text(TEXT_BANDWIDTH)), text(TEXT_N_A));
+    go(TOT);
+    check_str("TOT in 15 s units", value(text(TEXT_TOT)), "60s");
+    check_str("step", screen_value(text(TEXT_STEPFREQ)), "2.50kHz");
+    check_str("rx only", screen_value(text(TEXT_RX_ONLY)), text(TEXT_NO));
+    go(SQUELCH);
+    check_str("power level 3", value(text(TEXT_CHANNEL_POWER)), bottom_bar_power_label(2));
+    check_str("DMR: no squelch", screen_value(text(TEXT_SQUELCH)), text(TEXT_N_A));
+    check_str("beep on", screen_value(text(TEXT_BEEP)), text(TEXT_YES));
+    check_str("eco on", screen_value(text(TEXT_ECO)), text(TEXT_YES));
+    check_str("vox off", screen_value(text(TEXT_VOX)), text(TEXT_OFF));
+    go(FORCE_DMO);
+    screen();
+    check("position 26/26", screen_has("26/26"));
+    check_str("talker alias TS1 off", screen_value(text(TEXT_TRANSMITTALKERALIASTS1)), text(TEXT_OFF));
+    check_str("DMR: no APRS", screen_value(text(TEXT_APRS)), text(TEXT_N_A));
+    check_str("force DMO off", screen_value(text(TEXT_DMR_FORCE_DMO)), text(TEXT_NO));
+    tap(UI_KEY_DOWN);
+    screen();
+    check("DOWN on the last row: the first", screen_has("1/26"));
+    tap(UI_KEY_UP);
+    screen();
+    check("UP on the first row: the last", screen_has("26/26"));
+    check_int("looking writes nothing", flash_stub_writes, 0);
+}
+
+static void fm_rows_shown(void)
+{
+    open_channel(3);
+    screen();
+    check_str("FM: no DMR ID", screen_value(text(TEXT_DMR_ID)), text(TEXT_N_A));
+    check_str("FM: no colour code", screen_value(text(TEXT_COLOUR_CODE)), text(TEXT_N_A));
+    check_str("FM: no timeslot", screen_value(text(TEXT_TIMESLOT)), text(TEXT_N_A));
+    go(RX_CSS);
+    check_str("FM: the receive CTCSS", value("Rx CTCSS"), "88.5Hz");
+    check_str("FM: no transmit tone", screen_value("Tx CTCSS"), text(TEXT_NONE));
+    check_str("FM: 12.5 kHz", screen_value(text(TEXT_BANDWIDTH)), "12.5kHz");
+    check_str("FM: no TG list", screen_value(text(TEXT_TG_LIST)), text(TEXT_N_A));
+    home_channel_edit()->tx_tone = TONES_DCS | 0x023;
+    check_str("a DCS code", value("Tx DCS"), "D023N");
+    go(SQUELCH);
+    check_str("FM: squelch 10 is 45 %", value(text(TEXT_SQUELCH)), "45%");
+    check_str("power from the settings", screen_value(text(TEXT_CHANNEL_POWER)), text(TEXT_FROM_MASTER));
+    go(APRS);
+    check_str("FM: no APRS configuration", value(text(TEXT_APRS)), text(TEXT_NONE));
+    check_str("FM: no talker alias", screen_value(text(TEXT_TRANSMITTALKERALIASTS2)), text(TEXT_N_A));
+    check_str("FM: no force DMO", screen_value(text(TEXT_DMR_FORCE_DMO)), text(TEXT_N_A));
+    go(TOT);
+    check_str("TOT off", value(text(TEXT_TOT)), text(TEXT_OFF));
+}
+
+/* ---- save and back ---- */
+
+static void save_colour_code(void)
+{
+    open_channel(2);
+    go(COLOUR_CODE);
+    right(2);
+    check_str("colour code 3", value(text(TEXT_COLOUR_CODE)), "3");
+    check_str("changed: OK", soft_left(), text(TEXT_UI_OK));
+    check_str("changed: Cancel", soft_right(), text(TEXT_UI_CANCEL));
+    check_int("nothing written before OK", flash_stub_writes, 0);
+    save_only("colour code", 2, OFF(tx_colour), 1);
+    check_int("colour code saved", stored(2).tx_colour, 3);
+}
+
+static void back_writes_nothing(void)
+{
+    codeplug_channel_t was = stored(2);
+
+    open_channel(2);
+    go(COLOUR_CODE);
+    right(3);
+    go(TOT);
+    left(2);
+    go(POWER);
+    right(1);
+    tap(UI_KEY_RED); // Cancel
+    check("back: the details left", !on_details() && (ui_unit_depth() == 1));
+    check_int("back: nothing written", flash_stub_writes, 0);
+    check("back: the codeplug as before", flash_changed_only(0, 0, NULL));
+    check("back: the home screen's channel put back", memcmp(home_channel_edit(), &was, 56) == 0);
+
+    open_channel(2);
+    go(COLOUR_CODE);
+    right(1);
+    hold(UI_KEY_RED); // held: home
+    check("held back: home", ui_unit_depth() == 1);
+    check_int("held back: nothing written", flash_stub_writes, 0);
+    check("held back: put back", memcmp(home_channel_edit(), &was, 56) == 0);
+}
+
+static void ok_without_change(void)
+{
+    open_channel(2);
+    go(COLOUR_CODE);
+    right(1);
+    left(1);
+    screen();
+    check_str("changed back: Back again", soft_right(), text(TEXT_UI_BACK));
+    press(UI_KEY_GREEN);
+    check("OK: home", ui_unit_depth() == 1);
+    check_int("OK with nothing changed writes nothing", flash_stub_writes, 0);
+}
+
+/* ---- value limits ---- */
+
+static void colour_code_limits(void)
+{
+    open_channel(2);
+    go(COLOUR_CODE);
+    left(3);
+    check_str("colour code stops at 0", value(text(TEXT_COLOUR_CODE)), "0");
+    right(20);
+    check_str("colour code stops at 15", value(text(TEXT_COLOUR_CODE)), "15");
+    rotary(-3);
+    check_str("the knob: 3 down", value(text(TEXT_COLOUR_CODE)), "12");
+    repeat(UI_KEY_RIGHT);
+    check_str("held RIGHT: one up", value(text(TEXT_COLOUR_CODE)), "13");
+    save_only("colour code limits", 2, OFF(tx_colour), 1);
+    check_int("colour code 13 saved", stored(2).tx_colour, 13);
+}
+
+static void squelch_limits(void)
+{
+    open_channel(1);
+    go(SQUELCH);
+    left(15);
+    check_str("squelch 0: the settings' one", value(text(TEXT_SQUELCH)), text(TEXT_FROM_MASTER));
+    right(1);
+    check_str("squelch 1: 0 %", value(text(TEXT_SQUELCH)), "0%");
+    right(40);
+    check_str("squelch stops at 21: 100 %", value(text(TEXT_SQUELCH)), "100%");
+    save_only("squelch", 1, OFF(sql), 1);
+    check_int("squelch 21 saved", stored(1).sql, 21);
+
+    open_channel(2);
+    go(SQUELCH);
+    right(3);
+    check_int("DMR: the squelch does not change", home_channel_edit()->sql, 10);
+}
+
+static void power_limits(void)
+{
+    open_channel(2);
+    go(POWER);
+    right(20);
+    check_str("power stops at 10: user power", value(text(TEXT_CHANNEL_POWER)), bottom_bar_power_label(9));
+    left(20);
+    check_str("power 0: the settings' one", value(text(TEXT_CHANNEL_POWER)), text(TEXT_FROM_MASTER));
+    right(1);
+    check_str("power 1: the lowest", value(text(TEXT_CHANNEL_POWER)), bottom_bar_power_label(0));
+    save_only("power", 2, OFF(libre_dmr_power), 1);
+    check_int("power 1 saved", stored(2).libre_dmr_power, 1);
+}
+
+static void tot_limits(void)
+{
+    open_channel(2);
+    go(TOT);
+    left(10);
+    check_str("TOT stops at 0: off", value(text(TEXT_TOT)), text(TEXT_OFF));
+    right(300);
+    check_str("TOT stops at 255 (3825 s)", value(text(TEXT_TOT)), "3825s");
+    save_only("TOT", 2, OFF(tot), 1);
+    check_int("TOT 255 saved", stored(2).tot, 255);
+}
+
+static void step_limits(void)
+{
+    open_channel(1);
+    go(STEP);
+    left(1);
+    check_str("step stops at the first", value(text(TEXT_STEPFREQ)), "2.50kHz");
+    right(1);
+    check_str("step 5 kHz", value(text(TEXT_STEPFREQ)), "5.00kHz");
+    right(10);
+    check_str("step stops at 50 kHz", value(text(TEXT_STEPFREQ)), "50.00kHz");
+    save_only("step", 1, OFF(vfo_flag5), 1);
+    check_int("step 7 in the high nibble", stored(1).vfo_flag5 >> 4, 7);
+}
+
+/* ---- the channel DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval, encrypt (codeplug.h) ---- */
+
+static void dmr_id_round_trip(void)
+{
+    open_channel(2);
+    go(DMR_ID);
+    type("3101234");
+    screen();
+    check("typing: the label of the entry", screen_has(text(TEXT_DMR_ID)));
+    check_str("typing: OK", soft_left(), text(TEXT_UI_OK));
+    check_str("typing: LEFT deletes", soft_right(), text(TEXT_UI_DELETE));
+    press(UI_KEY_GREEN); // the menu key takes the number
+    release(UI_KEY_GREEN);
+    check("the number taken: still on the details", on_details());
+    check_str("the channel DMR ID shown", value(text(TEXT_DMR_ID)), "3101234");
+    save_only("DMR ID", 2, OFF(libre_dmr_flag1), 4);
+    check("flag 0x80 set", (flash_byte(CHANNEL_RECORD(2) + OFF(libre_dmr_flag1)) & 0x80) != 0);
+    check_int("rx_signaling: bits 23 - 16", flash_byte(CHANNEL_RECORD(2) + OFF(rx_signaling)), 0x2F);
+    check_int("arts_interval: bits 15 - 8", flash_byte(CHANNEL_RECORD(2) + OFF(arts_interval)), 0x52);
+    check_int("encrypt: bits 7 - 0", flash_byte(CHANNEL_RECORD(2) + OFF(encrypt)), 0x32);
+    codeplug_init(); // read back as at start
+    codeplug_channel_t c = stored(2);
+    check_int("the channel DMR ID read back", (long)codeplug_channel_dmr_id(&c), 3101234);
+
+    // 0: none again, the default bytes 0x001600
+    open_channel(2);
+    go(DMR_ID);
+    type("0");
+    press(UI_KEY_GREEN);
+    check_str("0: no channel DMR ID", value(text(TEXT_DMR_ID)), text(TEXT_NONE));
+    save_only("DMR ID 0", 2, OFF(libre_dmr_flag1), 4);
+    c = stored(2);
+    check_int("0: flag 0x80 cleared", c.libre_dmr_flag1 & 0x80, 0);
+    check("0: the default bytes", (c.rx_signaling == 0x00) && (c.arts_interval == 0x16) && (c.encrypt == 0x00));
+}
+
+static void dmr_id_limits(void)
+{
+    open_channel(2);
+    go(DMR_ID);
+    type("16777215"); // the 8th digit sets it
+    check_str("16777215 taken", value(text(TEXT_DMR_ID)), "16777215");
+    check("taken: the ack beep", beep == SOUND_ACK);
+    type("16777216");
+    check("16777216 refused: the error beep", beep == SOUND_ERROR);
+    screen();
+    check("refused: still typing", screen_has(text(TEXT_UI_DELETE)));
+    check_int("refused: the ID kept", (long)codeplug_channel_dmr_id(home_channel_edit()), 16777215);
+    tap(UI_KEY_6); // the last digit again: refused again
+    tap(UI_KEY_LEFT);
+    tap(UI_KEY_LEFT);
+    type("09"); // 1677709
+    press(UI_KEY_GREEN);
+    check_str("LEFT deletes a digit", value(text(TEXT_DMR_ID)), "1677709");
+    type("55");
+    tap(UI_KEY_RED); // cancels the typing, not the screen
+    check("the right key cancels the typing", on_details());
+    check_str("cancelled typing: the ID kept", value(text(TEXT_DMR_ID)), "1677709");
+    save_only("DMR ID limits", 2, OFF(libre_dmr_flag1), 4);
+    codeplug_channel_t c = stored(2);
+    check_int("1677709 saved", (long)codeplug_channel_dmr_id(&c), 1677709);
+
+    open_channel(1); // FM: no DMR ID to type
+    go(DMR_ID);
+    type("123");
+    screen();
+    check("FM: digits type no DMR ID", !screen_has(text(TEXT_UI_DELETE)));
+    check_int("FM: nothing set", (long)codeplug_channel_dmr_id(home_channel_edit()), 0);
+}
+
+/* ---- frequencies ---- */
+
+static void frequencies(void)
+{
+    open_channel(1);
+    go(RX);
+    tap(UI_KEY_0);
+    screen();
+    check("no frequency below 100 MHz: 0 types nothing", !screen_has(text(TEXT_UI_DELETE)));
+    type("1445"); // 144.5 MHz, the menu key fills the rest with zeros
+    screen();
+    check("Rx typed: MHz shown", screen_has("MHz"));
+    check("Rx typed: its label", screen_has(text(TEXT_UI_RX)));
+    press(UI_KEY_GREEN);
+    check_str("Rx 144.50000 MHz", value(text(TEXT_RX)), "144.50000MHz");
+    type("9"); // 900 MHz: out of the bands
+    tap(UI_KEY_GREEN);
+    check("out of band: the error beep", beep == SOUND_ERROR);
+    tap(UI_KEY_RED);
+    check_str("out of band: Rx kept", value(text(TEXT_RX)), "144.50000MHz");
+    go(TX);
+    type("14460000"); // the 8th digit sets it
+    check_str("Tx 144.60000 MHz", value(text(TEXT_TX)), "144.60000MHz");
+    save_only("frequencies", 1, OFF(rx_freq), 8);
+    codeplug_channel_t c = stored(1);
+    check("frequencies saved", (c.rx_freq == 14450000) && (c.tx_freq == 14460000));
+}
+
+// LEFT / RIGHT on Rx / Tx: Tx = Rx plus the next repeater shift (0, 0.6, 1.0, 1.5 ... 9.4 MHz, either way)
+static void repeater_shift(void)
+{
+    open_channel(1); // 146.52 simplex
+    go(TX);
+    right(1);
+    check_str("+0.6 MHz", value(text(TEXT_TX)), "147.12000MHz");
+    right(1);
+    check_str("+1.0 MHz", value(text(TEXT_TX)), "147.52000MHz");
+    left(3);
+    check_str("-0.6 MHz", value(text(TEXT_TX)), "145.92000MHz");
+    right(1);
+    check_str("back to simplex", value(text(TEXT_TX)), "146.52000MHz");
+    left(11);
+    check_str("-9.4 MHz", value(text(TEXT_TX)), "137.12000MHz");
+    left(1);
+    check_str("no shift past the last", value(text(TEXT_TX)), "137.12000MHz");
+    tap(UI_KEY_RED);
+    check_int("shift not kept without OK", flash_stub_writes, 0);
+
+    open_channel(1);
+    home_channel_edit()->rx_freq = 17950000; // 179.5 MHz: +0.6 is past the band's end (180 MHz)
+    go(RX);
+    right(1);
+    check_str("a shift out of the band is not taken", value(text(TEXT_TX)), "146.52000MHz");
+}
+
+/* ---- flags and choices ---- */
+
+static void flags(void)
+{
+    open_channel(2);
+    go(TIMESLOT);
+    right(1);
+    check_str("timeslot 2", value(text(TEXT_TIMESLOT)), "2");
+    go(RX_ONLY);
+    right(1);
+    check_str("rx only", value(text(TEXT_RX_ONLY)), text(TEXT_YES));
+    go(ZONE_SKIP);
+    right(1);
+    check_str("zone skip", value(text(TEXT_ZONE_SKIP)), text(TEXT_YES));
+    go(ALL_SKIP);
+    right(1);
+    check_str("all skip", value(text(TEXT_ALL_SKIP)), text(TEXT_YES));
+    go(VOX);
+    right(1);
+    check_str("vox", value(text(TEXT_VOX)), text(TEXT_ON));
+    go(BEEP);
+    left(1);
+    check_str("beep off", value(text(TEXT_BEEP)), text(TEXT_NO));
+    go(ECO);
+    left(1);
+    check_str("eco off", value(text(TEXT_ECO)), text(TEXT_NO));
+    go(TA_TS1);
+    right(5);
+    check_str("talker alias TS1: both, the last", value(text(TEXT_TRANSMITTALKERALIASTS1)), text(TEXT_BOTH));
+    go(TA_TS2);
+    right(1);
+    check_str("talker alias TS2: APRS", value(text(TEXT_TRANSMITTALKERALIASTS2)), text(TEXT_APRS));
+    go(FORCE_DMO);
+    right(1);
+    check_str("force DMO", value(text(TEXT_DMR_FORCE_DMO)), text(TEXT_YES));
+    save_only("flags", 2, OFF(libre_dmr_flag1), OFF(flag4) + 1 - OFF(libre_dmr_flag1));
+    codeplug_channel_t c = stored(2);
+    check_int("flag2: timeslot 2", c.flag2, 0x40);
+    check_int("flag4: vox, zone skip, all skip, rx only", c.flag4, 0x40 | 0x20 | 0x10 | 0x04);
+    check_int("libre_dmr_flag1: no beep, no eco, force DMO", c.libre_dmr_flag1, 0x40 | 0x20 | 0x04);
+    check_int("flag1: talker alias TS1 both, TS2 APRS", c.flag1, 0x03 | (0x01 << 2));
+    check("the rest of the channel kept", (c.tx_colour == 1) && (c.libre_dmr_power == 3) && (c.tot == 4));
+
+    open_channel(2); // and off again
+    go(TIMESLOT);
+    left(1);
+    go(RX_ONLY);
+    left(1);
+    go(ZONE_SKIP);
+    left(1);
+    go(ALL_SKIP);
+    left(1);
+    go(VOX);
+    left(1);
+    go(BEEP);
+    right(1);
+    go(ECO);
+    right(1);
+    go(TA_TS1);
+    left(5);
+    go(TA_TS2);
+    left(1);
+    go(FORCE_DMO);
+    left(1);
+    press(UI_KEY_GREEN);
+    c = stored(2);
+    check("all off again", (c.flag2 == 0) && (c.flag4 == 0) && (c.libre_dmr_flag1 == 0) && (c.flag1 == 0));
+}
+
+static void bandwidth_and_tones(void)
+{
+    open_channel(3);
+    go(RX_CSS);
+    right(1);
+    check_str("Rx CTCSS: the next tone", value("Rx CTCSS"), "91.5Hz");
+    repeat(UI_KEY_RIGHT);
+    check_str("held: 5 tones on", value("Rx CTCSS"), "107.2Hz");
+    go(TX_CSS);
+    right(1);
+    check_str("Tx CTCSS: the first tone", value("Tx CTCSS"), "67.0Hz");
+    left(1);
+    check_str("Tx CTCSS: none again", value("Tx CTCSS"), text(TEXT_NONE));
+    go(BANDWIDTH);
+    right(1);
+    check_str("25 kHz", value(text(TEXT_BANDWIDTH)), "25kHz");
+    save_only("tones and bandwidth", 3, OFF(rx_tone), OFF(flag4) + 1 - OFF(rx_tone));
+    codeplug_channel_t c = stored(3);
+    check_int("Rx tone 107.2 Hz", c.rx_tone, 1072);
+    check_int("no Tx tone", c.tx_tone, CODEPLUG_CSS_NONE);
+    check_int("25 kHz bit", c.flag4 & 0x02, 0x02);
+
+    // DMR is 12.5 kHz: the mode switched to DMR clears the bit
+    open_channel(3);
+    go(MODE);
+    right(4); // FM, AM, USB, LSB, DMR
+    check_str("mode DMR", value(text(TEXT_MODE)), "DMR");
+    check_int("DMR: 25 kHz cleared", home_channel_edit()->flag4 & 0x02, 0);
+    go(RX_CSS);
+    right(1);
+    check_int("DMR: the tone does not change", home_channel_edit()->rx_tone, 1072);
+    go(BANDWIDTH);
+    right(1);
+    check_int("DMR: 25 kHz not set", home_channel_edit()->flag4 & 0x02, 0);
+    go(COLOUR_CODE);
+    right(1);
+    check_str("DMR from FM: the colour code steps", value(text(TEXT_COLOUR_CODE)), "1");
+}
+
+static void mode_values(void)
+{
+    open_channel(1);
+    go(MODE);
+    right(1);
+    check_str("FM -> AM", value(text(TEXT_MODE)), "AM");
+    left(2);
+    check_str("FM <- YSF (wraps)", value(text(TEXT_MODE)), "YSF");
+    go(COLOUR_CODE);
+    check_str("YSF: DG-ID", value("DG-ID"), "0");
+    right(1);
+    repeat(UI_KEY_RIGHT); // held: 10
+    check_str("YSF: DG-ID 11", value("DG-ID"), "11");
+    right(100);
+    check_str("YSF: DG-ID stops at 99", value("DG-ID"), "99");
+    go(BANDWIDTH);
+    check_str("YSF: 12.5 kHz", value(text(TEXT_BANDWIDTH)), "12.5kHz");
+    check_str("YSF: no tone", screen_value("Rx CTCSS"), text(TEXT_N_A));
+    check_str("YSF: no transmit tone", screen_value("Tx CTCSS"), text(TEXT_N_A));
+    go(MODE);
+    left(1);
+    go(COLOUR_CODE);
+    check_str("M17: CAN from another mode's byte", value("CAN"), "0");
+    right(20);
+    check_str("M17: CAN stops at 15", value("CAN"), "15");
+    go(MODE);
+    left(1);
+    go(COLOUR_CODE);
+    check_str("NXDN: the RAN from the CAN's byte", value("RAN"), "15");
+    left(20);
+    check_str("NXDN: RAN 0 receives all", value("RAN"), "0 (All)");
+    repeat(UI_KEY_RIGHT); // held: 8
+    check_str("NXDN: RAN 8", value("RAN"), "8");
+    right(100);
+    check_str("NXDN: RAN stops at 63", value("RAN"), "63");
+    go(BANDWIDTH);
+    check_str("NXDN48: 6.25 kHz", value(text(TEXT_BANDWIDTH)), "6.25kHz");
+    go(MODE);
+    left(1);
+    go(COLOUR_CODE);
+    check_str("P25: the default NAC", value("NAC"), "293");
+    right(1);
+    check_str("P25: NAC + 1", value("NAC"), "294");
+    repeat(UI_KEY_RIGHT);
+    check_str("P25: held, NAC + 0x10", value("NAC"), "2A4");
+    repeat(UI_KEY_LEFT);
+    left(0x294 + 5);
+    check_str("P25: NAC stops at 0", value("NAC"), "000");
+    for (int i = 0; i < 300; i++) {
+        repeat(UI_KEY_RIGHT);
+    }
+    check_str("P25: NAC stops at FFF", value("NAC"), "FFF");
+    left(0xFFF - 0xF7E);
+    check_str("P25: F7E receives any", value("NAC"), "F7E (All)");
+    tap(UI_KEY_RED);
+    check_int("modes: nothing written without OK", flash_stub_writes, 0);
+}
+
+static void lists_by_name(void)
+{
+    open_channel(2);
+    go(TG_LIST);
+    right(1);
+    check_str("TG list by name", value(text(TEXT_TG_LIST)), "Local");
+    right(1);
+    check_str("TG list: no more lists", value(text(TEXT_TG_LIST)), "Local");
+    go(CONTACT);
+    right(1);
+    check_str("contact: the next", value(text(TEXT_CONTACT)), "USA");
+    right(5);
+    check_str("contact: stops at the last", value(text(TEXT_CONTACT)), "Bob");
+    left(3);
+    check_str("contact: none before the first", value(text(TEXT_CONTACT)), text(TEXT_NONE));
+    right(1);
+    save_only("lists", 2, OFF(rx_group_list), OFF(contact) + 2 - OFF(rx_group_list));
+    codeplug_channel_t c = stored(2);
+    check("TG list 1, contact 1 saved", (c.rx_group_list == 1) && (c.contact == 1));
+
+    open_channel(2); // a TG list or contact number not in the codeplug: the number shown
+    home_channel_edit()->rx_group_list = 9;
+    home_channel_edit()->contact = CODEPLUG_CONTACTS_MAX + 5;
+    go(TG_LIST);
+    check_str("TG list not in the codeplug: its number", value(text(TEXT_TG_LIST)), "9");
+    check_str("contact not in the codeplug: its number", screen_value(text(TEXT_CONTACT)), "1029");
+    tap(UI_KEY_RED);
+
+    open_channel(1); // FM: the APRS configuration
+    go(APRS);
+    right(1);
+    check_str("APRS configuration by name", value(text(TEXT_APRS)), "APRS1");
+    right(1);
+    check_str("APRS: no more configurations", value(text(TEXT_APRS)), "APRS1");
+    go(VOX);
+    check_str("APRS: no VOX", value(text(TEXT_VOX)), text(TEXT_N_A));
+    go(RX_CSS);
+    check_str("APRS: no tone", value("Rx CTCSS"), text(TEXT_N_A));
+    right(1);
+    check_int("APRS: the tone not changed", home_channel_edit()->rx_tone, CODEPLUG_CSS_NONE);
+    go(TG_LIST);
+    right(1);
+    check_int("FM: no TG list", home_channel_edit()->rx_group_list, 0);
+    go(CONTACT);
+    right(1);
+    check_int("FM: no contact", home_channel_edit()->contact, 0);
+    press(UI_KEY_GREEN);
+    check_int("APRS configuration 1 saved", stored(1).aprs_config_index, 1);
+
+    open_channel(1);
+    home_channel_edit()->aprs_config_index = 5; // not in the codeplug: its number
+    go(APRS);
+    check_str("APRS configuration not in the codeplug", value(text(TEXT_APRS)), "5");
+}
+
+// A channel's contact deleted from the contacts menu (its slot free, the name 0xFF): its number, as for one not in
+// the codeplug, not an empty value
+static void deleted_contact(void)
+{
+    codeplug_delete_contact(3);
+    open_channel(2);
+    home_channel_edit()->contact = 3;
+    go(CONTACT);
+    check_str("a deleted contact: its number", value(text(TEXT_CONTACT)), "3");
+}
+
+/* ---- the name ---- */
+
+static void name_edit(void)
+{
+    open_channel(1); // "Simplex FM", the cursor after it
+    tap(UI_KEY_2);   // a
+    tap(UI_KEY_2);   // b (tapped again)
+    timer();         // taken
+    tap(UI_KEY_3);   // d
+    check_str("letters typed", value(text(TEXT_NAME)), "Simplex FMbd");
+    check_str("name typed: OK", soft_left(), text(TEXT_UI_OK));
+    sk2_tap(UI_KEY_LEFT); // deletes the d
+    check_str("SK2 + LEFT deletes", value(text(TEXT_NAME)), "Simplex FMb");
+    rotary(1);
+    check_str("the knob does not change the name", value(text(TEXT_NAME)), "Simplex FMb");
+    save_only("name", 1, OFF(name), CODEPLUG_NAME_LENGTH);
+    codeplug_channel_t c = stored(1);
+    check("name saved, 0xFF filled", (memcmp(c.name, "Simplex FMb", 11) == 0) && ((uint8_t)c.name[11] == 0xFF));
+
+    open_channel(1); // no empty name, as the CPS
+    for (int i = 0; i < 12; i++) {
+        sk2_tap(UI_KEY_LEFT);
+    }
+    check_str("all deleted", value(text(TEXT_NAME)), "");
+    press(UI_KEY_GREEN);
+    check("empty name: OK does nothing", on_details());
+    check_int("empty name: nothing written", flash_stub_writes, 0);
+    tap(UI_KEY_RED);
+    check("then back", !on_details());
+    check_int("back: nothing written", flash_stub_writes, 0);
+}
+
+/* ---- the VFO, no channel, power off ---- */
+
+static void vfo_details(void)
+{
+    home_vfo(1);
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    flash_snapshot();
+    screen();
+    check_str("VFO B: its name", screen_value(text(TEXT_NAME)), "VFO B");
+    tap(UI_KEY_2);
+    check_str("VFO: the name is not edited", value(text(TEXT_NAME)), "VFO B");
+    go(POWER);
+    right(2);
+    check_str("VFO: no channel power", value(text(TEXT_CHANNEL_POWER)), text(TEXT_N_A));
+    go(COLOUR_CODE);
+    right(4);
+    press(UI_KEY_GREEN);
+    check_int("VFO: saved by the VFO screen", fake_vfo_saves, 1);
+    check("VFO: only its colour code written", flash_changed_only(VFO_RECORD(1) + OFF(tx_colour), 1, NULL));
+    check_int("VFO: colour code 5", fake_vfos[1].tx_colour, 5);
+    check_int("VFO: power not changed", fake_vfos[1].libre_dmr_power, 0);
+
+    home_vfo(0);
+    ui_push(&channel_details_screen, NULL);
+    screen();
+    check_str("VFO A: its name", screen_value(text(TEXT_NAME)), "VFO A");
+    check_int("the current ref of VFO A", channel_details_current_ref(), -1);
+    home_channel(3);
+    check_int("the current ref of channel 3", channel_details_current_ref(), 3);
+}
+
+static void no_channel(void)
+{
+    home_channel(0);
+    ui_push(&channel_details_screen, NULL);
+    screen();
+    check("no channel: none shown", screen_has(text(TEXT_NONE)));
+    check_str("no channel: Back only", soft_right(), text(TEXT_UI_BACK));
+    check_str("no channel: no OK", soft_left(), "");
+    tap(UI_KEY_RIGHT);
+    press(UI_KEY_GREEN);
+    tap(UI_KEY_RED);
+    check("no channel: back", ui_top_screen() != &channel_details_screen);
+    check_int("no channel: nothing written", flash_stub_writes, 0);
+}
+
+static void power_off(void)
+{
+    codeplug_channel_t was = stored(2);
+
+    open_channel(2);
+    go(COLOUR_CODE);
+    right(2);
+    flash_stub_power_off(); // switched off on the screen, no OK
+    check("power off: the channel put back", memcmp(home_channel_edit(), &was, 56) == 0);
+    check("power off: the channel not written", !flash_byte_changed(CHANNEL_RECORD(2) + OFF(tx_colour)));
+    tap(UI_KEY_RED);
+
+    home_vfo(0);
+    codeplug_channel_t vfo = fake_vfos[0];
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    flash_snapshot();
+    go(SQUELCH);
+    right(3);
+    codeplug_write_vfo(0, &fake_vfos[0]); // the VFO screen's own saver first: the changed VFO in the flash
+    flash_stub_power_off();
+    check("power off: the VFO put back", memcmp(&fake_vfos[0], &vfo, 56) == 0);
+    check("power off: the VFO saved again as it was", flash_changed_only(0, 0, NULL));
+
+    tap(UI_KEY_RED); // left: a power off now changes nothing
+    int saves = fake_vfo_saves;
+    flash_stub_power_off();
+    check_int("power off after leaving: no VFO save", fake_vfo_saves, saves);
+}
+
+const scenario_t channel_details_scenarios[] = {
+    {"cd_rows", rows_shown},
+    {"cd_fm_rows", fm_rows_shown},
+    {"cd_save", save_colour_code},
+    {"cd_back", back_writes_nothing},
+    {"cd_ok_unchanged", ok_without_change},
+    {"cd_colour_code", colour_code_limits},
+    {"cd_squelch", squelch_limits},
+    {"cd_power", power_limits},
+    {"cd_tot", tot_limits},
+    {"cd_step", step_limits},
+    {"cd_dmr_id", dmr_id_round_trip},
+    {"cd_dmr_id_limits", dmr_id_limits},
+    {"cd_frequencies", frequencies},
+    {"cd_shift", repeater_shift},
+    {"cd_flags", flags},
+    {"cd_tones", bandwidth_and_tones},
+    {"cd_modes", mode_values},
+    {"cd_lists", lists_by_name},
+    {"cd_deleted_contact", deleted_contact},
+    {"cd_name", name_edit},
+    {"cd_vfo", vfo_details},
+    {"cd_no_channel", no_channel},
+    {"cd_power_off", power_off},
+    {NULL, NULL},
+};

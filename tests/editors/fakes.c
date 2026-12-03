@@ -1,0 +1,310 @@
+// What the editor screens call besides the UI, the widgets and the codeplug: the home screens, the settings, the
+// radio side. Each records what the tests check (harness.h fake_x).
+#include <stdio.h>
+#include <string.h>
+
+#include "harness.h"
+#include "channel_screen.h"
+#include "custom_data.h"
+#include "dual_watch.h"
+#include "lockouts.h"
+#include "settings.h"
+#include "sound.h"
+#include "vfo_screen.h"
+#include "aprs.h"
+#include "battery.h"
+#include "datetime.h"
+#include "dmr.h"
+#include "extra_options.h"
+#include "gps.h"
+#include "language.h"
+#include "menus.h"
+#include "nxdn_id.h"
+#include "panel.h"
+#include "quick_keys.h"
+#include "radio.h"
+#include "sms.h"
+#include "systime.h"
+#include "tx_screen.h"
+#include "tx_target.h"
+#include "ysf_radio.h"
+
+/* ---- the home screens (channel_screen.c, vfo_screen.c) ---- */
+
+static bool home_draw_called;
+static void home_draw(void)
+{
+    home_draw_called = true;
+}
+const ui_screen_t fake_home = {.draw = home_draw};
+
+volatile int channel_screen_channel;
+static bool vfo_home;
+static int vfo_current;
+static codeplug_channel_t channel_edit; // the channel screen's channel, changed in place by the details
+codeplug_channel_t fake_vfos[2];
+int fake_vfo_saves;
+int fake_vfo_shown;
+int fake_vfo_left;
+int fake_tone_scan;
+int fake_zone_changed;
+int fake_zone_list_channel;
+
+const uint16_t vfo_screen_steps[VFO_SCREEN_STEPS] = {250, 500, 625, 1000, 1250, 2500, 3000, 5000};
+
+void home_channel(int number)
+{
+    channel_screen_channel = number;
+    vfo_home = false;
+}
+
+void home_vfo(int vfo)
+{
+    vfo_home = true;
+    vfo_current = vfo;
+}
+
+codeplug_channel_t *home_channel_edit(void)
+{
+    return &channel_edit;
+}
+
+// As channel_screen.c: the channel from the codeplug again (the screen's own key changes forgotten)
+codeplug_channel_t *channel_screen_edit(void)
+{
+    if ((channel_screen_channel <= 0) || !codeplug_get_channel(channel_screen_channel, &channel_edit)) {
+        return NULL;
+    }
+    return &channel_edit;
+}
+void channel_screen_zone_changed(void) { fake_zone_changed++; }
+bool vfo_screen_is_home(void) { return vfo_home; }
+int vfo_screen_current(void) { return vfo_current; }
+codeplug_channel_t *vfo_screen_vfo(int vfo) { return &fake_vfos[vfo & 1]; }
+void vfo_screen_save(int vfo)
+{
+    fake_vfo_saves++;
+    codeplug_write_vfo(vfo, &fake_vfos[vfo & 1]);
+}
+// As vfo_screen.c: home first (from the quick menu), then the other home screen
+void vfo_screen_show(void)
+{
+    ui_home();
+    fake_vfo_shown++;
+    vfo_home = true;
+}
+void vfo_screen_leave(void)
+{
+    ui_home();
+    fake_vfo_left++;
+    vfo_home = false;
+}
+void vfo_screen_tone_scan(int type) { fake_tone_scan = type; }
+void zone_list_add_to(int channel) { fake_zone_list_channel = channel; }
+
+/* ---- the dual watch, the lockouts ---- */
+
+bool fake_dual_watch;
+int fake_dual_watch_sets;
+bool dual_watch_is_on(void) { return fake_dual_watch; }
+void dual_watch_set(bool on)
+{
+    fake_dual_watch = on;
+    fake_dual_watch_sets++;
+}
+
+lockout_t fake_lockout;
+bool fake_lockout_fails;
+lockout_t lockouts_current(void) { return fake_lockout; }
+bool lockouts_set_current(lockout_t state)
+{
+    if (fake_lockout_fails) {
+        return false;
+    }
+    fake_lockout = state;
+    return true;
+}
+
+/* ---- the settings (settings.c): in RAM, a save counted ---- */
+
+settings_t settings;
+int fake_settings_saves;
+bool fake_settings_dirty;
+void settings_set_option(uint32_t bit, bool on)
+{
+    settings.bitfield_options = on ? (settings.bitfield_options | bit) : (settings.bitfield_options & ~bit);
+    fake_settings_dirty = true;
+}
+void settings_changed(void) { fake_settings_dirty = true; }
+bool settings_save_if_changed(void)
+{
+    if (!fake_settings_dirty) {
+        return false;
+    }
+    fake_settings_dirty = false;
+    fake_settings_saves++;
+    return true;
+}
+bool settings_valid(void) { return true; }
+
+/* ---- transmitting: the target, DTMF, the own IDs ---- */
+
+uint32_t fake_tx_id;
+bool fake_tx_private;
+int fake_tx_sets;
+int fake_tx_timeslot;
+int fake_own_id;
+bool fake_dtmf_ok;
+uint8_t fake_dtmf[CODEPLUG_DTMF_CODE_LENGTH];
+int fake_dtmf_sends;
+uint16_t fake_nxdn_id;
+int fake_nxdn_sets;
+uint32_t fake_gateway;
+int fake_gateway_sets;
+bool fake_ysf_ok;
+int fake_ysf_sends;
+uint8_t fake_ysf_code[CODEPLUG_DTMF_CODE_LENGTH];
+int fake_quick_key_contact;
+
+void tx_target_set(uint32_t id, bool private_call)
+{
+    fake_tx_id = id;
+    fake_tx_private = private_call;
+    fake_tx_sets++;
+}
+void tx_target_set_timeslot(int timeslot) { fake_tx_timeslot = timeslot; }
+bool tx_screen_send_dtmf(const uint8_t *code)
+{
+    memcpy(fake_dtmf, code, sizeof(fake_dtmf));
+    fake_dtmf_sends++;
+    return fake_dtmf_ok;
+}
+void dmr_set_own_id(uint32_t id) { fake_own_id = (int)id; }
+uint16_t nxdn_id_stored(void) { return fake_nxdn_id; }
+uint16_t nxdn_id_get(void) { return fake_nxdn_id ? fake_nxdn_id : 1; }
+void nxdn_id_set(uint16_t id)
+{
+    fake_nxdn_id = id;
+    fake_nxdn_sets++;
+}
+uint32_t extra_options_aprs_dmr_gateway(void) { return fake_gateway; }
+void extra_options_set_aprs_dmr_gateway(uint32_t id)
+{
+    fake_gateway = id;
+    fake_gateway_sets++;
+}
+bool ysf_radio_send_dtmf(const uint8_t *code)
+{
+    memcpy(fake_ysf_code, code, sizeof(fake_ysf_code));
+    fake_ysf_sends++;
+    return fake_ysf_ok;
+}
+bool quick_keys_store_contact(const ui_event_t *ev, int index)
+{
+    if (ev->type == UI_EVENT_KEY_RELEASE) {
+        fake_quick_key_contact = index;
+    }
+    return false;
+}
+
+/* ---- the rest under the widgets: sounds, the clock, the status bar's services, the panel, the stores ---- */
+
+const int16_t SOUND_KEY[] = {1, 0};
+const int16_t SOUND_KEY_LONG[] = {2, 0};
+const int16_t SOUND_KEY_FIRST_ITEM[] = {3, 0};
+const int16_t SOUND_ACK[] = {4, 0};
+const int16_t SOUND_ERROR[] = {5, 0};
+const int16_t *fake_sound;
+void sound_play(const int16_t *melody) { fake_sound = melody; }
+void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
+static uint32_t now_ms;
+uint32_t systime_get_ms(void) { return now_ms += 10; }
+int battery_percent(void) { return 80; }
+bool battery_is_low(void) { return false; }
+bool datetime_format_local_time(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "12:00");
+    return true;
+}
+bool gps_has_fix(void) { return false; }
+int sms_unread(void) { return 0; }
+bool aprs_is_active(void) { return false; }
+const char *language_string(uint16_t id)
+{
+    (void)id;
+    return NULL; // English
+}
+void panel_bus_take(void) {}
+void panel_bus_give(void) {}
+void panel_write_cmd(uint8_t cmd) { (void)cmd; }
+void panel_write_data(uint8_t data) { (void)data; }
+void panel_write_cmd_data(uint8_t cmd, const uint8_t *data, int len)
+{
+    (void)cmd;
+    (void)data;
+    (void)len;
+}
+uint16_t panel_rgb888_to_native(uint32_t rgb888)
+{
+    uint16_t c = (uint16_t)(((rgb888 >> 8) & 0xF800) | ((rgb888 >> 5) & 0x07E0) | ((rgb888 >> 3) & 0x001F));
+
+    return (uint16_t)((c << 8) | (c >> 8));
+}
+uint32_t custom_data_find(uint32_t type, uint32_t *length)
+{
+    (void)type;
+    *length = 0;
+    return 0;
+}
+bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
+{
+    (void)type;
+    (void)data;
+    (void)length;
+    return false;
+}
+bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
+{
+    (void)type;
+    (void)data;
+    (void)length;
+    return true;
+}
+
+void fakes_reset(void)
+{
+    channel_screen_channel = 0;
+    vfo_home = false;
+    vfo_current = 0;
+    memset(&channel_edit, 0, sizeof(channel_edit));
+    memset(fake_vfos, 0, sizeof(fake_vfos));
+    fake_vfo_saves = fake_vfo_shown = fake_vfo_left = 0;
+    fake_tone_scan = -1;
+    fake_zone_changed = 0;
+    fake_zone_list_channel = 0;
+    fake_dual_watch = false;
+    fake_dual_watch_sets = 0;
+    fake_lockout = LOCKOUT_OFF;
+    fake_lockout_fails = false;
+    memset(&settings, 0, sizeof(settings));
+    fake_settings_saves = 0;
+    fake_settings_dirty = false;
+    fake_tx_id = 0;
+    fake_tx_private = false;
+    fake_tx_sets = 0;
+    fake_tx_timeslot = 0;
+    fake_own_id = -1;
+    fake_dtmf_ok = true;
+    memset(fake_dtmf, 0, sizeof(fake_dtmf));
+    fake_dtmf_sends = 0;
+    fake_nxdn_id = 0;
+    fake_nxdn_sets = 0;
+    fake_gateway = 222999;
+    fake_gateway_sets = 0;
+    fake_ysf_ok = true;
+    fake_ysf_sends = 0;
+    memset(fake_ysf_code, 0, sizeof(fake_ysf_code));
+    fake_quick_key_contact = 0;
+    fake_sound = NULL;
+    home_draw_called = false;
+}

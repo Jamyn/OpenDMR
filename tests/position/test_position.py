@@ -1,0 +1,59 @@
+"""Position services: APRS beacons (src/services/aprs.c) decoded back from the AX.25 frame, the GPS module's NMEA
+parsing (gps.c) and the satellite predictions (satellite.c) against an independent orbit model. The C tests are
+tests/position/*_test.c; the radio, codeplug, flash, UI and RTOS are fakes there."""
+import pytest
+
+from testlib.cc import CProgram
+
+INCLUDES = ('tests/dmr', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/ui',
+            'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803')
+FLAGS = ('-Wno-asm-operand-widths',)  # clang: the CK803 port's inline asm, never run here
+
+APRS = CProgram('position_aprs', sources=('tests/position/aprs_test.c', 'src/services/aprs.c', 'src/services/crc.c'),
+                includes=INCLUDES, flags=FLAGS)
+
+APRS_SCENARIOS = (
+    'frame_plain', 'frame_hemispheres', 'frame_compressed',
+    'ambiguity', 'qsy', 'paths', 'gps_moving', 'settings_location', 'manual_refused', 'frequency', 'digital_call',
+    'dmr_report', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
+    'first_course',
+    pytest.param('minutes_round_up', marks=pytest.mark.xfail(
+        strict=True, reason="aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
+        "is sent as '4500.100N', 9 characters: not an APRS position")),
+    pytest.param('beacon_after_channel_change', marks=pytest.mark.xfail(
+        strict=True, reason="aprs.c: a manual beacon in the tick that reset() the beaconing (channel or mode change) "
+        "goes out before check() set the position: sent at 0 N 0 E when the location is the settings'")),
+)
+
+
+@pytest.mark.parametrize('scenario', APRS_SCENARIOS)
+def test_aprs(check_c, scenario):
+    check_c(APRS, args=(scenario,))
+
+
+GPS = CProgram('position_gps', sources=('tests/position/gps_test.c', 'src/services/gps.c'), includes=INCLUDES,
+               flags=FLAGS)
+
+GPS_SCENARIOS = ('published', 'satellites', 'rejected', 'fix_lost', 'clock', 'clock_2040', 'location', 'nmea_out',
+                 'switched')
+
+
+@pytest.mark.parametrize('scenario', GPS_SCENARIOS)
+def test_gps(check_c, compiler, request, scenario):
+    if scenario == 'clock_2040' and compiler.sanitize:  # without the sanitizer the overflow usually wraps unseen
+        request.applymarker(pytest.mark.xfail(
+            strict=True, reason="gps.c nmea_time(): days * 86400 in int32_t overflows for dates from 2038-01-19 "
+            "(undefined behaviour, caught by UBSan)"))
+    check_c(GPS, args=(scenario,))
+
+
+SATELLITE = CProgram('position_satellite', sources=('tests/position/satellite_test.c', 'src/services/satellite.c'),
+                     includes=INCLUDES, flags=FLAGS)
+
+SATELLITE_SCENARIOS = ('reference_sanity', 'load_records', 'observer', 'look_reference', 'passes_reference',
+                       'boundaries', 'kept', 'search_edges')
+
+
+@pytest.mark.parametrize('scenario', SATELLITE_SCENARIOS)
+def test_satellite(check_c, scenario):
+    check_c(SATELLITE, args=(scenario,))

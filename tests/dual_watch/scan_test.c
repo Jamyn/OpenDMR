@@ -133,6 +133,10 @@ int radio_band_of(uint32_t f) { (void)f; return 0; }
 bool radio_has_carrier(void) { return false; }
 bool radio_is_receiving(void) { return false; }
 void radio_set_scanning(bool on) { (void)on; }
+void radio_set_dual_watch(bool on) { (void)on; }
+bool radio_monitoring_channel(const codeplug_channel_t *c) { (void)c; return false; }
+bool p25_radio_following(void) { return false; }
+void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
 int radio_signal_dbm(void) { return -130; }
 int8_t s_meter_bars(const s_meter_data_t *d) { (void)d; return 0; }
 void s_meter_draw(int32_t y, const s_meter_data_t *d) { (void)y, (void)d; }

@@ -41,7 +41,7 @@
 
 #include "c2dec.h"
 
-#ifdef C2DEC_PROFILE // the time each step takes (the firmware's debug build: c2dec_prof over the cable), us
+#ifdef C2DEC_PROFILE // the time each step takes (Makefile DEBUG=vocoder: c2dec_prof over the cable), us
 uint32_t systime_get_us(void);
 uint32_t c2dec_prof[6];
 static uint32_t prof_t;

@@ -75,6 +75,7 @@
 #include "tx_screen.h"
 #include "tx_target.h"
 #include "dual_watch.h"
+#include "p25_radio.h"
 
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH (BIT_UNUSED_1)
 #define BIT_DW_TX_1       (1UL << 25) // the selected path: the first (neither, older settings: the first too)
@@ -83,6 +84,7 @@
 #define DW_TICK_MS        10
 #define DW_DWELL_FM_MS    135   // as the VFO dual watch of OpenGD77
 #define DW_DWELL_DMR_MS   150   // the HR_C7000 needs a few timeslots to see a DMR signal
+#define DW_DWELL_P25_MS   300   // a P25 control channel: its grants (TSDUs every 37.5 ms) once in sync
 #define DW_SETTLE_MS      30    // after a change of frequency, before looking for a signal
 #define DW_CHECK_FM_MS    500   // carrier seen: time for the squelch and the tone to open the audio
 #define DW_CHECK_DMR_MS   1500  // sync seen: time for the voice (1 superframe + 1 timeslot, 4 times)
@@ -258,7 +260,7 @@ static void load_path(int i)
         snprintf(p->name, sizeof(p->name), "VFO %c", (n == 1) ? 'B' : 'A');
     }
     p->talk_group = 9; // as the VFO screen when nothing is set
-    if (p->channel.mode != CODEPLUG_MODE_DMR) {
+    if ((p->channel.mode != CODEPLUG_MODE_DMR) && (p->channel.mode != CODEPLUG_MODE_P25)) {
         return;
     }
     if (home) {
@@ -268,15 +270,18 @@ static void load_path(int i)
         if (target.id != 0) {
             p->talk_group = target.id;
         }
-        return;
+    } else {
+        if ((p->channel.rx_group_list != 0) && codeplug_get_rx_group(p->channel.rx_group_list, &group) &&
+            (group.contact_count > 0) && codeplug_get_contact(group.contacts[0], &contact)) {
+            p->talk_group = contact.id;
+        }
+        if ((p->channel.contact != 0) && codeplug_get_contact(p->channel.contact, &contact)) {
+            p->talk_group = contact.id |
+                            ((contact.call_type == CODEPLUG_CALL_PRIVATE) ? ((uint32_t)TX_TARGET_PC_FLAG << 24) : 0);
+        }
     }
-    if ((p->channel.rx_group_list != 0) && codeplug_get_rx_group(p->channel.rx_group_list, &group) &&
-        (group.contact_count > 0) && codeplug_get_contact(group.contacts[0], &contact)) {
-        p->talk_group = contact.id;
-    }
-    if ((p->channel.contact != 0) && codeplug_get_contact(p->channel.contact, &contact)) {
-        p->talk_group = contact.id |
-                        ((contact.call_type == CODEPLUG_CALL_PRIVATE) ? ((uint32_t)TX_TARGET_PC_FLAG << 24) : 0);
+    if ((p->channel.mode == CODEPLUG_MODE_P25) && ((p->talk_group == 0) || (p->talk_group > 0xFFFF))) {
+        p->talk_group = 1; // P25: group calls of 16 bits (tx_target_apply())
     }
 }
 
@@ -293,18 +298,27 @@ static void load_paths(void)
     }
 }
 
-// The path the radio is on (radio_channel(), after the event), and its TX ID (the selected one: the home screen's
-// target, set when its channel is asked)
-static void tune_path(int i, uint32_t now)
+// A path's target for the radio: DMR its TX ID, P25 its NAC and talk group (trunk following's too); the selected one
+// the home screen's, set when its channel is asked (tx_target_apply(): also when the other path is on the radio, so
+// it is set again after each event, radio_channel())
+static void path_target(int i)
 {
-    current = i;
-    state_ms = now;
     if ((i == selected()) && home_channel()) {
         return; // asking the home screen for its channel gave the radio its target
     }
     if (paths[i].channel.mode == CODEPLUG_MODE_DMR) {
         dmr_set_tx_id(paths[i].talk_group);
+    } else if (paths[i].channel.mode == CODEPLUG_MODE_P25) {
+        p25_radio_set_target(codeplug_p25_nac(&paths[i].channel), (uint16_t)paths[i].talk_group);
     }
+}
+
+// The path the radio is on (radio_channel(), after the event), and its target
+static void tune_path(int i, uint32_t now)
+{
+    current = i;
+    state_ms = now;
+    path_target(i);
 }
 
 static int tx_path(uint32_t now)
@@ -326,6 +340,29 @@ static bool dmr(void)
     return paths[current].channel.mode == CODEPLUG_MODE_DMR;
 }
 
+static bool p25(void)
+{
+    return paths[current].channel.mode == CODEPLUG_MODE_P25;
+}
+
+// Something on the path that may become a call: FM a carrier, DMR its sync, P25 a trunk grant followed (gone to the
+// voice channel: the call starts with the voice there, p25_radio.c; a control channel alone is no signal)
+static bool signal_seen(void)
+{
+    return p25() ? p25_radio_following() : (dmr() ? dmr_has_sync() : radio_has_carrier());
+}
+
+// That something did not become a call (another tone, another colour code, no voice on the voice channel)
+static bool check_over(uint32_t elapsed)
+{
+    return p25() ? !p25_radio_following() : (elapsed >= (dmr() ? DW_CHECK_DMR_MS : DW_CHECK_FM_MS));
+}
+
+static uint32_t dwell_ms(void)
+{
+    return p25() ? DW_DWELL_P25_MS : (dmr() ? DW_DWELL_DMR_MS : DW_DWELL_FM_MS);
+}
+
 // Every DW_TICK_MS (uiDualWatch.c watch()); true: redraw
 static bool watch(uint32_t now)
 {
@@ -340,10 +377,10 @@ static bool watch(uint32_t now)
             if (radio_audio_heard()) {
                 state = STATE_RECEIVING;
                 signal_ms = now;
-            } else if (dmr() ? dmr_has_sync() : radio_has_carrier()) {
+            } else if (signal_seen()) {
                 state = STATE_CHECKING;
                 state_ms = now;
-            } else if ((elapsed >= (dmr() ? DW_DWELL_DMR_MS : DW_DWELL_FM_MS)) && !paths_same()) {
+            } else if ((elapsed >= dwell_ms()) && !paths_same()) {
                 tune_path(1 - current, now);
             }
             break;
@@ -351,8 +388,8 @@ static bool watch(uint32_t now)
             if (radio_audio_heard()) {
                 state = STATE_RECEIVING;
                 signal_ms = now;
-            } else if (elapsed >= (dmr() ? DW_CHECK_DMR_MS : DW_CHECK_FM_MS)) {
-                state = STATE_WATCHING; // nothing for us (another tone, another colour code): go on
+            } else if (check_over(elapsed)) {
+                state = STATE_WATCHING; // nothing for us: go on
                 if (!paths_same()) {
                     tune_path(1 - current, now);
                 }
@@ -386,6 +423,7 @@ static bool watch(uint32_t now)
 // The channel of the screen (ui_screen_t.channel): the path watched
 static const codeplug_channel_t *radio_channel(void)
 {
+    path_target(current);
     return &paths[current].channel;
 }
 
@@ -406,12 +444,14 @@ static void enter(void *arg)
         tune_path(selected(), now);
         state = STATE_WATCHING;
     }
+    radio_set_dual_watch(true);
     radio_set_scanning(true); // no receive beeps at each path
     ui_timer_start(DW_TICK_MS);
 }
 
 static void leave(void)
 {
+    radio_set_dual_watch(false);
     radio_set_scanning(false);
 }
 
@@ -432,6 +472,7 @@ static void resume(void)
     } else if (current == sel) {
         (void)home_channel(); // its target again
     }
+    radio_set_dual_watch(true);
     radio_set_scanning(true);
     ui_timer_start(DW_TICK_MS);
 }
@@ -706,12 +747,19 @@ static void draw_panel(int i, int tx)
         int sql = (ch->sql != 0) ? ch->sql : settings.squelch_defaults[radio_band_of(ch->rx_freq)];
         int32_t baseline = rows[ROW_DETAIL].y + font_roboto17.ascent;
 
-        snprintf(buffer, sizeof(buffer), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
+        // the monitored path (#313): the speaker and "Monitor" in the warning colour instead
+        bool monitor = radio_monitoring_channel(ch);
+        theme_colour_t colour = monitor ? THEME_COLOUR_WARNING : THEME_COLOUR_TEXT_LABEL;
+
+        if (monitor) {
+            snprintf(buffer, sizeof(buffer), "%s", text(TEXT_KEY_MONITOR));
+        } else {
+            snprintf(buffer, sizeof(buffer), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
+        }
         detail_end -= font_text_width(&font_roboto17, buffer);
-        draw_text(FB_WIDTH - WIDGET_MARGIN, rows[ROW_DETAIL].y, buffer, &font_roboto17, FONT_ALIGN_RIGHT,
-                  THEME_COLOUR_TEXT_LABEL);
-        detail_end -= 4 + ICONS_SQUELCH_WIDTH;
-        icons_draw(detail_end, baseline - 15, ICONS_SQUELCH, THEME_COLOUR_TEXT_LABEL); // its bars end on row 14
+        draw_text(FB_WIDTH - WIDGET_MARGIN, rows[ROW_DETAIL].y, buffer, &font_roboto17, FONT_ALIGN_RIGHT, colour);
+        detail_end -= 4 + (monitor ? ICONS_WIDTH : ICONS_SQUELCH_WIDTH);
+        icons_draw(detail_end, baseline - 15, (monitor ? ICONS_SOUND : ICONS_SQUELCH), colour); // bars end on row 14
         detail_end -= 8;
     }
     if (ch->mode == CODEPLUG_MODE_DMR) {

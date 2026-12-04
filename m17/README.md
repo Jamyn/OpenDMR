@@ -47,11 +47,11 @@ gcc -O2 -Isrc/services -o m17/out/m17_tx_test.exe m17/c/m17_tx_test.c src/servic
 - 热点上用 MMDVM 的 M17 模式逐帧发送（pistar-signal-gen 的发射器加了 M17 帧类型），见 ai repo 的
   `OpenDM32/notes/dm32-m17-2026-11-19.md`。热点开始发射时会丢掉文件开头的 LSF，所以测试里呼号来自 LICH。
 - `py/m17_trials.py FILE N`：连发 N 次，每次后读收音机的计数；`py/m17_monitor.py --port COM22 [--tap] [--raw]`：
-  读计数、最后的 dibit、通话开头前后的录音（调试版固件）；`py/af_fit.py`：录音与已知符号对齐，求增益、频偏。
-- 收音机上的编解码耗时：接收时 `m17_radio_stats.decode_us_max`，发射时 `m17_tx_stats`；调试版另有分步计时
+  读计数、最后的 dibit、通话开头前后的录音；`py/af_fit.py`：录音与已知符号对齐，求增益、频偏。
+- 收音机上的编解码耗时：接收时 `m17_radio_stats.decode_us_max`，发射时 `m17_tx_stats`；`make DEBUG=vocoder` 另有分步计时
   `c2dec_prof`、`c2enc_prof`（`py/m17_tx_check.py` 打印后者）。
 
-## 发射测试（两台收音机，调试版）
+## 发射测试（两台收音机，发射机用 `make DEBUG=vocoder` 的调试版）
 
 `py/m17_tx_check.py --tx COM22 --rx COM23 [--seconds 3] [--power low|high] [--dev N]`：两台都在同一单工频率的
 M17 模式。发射机用测试信号（`m17_tx_source` = 1：300 Hz → 3 kHz 扫频，2 s 一轮，1/4 满幅，按麦克风的节拍），

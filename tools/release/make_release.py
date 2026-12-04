@@ -86,8 +86,8 @@ def build():
     # src/Makefile gates -DRX_CAPTURE, -DOPENDMR_DEBUG and -DOPENDMR_DELAY_LOG on these variables, and its -MMD
     # dependencies follow headers, not CFLAGS; make also reads the variables from the environment passed above.
     # So a release cleans and names them itself: a command-line assignment overrides the environment.
-    plain = ['RX_CAPTURE=', 'DEBUG=', 'DELAY_LOG=', 'DEBUG_KEEP=']
-    r = subprocess.run([make, 'clean'], cwd=src, env=env, capture_output=True, text=True)
+    plain = ['RX_CAPTURE=', 'DEBUG=', 'DEBUG_LANG=', 'DELAY_LOG=', 'DEBUG_KEEP=']
+    r = subprocess.run([make, 'clean'] + plain, cwd=src, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(r.stdout[-3000:] + r.stderr[-3000:] + '\nmake clean failed')
     r = subprocess.run([make] + plain, cwd=src, env=env, capture_output=True, text=True)

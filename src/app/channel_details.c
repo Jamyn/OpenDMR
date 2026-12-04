@@ -27,7 +27,7 @@
  */
 
 /*
- * OpenDMR, screen: the channel details (menuChannelDetails.c, docs/ui-design.md 5.6). The 26 items of the
+ * OpenDMR, screen: the channel details (menuChannelDetails.c, docs/ui-design.md 5.6). The 27 items of the
  * channel (or VFO) of the home screen, in a list as the settings: UP / DOWN move, LEFT / RIGHT (and the rotary) change
  * the value of the channel itself (the home screen's, channel_screen_edit() / vfo_screen_vfo()): the radio follows after
  * the event (ui_tune()). A change is kept only with OK (the left key: written to the codeplug, a VFO saved, home);
@@ -39,8 +39,6 @@
  *
  * The main firmware changes a copy, applied by the left key, written to the codeplug only with SK2 held (else the
  * change lasts until the channel is left); here the change is in use at once and always written.
- * Not editable yet, shown as numbers: the TG list, the contact and the APRS configuration (their lists aren't read
- * from the codeplug yet).
  */
 
 #include <stdio.h>
@@ -52,6 +50,7 @@
 #include "list_screen.h"
 #include "settings.h"
 #include "codeplug.h"
+#include "dstar_radio.h"
 #include "codeplug_text.h"
 #include "vfo_screen.h"
 #include "channel_screen.h"
@@ -76,6 +75,7 @@ enum {
     ITEM_STEP,
     ITEM_TOT,
     ITEM_RX_ONLY,
+    ITEM_P25_TRUNK,
     ITEM_ZONE_SKIP,
     ITEM_ALL_SKIP,
     ITEM_VOX,
@@ -177,6 +177,11 @@ static bool is_m17(void)
 static bool is_ysf(void)
 {
     return edit->mode == CODEPLUG_MODE_YSF;
+}
+
+static bool is_dstar(void)
+{
+    return edit->mode == CODEPLUG_MODE_DSTAR;
 }
 
 // P25's NAC (codeplug.h): LEFT / RIGHT 1, held 0x10 (0x000 - 0xFFF; 0xF7E receives any)
@@ -324,7 +329,8 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
         case ITEM_MODE: // FM, AM, USB, LSB, DMR (DMR is 12.5 kHz)
             edit->mode = codeplug_mode_step(edit->mode, direction);
             if ((edit->mode == CODEPLUG_MODE_DMR) || (edit->mode == CODEPLUG_MODE_NXDN) ||
-                (edit->mode == CODEPLUG_MODE_M17) || (edit->mode == CODEPLUG_MODE_YSF)) {
+                (edit->mode == CODEPLUG_MODE_M17) || (edit->mode == CODEPLUG_MODE_YSF) ||
+                (edit->mode == CODEPLUG_MODE_DSTAR)) {
                 set_bit(&edit->flag4, FLAG4_BANDWIDTH_25K, false);
             }
             if (edit->mode == CODEPLUG_MODE_NXDN) {
@@ -349,6 +355,8 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
                 uint8_t dgid = codeplug_ysf_dgid(edit);
                 step_value(&dgid, direction * (fast ? 10 : 1), 0, CODEPLUG_YSF_DGID_MAX);
                 codeplug_set_ysf_dgid(edit, dgid);
+            } else if (is_dstar()) { // simplex, or via the D-STAR settings' repeater
+                codeplug_set_dstar_via_repeater(edit, !codeplug_dstar_via_repeater(edit));
             } else if (!fm) {
                 uint8_t cc = codeplug_colour_code(edit); // from the colour code in use (the byte may hold a NAC)
                 step_value(&cc, direction, 0, COLOUR_CODE_MAX);
@@ -362,7 +370,7 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
             break;
         case ITEM_RX_CSS:
         case ITEM_TX_CSS:
-            if (fm && !aprs && !is_nxdn() && !is_m17() && !is_ysf()) {
+            if (fm && !aprs && !is_nxdn() && !is_m17() && !is_ysf() && !is_dstar()) {
                 {
                     uint16_t *tone = ((item == ITEM_RX_CSS) ? &edit->rx_tone : &edit->tx_tone);
 
@@ -371,7 +379,7 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
             }
             break;
         case ITEM_BANDWIDTH:
-            if (fm && !is_nxdn() && !is_m17() && !is_ysf()) {
+            if (fm && !is_nxdn() && !is_m17() && !is_ysf() && !is_dstar()) {
                 set_bit(&edit->flag4, FLAG4_BANDWIDTH_25K, on);
             }
             break;
@@ -387,6 +395,11 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
             break;
         case ITEM_RX_ONLY:
             set_bit(&edit->flag4, FLAG4_RX_ONLY, on);
+            break;
+        case ITEM_P25_TRUNK: // a P25 control channel (codeplug_channel_p25_trunk())
+            if (is_p25()) {
+                set_bit(&edit->flag3, CODEPLUG_FLAG3_P25_TRUNK, on);
+            }
             break;
         case ITEM_ZONE_SKIP:
             set_bit(&edit->flag4, FLAG4_ZONE_SKIP, on);
@@ -438,10 +451,8 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
                 step_contact(direction);
             }
             break;
-        case ITEM_APRS:
-            if (fm) {
-                step_aprs(direction);
-            }
+        case ITEM_APRS: // every mode: a DMR channel sends its position over DMR with it (aprs.c, #269)
+            step_aprs(direction);
             break;
         default:
             break;
@@ -475,6 +486,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         [ITEM_STEP] = TEXT_STEPFREQ,
         [ITEM_TOT] = TEXT_TOT,
         [ITEM_RX_ONLY] = TEXT_RX_ONLY,
+        [ITEM_P25_TRUNK] = TEXT_P25_TRUNK_FOLLOW,
         [ITEM_ZONE_SKIP] = TEXT_ZONE_SKIP,
         [ITEM_ALL_SKIP] = TEXT_ALL_SKIP,
         [ITEM_POWER] = TEXT_CHANNEL_POWER,
@@ -544,6 +556,13 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             } else if (is_ysf()) {
                 snprintf(label, label_size, "DG-ID");
                 snprintf(out, size, "%u", codeplug_ysf_dgid(edit)); // transmitted; any received
+            } else if (is_dstar()) {
+                snprintf(label, label_size, "RPT");
+                if (codeplug_dstar_via_repeater(edit)) {
+                    dstar_radio_repeater(out, size); // "VA3BPF B" (the D-STAR settings), or "-" if none set
+                } else {
+                    snprintf(out, size, "DIRECT");
+                }
             } else if (fm) {
                 snprintf(out, size, "%s", na);
             } else {
@@ -586,13 +605,13 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         }
         case ITEM_RX_CSS:
             format_css(text(TEXT_RX), edit->rx_tone, label, label_size, out, size);
-            if (is_nxdn() || is_m17() || is_ysf()) {
+            if (is_nxdn() || is_m17() || is_ysf() || is_dstar()) {
                 snprintf(out, size, "%s", na);
             }
             break;
         case ITEM_TX_CSS:
             format_css(text(TEXT_TX), edit->tx_tone, label, label_size, out, size);
-            if (is_nxdn() || is_m17() || is_ysf()) {
+            if (is_nxdn() || is_m17() || is_ysf() || is_dstar()) {
                 snprintf(out, size, "%s", na);
             }
             break;
@@ -601,7 +620,8 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
                 snprintf(out, size, "6.25kHz");
                 break;
             }
-            snprintf(out, size, "%s", ((!fm || is_m17() || is_ysf()) ? ((is_m17() || is_ysf()) ? "12.5kHz" : na)
+            snprintf(out, size, "%s", ((!fm || is_m17() || is_ysf() || is_dstar())
+                                           ? ((is_m17() || is_ysf() || is_dstar()) ? "12.5kHz" : na)
                                                        : ((edit->flag4 & FLAG4_BANDWIDTH_25K) ? "25kHz" : "12.5kHz")));
             break;
         case ITEM_STEP: {
@@ -619,6 +639,9 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             break;
         case ITEM_RX_ONLY:
             snprintf(out, size, "%s", yes_no(edit->flag4 & FLAG4_RX_ONLY));
+            break;
+        case ITEM_P25_TRUNK:
+            snprintf(out, size, "%s", is_p25() ? yes_no(codeplug_channel_p25_trunk(edit)) : na);
             break;
         case ITEM_ZONE_SKIP:
             snprintf(out, size, "%s", yes_no(edit->flag4 & FLAG4_ZONE_SKIP));
@@ -664,9 +687,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             break;
         }
         case ITEM_APRS:
-            if (!fm) {
-                snprintf(out, size, "%s", na);
-            } else if (edit->aprs_config_index == 0) {
+            if (edit->aprs_config_index == 0) {
                 snprintf(out, size, "%s", text(TEXT_NONE));
             } else {
                 codeplug_aprs_config_t config;

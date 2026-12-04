@@ -36,7 +36,6 @@
 #include "gps.h"
 #include "sms.h"
 
-#define ICONS_WIDTH 20 // icons.h: all icons are 20 x 18
 
 // What is drawn on the receive colour: white where it shows on it (3:1), else the darker of the theme's background
 // and text (a dark theme's green is light)
@@ -120,7 +119,6 @@ void status_bar_draw(const status_bar_data_t *data)
         icons_draw(right - 18, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_SCAN, THEME_COLOUR_WARNING);
         right -= ICONS_WIDTH + 4;
     }
-
     // text messages not read yet: the envelope and how many (sms.h), before the screen's own items
     int unread = sms_unread();
     if (unread > 0) {

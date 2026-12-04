@@ -11,6 +11,7 @@
 #include "nxdn_radio.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
+#include "dstar_radio.h"
 #include "ui.h"
 
 // flash_sim.c
@@ -65,6 +66,8 @@ extern bool m17_call_on;
 extern m17_call_t m17_call_now;
 extern bool ysf_call_on;
 extern ysf_call_t ysf_call_now;
+extern bool dstar_call_on;
+extern dstar_call_t dstar_call_now;
 extern bool p25_control;
 extern bool dmr_sync;
 extern char qso_name[48];
@@ -93,5 +96,11 @@ extern uint32_t dmr_tx_id;
 extern uint8_t ysf_dgid_set;
 extern uint8_t m17_can_set;
 extern uint8_t scan_peak;
+extern bool monitor_on;
+extern int monitor_calls;
+extern bool followed_group;
+extern int followed_group_calls;
+extern bool followed_group_saved;
+extern int dstar_via_repeater;
 
 #endif

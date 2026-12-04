@@ -174,6 +174,13 @@ def capture(args):
 def capture_once(args, sym, radio):
     count_addr = sym.resolve('p25_phy_count')
     buf_addr = sym.resolve('p25_phy_buf')
+    most = sym.size('p25_phy_buf') // BLOCK  # the firmware records at most this many (src/Makefile DEBUG=modem)
+    if most < 2:
+        raise SystemExit('p25_phy_buf has %d block in %s: a debug build is needed (make DEBUG=modem)' %
+                         (most, args.elf))
+    if args.blocks > most:
+        print('%d blocks asked, the buffer holds %d: %d' % (args.blocks, most, most))
+        args.blocks = most
     if args.gain is not None:  # RF_MODE[23:16], the demodulated amplitude x / 16 (0x26 in DMR)
         g = radio.value_read(0x11000104, 4)
         radio.value_write(0x11000104, 4, (g & ~0xFF0000) | (int(args.gain, 16) << 16))
@@ -280,6 +287,8 @@ def main():
     g = sub.add_parser('diag')
     g.add_argument('file')
     args = ap.parse_args()
+    if args.cmd == 'capture' and args.blocks < 1:
+        ap.error('--blocks: at least 1')
     if args.cmd == 'capture':
         capture(args)
     elif args.cmd == 'txtest':

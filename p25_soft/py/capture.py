@@ -4,7 +4,7 @@ the transmitter (P25) sends p25_txcheck.py's numbered test frames, the receiver 
 m17_radio.c m17_raw_tap) takes 12000 samples (1.5 s) from --after seconds on. Saved: <name>.raw (16-bit, 8 kHz) and
 <name>.json (fn0, the source ID, the lead, the talk group: tools/debug/p25_txcheck.py sent_stream() rebuilds what was sent).
   py p25_soft/py/capture.py name [--tx COM23] [--rx COM22] [--after 0.6] [--seconds 3] [--set p25_tx_low_power=1]
-Both radios on the same frequency, the transmitter in P25, the receiver in M17 (DEBUG=1 builds, the ELF of src/build).
+Both radios on the same frequency, the transmitter in P25, the receiver in M17 (the ELF of src/build).
 """
 import argparse
 import json

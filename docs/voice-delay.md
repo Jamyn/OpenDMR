@@ -5,7 +5,7 @@
 
 ## 怎么测
 
-调试版固件（`make DEBUG=1`）里的事件日志 `p25_ev`（`src/services/p25_radio.c`，64 条，毫秒时间戳），收发
+调试版固件（`make DEBUG=p25` 或 `make DELAY_LOG=1`）里的事件日志 `p25_ev`（`src/services/p25_radio.c`，64 条，毫秒时间戳），收发
 两端在关键点各记一条（编号见 `tools/debug/voice_delay.py` 开头）。
 
 ```sh
@@ -64,7 +64,7 @@ NXDN48（每 80 ms 一帧，四帧 AMBE+2）：60 ms 引导、前导、VCALL 帧
 - 调制解调器按 256 个采样（32 ms）一块切换录音缓冲。现在在它写后半块时就把前半块的 128 个采样读出来（换块后
   ≥ 18 ms），软件提前 16 ms 拿到数据，到达抖动也减半，放音前的余量因此可以从 40 ms 减到 25 ms。
 - 换块后超过 30 ms 还没看到下一次换块（接收任务被耽误、错过了换块）就不提前读；开机后看到两次换块才开始。
-  调试版检查提前读的样本之后有没有变（`afrec_early_mismatch`），约 2 万次检查为 0。`afrec_early` 写 0 可以关掉。
+  调试版（`make DEBUG=modem`）检查提前读的样本之后有没有变（`afrec_early_mismatch`），约 2 万次检查为 0。`afrec_early` 写 0 可以关掉。
 
 **DMR 发射（`dmr_soft.c`）**
 

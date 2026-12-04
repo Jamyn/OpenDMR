@@ -76,7 +76,7 @@ radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool ba
 
     // Not now: the radio busy, no channel, receive only
     if (rs.is_transmitting || rs.ptt_down || rs.has_new_channel || rs.is_scanning || hotspot_active() ||
-        !radio_get_channel(&c) || (c.flag4 & FLAG4_RX_ONLY)) {
+        !radio_get_channel(&c) || codeplug_channel_rx_only(&c)) {
         return 0;
     }
     // Where it goes must be able to transmit: the beacon's frequency, or the channel itself (FM only)

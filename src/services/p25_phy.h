@@ -37,10 +37,10 @@
 // modem to the physical layer, records the blocks into p25_phy_buf and switches back when it is full.
 
 #define P25_PHY_BLOCK_BYTES 36
-#ifdef OPENDMR_DEBUG
+#ifdef OPENDMR_DEBUG_MODEM
 #define P25_PHY_BLOCKS      64 // 1.9 s
 #else
-#define P25_PHY_BLOCKS      1 // no capture without DEBUG (Makefile): p25_phy_capture() left out
+#define P25_PHY_BLOCKS      1 // no capture without DEBUG=modem (Makefile): p25_phy_capture() left out
 #endif
 
 typedef struct {
@@ -119,10 +119,10 @@ extern volatile uint32_t p25_phy_tx_isr_n, p25_phy_tx_isr_us, p25_phy_tx_isr_nex
 
 // The transmit log: event 0 begin / end (arg 0 before the set up, 1 the send enabled, 2 the end), 1 the transmit
 // interrupt (arg its number)
-#ifdef OPENDMR_DEBUG
+#ifdef OPENDMR_DEBUG_MODEM
 #define P25_PHY_TXLOG 64
 #else
-#define P25_PHY_TXLOG 1 // the first event only (Makefile DEBUG)
+#define P25_PHY_TXLOG 1 // the first event only (Makefile DEBUG=modem)
 #endif
 typedef struct {
     uint32_t us;     // systime_get_us()

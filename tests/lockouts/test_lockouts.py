@@ -6,7 +6,7 @@ from testlib.cc import CProgram
 
 LOCKOUTS = CProgram(
     'lockouts', sources=('tests/lockouts/lockouts_test.c', 'src/app/lockouts.c', 'src/app/scan.c',
-                         'src/services/custom_data.c', 'src/drivers/flash.c', 'tests/lib/c/flashsim.c'),
+                         'src/services/p25_lockouts.c', 'src/services/custom_data.c', 'src/drivers/flash.c', 'tests/lib/c/flashsim.c'),
     includes=('tests/lib/c', 'src/app', 'src/ui', 'src/ui/text', 'src/services', 'src/graphics', 'src/dmr',
               'src/drivers', 'src/hal', 'src/config', 'src/freertos/include', 'src/freertos/portable/CK803'),
     flags=('-Wno-asm-operand-widths',),

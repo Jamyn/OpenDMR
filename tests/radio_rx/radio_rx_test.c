@@ -22,6 +22,7 @@
 #include "p25_radio.h"
 #include "nxdn_radio.h"
 #include "m17_radio.h"
+#include "dstar_radio.h"
 #include "ysf_radio.h"
 #include "dmr_soft.h"
 #include "radio_internal.h"
@@ -310,6 +311,8 @@ void m17_radio_start(void) { ev("m17_start"); }
 void m17_radio_stop(void) { ev("m17_stop"); }
 void ysf_radio_start(void) { ev("ysf_start"); }
 void ysf_radio_stop(void) { ev("ysf_stop"); }
+void dstar_radio_start(void) { ev("dstar_start"); }
+void dstar_radio_stop(void) { ev("dstar_stop"); }
 bool dmr_soft_wanted(void) { return soft_wanted; }
 void dmr_soft_start(void) { ev("dmrs_start"); }
 void dmr_soft_stop(void) { ev("dmrs_stop"); }
@@ -924,7 +927,11 @@ static void p25_follow(void)
     chan(&c, CODEPLUG_MODE_P25, 45100000);
     c.flag4 = FLAG4_RX_ONLY;
     tune(&c);
-    check(radio_p25_follow_allowed(), "RX-only P25 channel: following not allowed");
+    check(!radio_p25_follow_allowed(), "RX only alone made a P25 channel a control channel (now flag3, dff4f3e)");
+    c.flag4 = 0;
+    c.flag3 = CODEPLUG_FLAG3_P25_TRUNK; // the channel's P25 trunking (channel details)
+    tune(&c);
+    check(radio_p25_follow_allowed(), "P25 control channel: following not allowed");
     check(!radio_p25_follow_frequency(100), "following an invalid frequency accepted");
     log_reset();
     check(radio_p25_follow_frequency(45112500), "following refused");
@@ -956,12 +963,12 @@ static void p25_follow(void)
     check(!radio_p25_follow_frequency(45300000), "following accepted while transmitting");
     rs.is_transmitting = false;
 
-    d.flag4 = 0; // not RX-only
+    d.flag3 = 0; // not a control channel
     tune(&d);
     check(!radio_p25_follow_allowed() && !radio_p25_follow_frequency(45300000), "following on a P25 channel that "
-          "transmits");
+          "is not a control channel");
     chan(&c, CODEPLUG_MODE_FM, 45100000);
-    c.flag4 = FLAG4_RX_ONLY;
+    c.flag3 = CODEPLUG_FLAG3_P25_TRUNK; // the bit means nothing outside P25
     tune(&c);
     check(!radio_p25_follow_allowed(), "following allowed on an FM channel");
     radio_set_channel(NULL);

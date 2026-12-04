@@ -297,6 +297,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_UI_LONGITUDE] = "Lon",
     [TEXT_UI_NO_FIX] = "No fix",
     [TEXT_UI_SATS] = "Sats",
+    [TEXT_UI_GRID] = "Grid",
     [TEXT_UI_IN_PASS] = "In pass",
     [TEXT_UI_TIME_LEFT] = "Left",
     [TEXT_UI_TIME_TO] = "In",
@@ -487,4 +488,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_HIDE_FREQUENCY] = "Hide freq",
     [TEXT_ADD_TO_ZONE] = "Add to zone",
     [TEXT_P25_TRUNK_FOLLOW] = "P25 trunking",
+    [TEXT_KEY_MONITOR] = "Monitor",
+    [TEXT_MONITOR_ANALOG_ONLY] = "FM, AM, SSB only",
+    [TEXT_KEY_MONITOR_HOLD] = "Monitor (hold)",
 };

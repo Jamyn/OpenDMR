@@ -10,7 +10,7 @@
 
 enum { // the rows, in the screen's order (channel_details.c ITEM_x)
     NAME, RX, TX, MODE, DMR_ID, COLOUR_CODE, TIMESLOT, TG_LIST, CONTACT, RX_CSS, TX_CSS, BANDWIDTH, STEP, TOT,
-    RX_ONLY, ZONE_SKIP, ALL_SKIP, VOX, POWER, SQUELCH, BEEP, ECO, TA_TS1, TA_TS2, APRS, FORCE_DMO, ROWS
+    RX_ONLY, P25_TRUNK, ZONE_SKIP, ALL_SKIP, VOX, POWER, SQUELCH, BEEP, ECO, TA_TS1, TA_TS2, APRS, FORCE_DMO, ROWS
 };
 
 #define OFF(field) ((uint32_t)offsetof(codeplug_channel_t, field))
@@ -92,7 +92,7 @@ static void rows_shown(void)
     open_channel(2);
     screen();
     check_str("title", screen_title(), text(TEXT_CHANNEL_DETAILS));
-    check("position 1/26", screen_has("1/26"));
+    check("position 1/27", screen_has("1/27"));
     check_str("name", screen_value(text(TEXT_NAME)), "Repeater DMR");
     check_str("rx", screen_value(text(TEXT_RX)), "439.10000MHz");
     check_str("tx", screen_value(text(TEXT_TX)), "430.10000MHz");
@@ -121,16 +121,16 @@ static void rows_shown(void)
     check_str("vox off", screen_value(text(TEXT_VOX)), text(TEXT_OFF));
     go(FORCE_DMO);
     screen();
-    check("position 26/26", screen_has("26/26"));
+    check("position 27/27", screen_has("27/27"));
     check_str("talker alias TS1 off", screen_value(text(TEXT_TRANSMITTALKERALIASTS1)), text(TEXT_OFF));
-    check_str("DMR: no APRS", screen_value(text(TEXT_APRS)), text(TEXT_N_A));
+    check_str("DMR: the APRS configuration too (#269), none", screen_value(text(TEXT_APRS)), text(TEXT_NONE));
     check_str("force DMO off", screen_value(text(TEXT_DMR_FORCE_DMO)), text(TEXT_NO));
     tap(UI_KEY_DOWN);
     screen();
-    check("DOWN on the last row: the first", screen_has("1/26"));
+    check("DOWN on the last row: the first", screen_has("1/27"));
     tap(UI_KEY_UP);
     screen();
-    check("UP on the first row: the last", screen_has("26/26"));
+    check("UP on the first row: the last", screen_has("27/27"));
     check_int("looking writes nothing", flash_stub_writes, 0);
 }
 
@@ -530,9 +530,22 @@ static void mode_values(void)
     right(1);
     check_str("FM -> AM", value(text(TEXT_MODE)), "AM");
     left(2);
-    check_str("FM <- YSF (wraps)", value(text(TEXT_MODE)), "YSF");
+    check_str("FM <- D-STAR (wraps)", value(text(TEXT_MODE)), "D-STAR");
     go(COLOUR_CODE);
-    check_str("YSF: DG-ID", value("DG-ID"), "0");
+    check_str("D-STAR: simplex at first", value("RPT"), "DIRECT");
+    right(1);
+    check_str("D-STAR: via the settings' repeater", value("RPT"), "VA3BPF B");
+    snprintf(fake_dstar_repeater, sizeof(fake_dstar_repeater), "-");
+    check_str("D-STAR: no repeater set", value("RPT"), "-");
+    snprintf(fake_dstar_repeater, sizeof(fake_dstar_repeater), "VA3BPF B");
+    go(BANDWIDTH);
+    check_str("D-STAR: 12.5 kHz", value(text(TEXT_BANDWIDTH)), "12.5kHz");
+    check_str("D-STAR: no tone", screen_value("Rx CTCSS"), text(TEXT_N_A));
+    go(MODE);
+    left(1);
+    check_str("D-STAR <- YSF", value(text(TEXT_MODE)), "YSF");
+    go(COLOUR_CODE);
+    check_str("YSF: DG-ID, not D-STAR's route bit", value("DG-ID"), "0");
     right(1);
     repeat(UI_KEY_RIGHT); // held: 10
     check_str("YSF: DG-ID 11", value("DG-ID"), "11");

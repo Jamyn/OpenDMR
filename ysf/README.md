@@ -59,7 +59,7 @@ MMDVMHost、MMDVM、DSDcc 等开源实现只读了事实（数值、表格、帧
 
 ## 语音延迟（2026-11-26）
 
-`make DELAY_LOG=1`（只开 64 条的延迟日志；整个 DEBUG 版已经放不下内存），`tools/debug/voice_delay.py --tx COM23 --rx COM22`。
+`make DELAY_LOG=1`（只开 64 条的延迟日志；`make DEBUG=p25` 也有，另加 P25 监听），`tools/debug/voice_delay.py --tx COM23 --rx COM22`。
 
 | | PTT → 对方出声 |
 |---|---|

@@ -40,7 +40,8 @@
                                                     // shared with the APRS "Send via" (both: hidden callers)
 #define EXTRA_OPTION_AUTO_TIMEZONE       (1UL << 3)
 #define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // channels' RX / TX frequencies hidden everywhere (off: shown)
-#define EXTRA_OPTION_P25_TRUNK_FOLLOW    (1UL << 5) // RX-only P25 channels follow trunk grants (p25_radio.c)
+// bit 5: P25 trunk following on RX-only P25 channels (develop only, never released): now a channel's own setting
+// (codeplug_channel_p25_trunk()); radios that ran it may have it set, so not reused
 #define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
 
 // APRS "Send via" (aprs_via in the block)

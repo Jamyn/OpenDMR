@@ -52,6 +52,7 @@
 #include "nxdn_radio.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
+#include "dstar_radio.h"
 #include "dmr_soft.h"
 #include "radio_internal.h"
 
@@ -326,6 +327,10 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         ysf_radio_stop();
         rs.ysf_running = false;
     }
+    if (rs.dstar_running) {
+        dstar_radio_stop();
+        rs.dstar_running = false;
+    }
     if (rs.dmrs_running) {
         dmr_soft_stop();
         rs.dmrs_running = false;
@@ -416,6 +421,11 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
             ysf_radio_start();
             rs.ysf_running = true;
         }
+        // D-STAR: the same, GMSK (dstar_radio.c)
+        if (rs.channel.mode == CODEPLUG_MODE_DSTAR) {
+            dstar_radio_start();
+            rs.dstar_running = true;
+        }
         // DMR: received in software the same way (dmr_soft.c); the engine stands aside but transmits
         if ((rs.channel.mode == CODEPLUG_MODE_DMR) && dmr_soft_wanted()) {
             dmr_soft_start();
@@ -453,12 +463,20 @@ static void RAM_CODE add_sample(uint8_t signal)
 
 void radio_set_scanning(bool on)
 {
+    if (on && !rs.dual_watch) { // a scan, not the dual watch (radio_set_dual_watch() comes first)
+        radio_monitor(NULL);
+    }
     rs.is_scanning = on;
 }
 
 bool radio_is_scanning(void)
 {
     return rs.is_scanning;
+}
+
+void radio_set_dual_watch(bool on)
+{
+    rs.dual_watch = on;
 }
 
 static bool rx_beeps(void)
@@ -584,14 +602,21 @@ void dmr_signal(void)
     }
 }
 
+// The monitor on this channel (radio_monitor())
+static bool RAM_CODE monitored(void)
+{
+    return rs.monitor && (rs.channel.rx_freq == rs.monitor_freq) && (rs.channel.mode == rs.monitor_mode);
+}
+
 void RAM_CODE squelch_check(void)
 {
     uint8_t signal;
     uint8_t noise;
     bool fm = is_fm();
-    int level = fm ? squelch_level() : rssi_squelch_level();
+    bool monitor = monitored(); // held open: FM over any noise reading, AM / SSB from 0
+    int level = monitor ? (fm ? SQUELCH_OPEN : 0) : (fm ? squelch_level() : rssi_squelch_level());
     // the receive tone of the channel, unless the analog filter of the quick menu is "none" (trxAnalogFilterLevel)
-    bool tone = fm && (rs.channel.rx_tone != CODEPLUG_CSS_NONE) && (settings.analog_filter_level != 0);
+    bool tone = fm && !monitor && (rs.channel.rx_tone != CODEPLUG_CSS_NONE) && (settings.analog_filter_level != 0);
     bool open;
     bool close;
 

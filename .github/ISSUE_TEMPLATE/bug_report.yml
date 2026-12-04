@@ -1,0 +1,50 @@
+name: Bug report
+description: Something on the radio doesn't work as the manual says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. We fix bugs in the official releases: a bug seen only on another build (your own, or someone else's changed one) is closed unless it also happens on an official release. Bugs in the CPS go to [opendmr-cps](https://github.com/va3bpf/opendmr-cps/issues).
+  - type: dropdown
+    id: model
+    attributes:
+      label: Radio model
+      options:
+        - DM-32UV
+        - DM-32
+  - type: input
+    id: firmware
+    attributes:
+      label: Version
+      description: The release you installed, and the commit shown in Main menu → Firmware info (next to OpenDMR).
+      placeholder: "0.10.4, Firmware info 36d6fb0"
+  - type: input
+    id: rf-chip
+    attributes:
+      label: RF chip
+      description: The RF chip row of Main menu → Firmware info, as it reads (the chip, its ID, and "no lock" if shown). Radios of the same model come with different RF chips.
+      placeholder: "FD6818B xxxx"
+  - type: dropdown
+    id: official
+    attributes:
+      label: Official or other build
+      options:
+        - An official release (GitHub Releases)
+        - Another build (my own, a develop build, or someone else's)
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what happened, what you expected. The keys you pressed help most; every time or only sometimes?
+      placeholder: |
+        1. Options → Key settings → Scan up: press the menu key, then SK1
+        2. Back on the main screen, SK1 starts a scan
+        3. Switch the radio off and on, then press SK1
+
+        Expected a scan. The FM radio opens instead, every time.
+  - type: textarea
+    id: files
+    attributes:
+      label: Anything else
+      description: Photos or a video of the screen, a CPS log, the hotspot or repeater in between. A codeplug file holds your callsign, DMR ID, contacts and channels; if you'd rather not post it publicly, ask here how to send it.

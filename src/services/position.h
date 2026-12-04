@@ -48,4 +48,7 @@ void position_range(int32_t latitude1_e5, int32_t longitude1_e5, int32_t latitud
 void position_format(char *out, size_t size, int32_t latitude_e5, int32_t longitude_e5);
 void position_format_short(char *out, size_t size, int32_t latitude_e5, int32_t longitude_e5);
 
+// The 6 character Maidenhead locator ("FN03hp") of a position, out: 7 bytes
+void position_locator(char *out, int32_t latitude_e5, int32_t longitude_e5);
+
 #endif

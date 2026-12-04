@@ -934,13 +934,15 @@ static void misc(void)
 
     static const uint8_t order[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_AM, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB,
                                     CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17,
-                                    CODEPLUG_MODE_YSF};
-    for (int i = 0; i < 9; i++) {
-        check(codeplug_mode_step(order[i], 1) == order[(i + 1) % 9], "step up from %d", order[i]);
-        check(codeplug_mode_step(order[i], -1) == order[(i + 8) % 9], "step down from %d", order[i]);
+                                    CODEPLUG_MODE_YSF, CODEPLUG_MODE_DSTAR};
+    const int modes = (int)(sizeof(order) / sizeof(order[0]));
+    for (int i = 0; i < modes; i++) {
+        check(codeplug_mode_step(order[i], 1) == order[(i + 1) % modes], "step up from %d", order[i]);
+        check(codeplug_mode_step(order[i], -1) == order[(i + modes - 1) % modes], "step down from %d", order[i]);
     }
     check(codeplug_mode_step(200, 1) == CODEPLUG_MODE_AM, "step from an unknown mode");
-    check(strcmp(codeplug_mode_name(CODEPLUG_MODE_NXDN), "NXDN") == 0 && strcmp(codeplug_mode_name(200), "FM") == 0,
+    check(strcmp(codeplug_mode_name(CODEPLUG_MODE_NXDN), "NXDN") == 0 && strcmp(codeplug_mode_name(200), "FM") == 0 &&
+              strcmp(codeplug_mode_name(CODEPLUG_MODE_DSTAR), "D-STAR") == 0,
           "mode names");
 
     // the DTMF durations at 0x1472: out of range ones to their defaults

@@ -29,10 +29,10 @@
 /*
  * OpenDMR, screen: GPS (uiGPS.c, the DM-32 GPS screen; docs/manual gps.png): a sky plot of the
  * satellites (GPS in the accent colour, BeiDou in the warning colour, filled when received), their signal, the
- * position, the satellites, the height, the UTC and local times. The left key turns the GPS on / off (settings.gps,
- * as the general options), the right key goes back. Redrawn once a second (the seconds of the times).
- *
- * The data come from services/gps.c, whose driver is not written yet: no fix, no satellites.
+ * position, the satellites, the height, the UTC and local times, and the Maidenhead locator of the fix in the top left
+ * corner. The left key turns the GPS on / off (settings.gps, as the general options), the right key goes back,
+ * LEFT / RIGHT switch the position between decimal degrees and degrees, minutes, seconds (not saved: decimal each
+ * time the screen opens). Redrawn once a second (the seconds of the times).
  */
 
 #include <stdio.h>
@@ -44,6 +44,7 @@
 #include "datetime.h"
 #include "settings.h"
 #include "gps.h"
+#include "position.h"
 #include "list_screen.h"
 #include "gps_screen.h"
 
@@ -60,9 +61,13 @@
 #define INFO_LINE    20
 #define COL2_X       132
 #define VALUE_DX     40
+#define LABEL_GAP    4  // the left column's values just after its widest label: a DMS longitude (83 px) fits before COL2_X
+#define GRID_LABEL_Y 38 // the locator in the top left corner, beside the sky plot
+#define GRID_Y       52
 #define REFRESH_MS   1000
 
 static gps_data_t gps; // about 210 bytes: not on the UI task stack
+static bool dms;       // the position in degrees, minutes, seconds (LEFT / RIGHT); decimal degrees when false
 
 // sin(degrees) * 1024 (Bhaskara's approximation, within 0.2 %: enough for pixels)
 static int32_t sin_1024(int32_t degrees)
@@ -122,6 +127,7 @@ static bool gps_is_on(void)
 static void enter(void *arg)
 {
     (void)arg;
+    dms = false;
     ui_timer_start(REFRESH_MS);
 }
 
@@ -139,6 +145,10 @@ static bool handle(const ui_event_t *ev)
         settings_changed();
         settings_save_if_changed();
         gps_set_enabled(gps_is_on());
+        return true;
+    }
+    if ((ev->type == UI_EVENT_KEY_PRESS) && ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT))) {
+        dms = !dms;
         return true;
     }
     list_handle_back(ev);
@@ -220,6 +230,29 @@ static void format_degrees(char *buffer, size_t size, int32_t value, char positi
              ((value < 0) ? negative : positive));
 }
 
+// Degrees, minutes and seconds (43°39'12"N), the seconds rounded (1/10000 degree is 0.36")
+static void format_dms(char *buffer, size_t size, int32_t value, char positive, char negative)
+{
+    uint32_t magnitude = (uint32_t)((value < 0) ? -value : value);
+    uint32_t seconds = ((magnitude * 36U) + 50U) / 100U; // 1/10000 degree * 3600 / 10000, rounded
+
+    snprintf(buffer, size, "%lu°%02lu'%02lu\"%c", (unsigned long)(seconds / 3600U),
+             (unsigned long)((seconds / 60U) % 60U), (unsigned long)(seconds % 60U),
+             ((value < 0) ? negative : positive));
+}
+
+// The position as chosen with LEFT / RIGHT, "--" without one
+static void format_position(char *buffer, size_t size, bool valid, int32_t value, char positive, char negative)
+{
+    if (!valid) {
+        snprintf(buffer, size, "--");
+    } else if (dms) {
+        format_dms(buffer, size, value, positive, negative);
+    } else {
+        format_degrees(buffer, size, value, positive, negative);
+    }
+}
+
 // HH:MM:SS of the clock with an offset in seconds, "--" when it was never set
 static void format_time(char *buffer, size_t size, int32_t offset)
 {
@@ -233,10 +266,19 @@ static void format_time(char *buffer, size_t size, int32_t offset)
     snprintf(buffer, size, "%02u:%02u:%02u", t.hour, t.minute, t.second);
 }
 
-static void draw_info(int32_t x, int32_t y, const char *label, const char *value)
+static void draw_info(int32_t x, int32_t y, int32_t value_dx, const char *label, const char *value)
 {
     draw_text(x, y, label, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
-    draw_text(x + VALUE_DX, y, value, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+    draw_text(x + value_dx, y, value, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+}
+
+// The left column's values just after its widest label (Lat, Lon, UTC in the language shown)
+static int32_t left_value_dx(void)
+{
+    int32_t widest = MAX(font_text_width(&font_roboto17, text(TEXT_UI_LATITUDE)),
+                         font_text_width(&font_roboto17, text(TEXT_UI_LONGITUDE)));
+
+    return MAX(widest, font_text_width(&font_roboto17, text(TEXT_UTC))) + LABEL_GAP;
 }
 
 static void draw(void)
@@ -246,6 +288,7 @@ static void draw(void)
     bool on = gps_is_on();
     bool position;
     int received;
+    int32_t left_dx;
 
     gps_read(&gps);
     received = satellites_received();
@@ -263,35 +306,39 @@ static void draw(void)
     draw_bars();
 
     position = gps.fix && gps.has_position;
+    left_dx = left_value_dx();
+
+    // the locator of the fix (1/10000 degree here, 1/100000 for position_locator())
     if (position) {
-        format_degrees(buffer, sizeof(buffer), gps.latitude, 'N', 'S');
+        position_locator(buffer, gps.latitude * 10, gps.longitude * 10);
     } else {
         snprintf(buffer, sizeof(buffer), "--");
     }
-    draw_info(WIDGET_MARGIN, INFO_Y, text(TEXT_UI_LATITUDE), buffer);
+    draw_text(WIDGET_MARGIN, GRID_LABEL_Y, text(TEXT_UI_GRID), &font_roboto12, FONT_ALIGN_LEFT,
+              THEME_COLOUR_TEXT_LABEL);
+    draw_text(WIDGET_MARGIN, GRID_Y, buffer, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+
+    format_position(buffer, sizeof(buffer), position, gps.latitude, 'N', 'S');
+    draw_info(WIDGET_MARGIN, INFO_Y, left_dx, text(TEXT_UI_LATITUDE), buffer);
 
     snprintf(buffer, sizeof(buffer), "%d / %d", received, gps.gps_count + gps.beidou_count);
-    draw_info(COL2_X, INFO_Y, text(TEXT_UI_SATS), buffer);
+    draw_info(COL2_X, INFO_Y, VALUE_DX, text(TEXT_UI_SATS), buffer);
 
-    if (position) {
-        format_degrees(buffer, sizeof(buffer), gps.longitude, 'E', 'W');
-    } else {
-        snprintf(buffer, sizeof(buffer), "--");
-    }
-    draw_info(WIDGET_MARGIN, INFO_Y + INFO_LINE, text(TEXT_UI_LONGITUDE), buffer);
+    format_position(buffer, sizeof(buffer), position, gps.longitude, 'E', 'W');
+    draw_info(WIDGET_MARGIN, INFO_Y + INFO_LINE, left_dx, text(TEXT_UI_LONGITUDE), buffer);
 
     if (gps.fix && gps.has_height) {
         snprintf(buffer, sizeof(buffer), "%d m", gps.height_m);
     } else {
         snprintf(buffer, sizeof(buffer), "--");
     }
-    draw_info(COL2_X, INFO_Y + INFO_LINE, text(TEXT_ALTITUDE), buffer);
+    draw_info(COL2_X, INFO_Y + INFO_LINE, VALUE_DX, text(TEXT_ALTITUDE), buffer);
 
     // UTC and the local time of the timezone setting
     format_time(buffer, sizeof(buffer), 0);
-    draw_info(WIDGET_MARGIN, INFO_Y + (2 * INFO_LINE), text(TEXT_UTC), buffer);
+    draw_info(WIDGET_MARGIN, INFO_Y + (2 * INFO_LINE), left_dx, text(TEXT_UTC), buffer);
     format_time(buffer, sizeof(buffer), datetime_local_offset(datetime_now()));
-    draw_info(COL2_X, INFO_Y + (2 * INFO_LINE), text(TEXT_LOCAL), buffer);
+    draw_info(COL2_X, INFO_Y + (2 * INFO_LINE), VALUE_DX, text(TEXT_LOCAL), buffer);
 
     snprintf(buffer, sizeof(buffer), "GPS %s", text(on ? TEXT_ON : TEXT_OFF));
     bottom_bar_draw_soft_keys(buffer, text(TEXT_UI_BACK));

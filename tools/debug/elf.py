@@ -26,6 +26,13 @@ def ambiguous(path):
 
 
 def table(path):
+    """({name: address}, {names left out}): see symbols() and ambiguous()"""
+    found, unclear, _sizes = read(path)
+    return found, unclear
+
+
+def read(path):
+    """({name: address}, {names left out}, {name: size in bytes, as nm -S gives it})"""
     with open(path, 'rb') as f:
         data = f.read()
     if data[:4] != b'\x7fELF' or data[4] not in (1, 2) or data[5] not in (1, 2):
@@ -40,7 +47,7 @@ def table(path):
         shentsize, shnum = struct.unpack_from(end + 'HH', data, 0x2E)
         section, entry, entry_size = end + 'IIIIIIIIII', end + 'IIIBBH', 16
     sections = [struct.unpack_from(section, data, shoff + i * shentsize) for i in range(shnum)]
-    defined = {}  # name: [(is_global, address)]
+    defined = {}  # name: [(is_global, address, size)]
     for s in sections:
         current = None  # the file the statics that follow come from (its STT_FILE entry)
         if s[1] != SHT_SYMTAB:
@@ -48,9 +55,9 @@ def table(path):
         strings = sections[s[6]]  # sh_link: the string table of the names
         for at in range(s[4], s[4] + s[5], entry_size):
             if wide:
-                name, info, _other, shndx, value, _size = struct.unpack_from(entry, data, at)
+                name, info, _other, shndx, value, size = struct.unpack_from(entry, data, at)
             else:
-                name, value, _size, info, _other, shndx = struct.unpack_from(entry, data, at)
+                name, value, size, info, _other, shndx = struct.unpack_from(entry, data, at)
             start = strings[4] + name
             text = data[start:data.index(b'\0', start)].decode('ascii', 'replace')
             if (info & 0xF) == STT_FILE:
@@ -59,16 +66,19 @@ def table(path):
             if shndx == 0 or name == 0 or (info & 0xF) == STT_SECTION or text.startswith('$'):
                 continue
             is_global = (info >> 4) == STB_GLOBAL
-            defined.setdefault(text, []).append((is_global, value))
+            defined.setdefault(text, []).append((is_global, value, size))
             if not is_global and current:
-                defined.setdefault('%s:%s' % (current, text), []).append((False, value))
-    found, unclear = {}, set()
+                defined.setdefault('%s:%s' % (current, text), []).append((False, value, size))
+    found, unclear, sizes = {}, set(), {}
     for text, places in defined.items():
-        globals_ = {value for is_global, value in places if is_global}
-        if len(globals_) == 1:
-            found[text] = globals_.pop()
-        elif len({value for _, value in places}) == 1:
-            found[text] = places[0][1]
+        globals_ = [place for place in places if place[0]]
+        if len({value for _, value, _ in globals_}) == 1:
+            chosen = globals_
+        elif len({value for _, value, _ in places}) == 1:
+            chosen = places
         else:
             unclear.add(text)
-    return found, unclear
+            continue
+        found[text] = chosen[0][1]
+        sizes[text] = max(size for _, _, size in chosen)
+    return found, unclear, sizes

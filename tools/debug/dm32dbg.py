@@ -162,14 +162,23 @@ class Symbols:
         except ValueError:
             pass
         if self.table is None:
-            if not os.path.exists(self.elf):
-                raise SystemExit('no ELF %s for the symbol %s (use --elf)' % (self.elf, text))
-            self.table, self.unclear = elf.table(self.elf)
+            self._load(text)
         if text in self.unclear:
             raise SystemExit('%s is a static in several files: name it with its file (file.c:%s)' % (text, text))
         if text not in self.table:
             raise SystemExit('unknown symbol %s' % text)
         return self.table[text]
+
+    def size(self, name):
+        """A symbol's size in bytes (as nm -S gives it): the length of a ring, which the build decides (src/Makefile
+        DEBUG)."""
+        self.resolve(name)
+        return self.sizes.get(name, 0)
+
+    def _load(self, text):
+        if not os.path.exists(self.elf):
+            raise SystemExit('no ELF %s for the symbol %s (use --elf)' % (self.elf, text))
+        self.table, self.unclear, self.sizes = elf.read(self.elf)
 
 
 def read_cache_file(path):

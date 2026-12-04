@@ -32,6 +32,7 @@
 #include "contacts.h"
 #include "dual_watch.h"
 #include "qso_panel.h"
+#include "lockouts.h"
 #include "tx_screen.h"
 #include "nxdn_id.h"
 
@@ -253,6 +254,39 @@ bool radio_audio_heard(void) { return radio_audio; }
 bool radio_has_carrier(void) { return radio_carrier; }
 void radio_set_scanning(bool on) { radio_scanning = on; }
 
+// The monitor (#313), as radio.c keeps it: on for an analog channel only, for its frequency and mode
+bool monitor_on;
+int monitor_calls;
+static uint32_t monitor_freq;
+static uint8_t monitor_mode;
+
+void radio_monitor(const codeplug_channel_t *channel)
+{
+    monitor_calls++;
+    monitor_on = (channel != NULL) && codeplug_mode_is_analog(channel->mode);
+    if (monitor_on) {
+        monitor_freq = channel->rx_freq;
+        monitor_mode = channel->mode;
+    }
+}
+bool radio_monitoring(void) { return monitor_on; }
+bool radio_monitoring_channel(const codeplug_channel_t *channel)
+{
+    return monitor_on && (channel != NULL) && (channel->rx_freq == monitor_freq) && (channel->mode == monitor_mode);
+}
+
+// The P25 talk group followed (lockouts.c): true when one is followed, which the key then locks out
+bool followed_group;
+int followed_group_calls;
+bool followed_group_saved;
+
+bool lockouts_followed_group(bool saved)
+{
+    followed_group_calls++;
+    followed_group_saved = saved;
+    return followed_group;
+}
+
 uint8_t radio_scan_peak(uint16_t *samples)
 {
     *samples = 4;
@@ -270,6 +304,8 @@ nxdn_call_t nxdn_call_now;
 bool m17_call_on;
 m17_call_t m17_call_now;
 bool ysf_call_on;
+bool dstar_call_on;
+dstar_call_t dstar_call_now;
 ysf_call_t ysf_call_now;
 bool p25_control;
 bool dmr_sync;
@@ -314,6 +350,14 @@ bool ysf_radio_call(ysf_call_t *out)
     return ysf_call_on;
 }
 
+bool dstar_radio_call(dstar_call_t *out)
+{
+    if (dstar_call_on) {
+        *out = dstar_call_now;
+    }
+    return dstar_call_on;
+}
+
 bool p25_radio_control_heard(void) { return p25_control; }
 bool dmr_has_sync(void) { return dmr_sync; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
@@ -335,6 +379,8 @@ void nxdn_radio_set_target(uint8_t ran, uint16_t src, uint16_t dst, bool individ
 }
 void m17_radio_set_can(uint8_t can) { m17_can_set = can; }
 void ysf_radio_set_dgid(uint8_t dgid) { ysf_dgid_set = dgid; }
+int dstar_via_repeater = -1; // dstar_radio_set_channel(): -1 not called
+void dstar_radio_set_channel(bool via_repeater) { dstar_via_repeater = via_repeater; }
 uint16_t nxdn_id_get(void) { return 1234; }
 
 // The caller panel: who it shows
@@ -358,6 +404,7 @@ void qso_panel_draw_p25(const p25_call_t *call, const char *name, const char *po
 void qso_panel_draw_nxdn(const nxdn_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
 void qso_panel_draw_m17(const m17_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
 void qso_panel_draw_ysf(const ysf_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
+void qso_panel_draw_dstar(const dstar_call_t *call, const char *name, const char *power) { (void)call; (void)power; qso(name); }
 
 /* Sounds: one array each, so the beep heard can be told */
 

@@ -63,7 +63,7 @@ radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
     if (!valid) {
         return RADIO_TX_NO_CHANNEL;
     }
-    if (c->flag4 & FLAG4_RX_ONLY) {
+    if (codeplug_channel_rx_only(c)) {
         return RADIO_TX_RX_ONLY;
     }
     if (!codeplug_mode_can_transmit(c->mode)) {

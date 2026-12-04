@@ -60,6 +60,11 @@ Suggestions are welcome in the [issues](https://github.com/va3bpf/OpenDMR/issues
 - YSF channels in the CPS (mode, DG-ID); YSF calls in Last heard
 - Over the air tests with Yaesu radios; GPS (DT1/DT2), Wires-X
 
+**D-STAR** (simplex voice receive and transmit done, works with an MMDVM hotspot, see [dstar/README.md](../dstar/README.md))
+
+- More than one repeater (one for all channels now)
+- D-STAR calls in Last heard; GPS / D-PRS; over the air tests with ICOM radios
+
 **DMR in software** (simplex receive and transmit moved to software in 0.7.0: fewer bit errors on weak signals)
 
 - Repeater mode transmit in software, talker alias / GPS when transmitting, APRS data, hotspot mode

@@ -116,6 +116,7 @@ extern int fake_gateway_sets;
 extern bool fake_ysf_ok;
 extern int fake_ysf_sends;
 extern uint8_t fake_ysf_code[CODEPLUG_DTMF_CODE_LENGTH];
+extern char fake_dstar_repeater[16];
 extern int fake_quick_key_contact;
 extern const int16_t *fake_sound; // sound_play() outside the key beeps
 void fakes_reset(void);

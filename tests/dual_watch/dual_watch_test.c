@@ -250,6 +250,18 @@ bool radio_has_carrier(void) { return carrier; }
 bool dmr_has_sync(void) { return sync; }
 bool radio_is_receiving(void) { return receiving; }
 void radio_set_scanning(bool on) { scanning = on; }
+static bool dual_watch_radio, p25_following, monitored;
+static uint16_t p25_nac, p25_tg;
+static int p25_targets;
+void radio_set_dual_watch(bool on) { dual_watch_radio = on; }
+bool radio_monitoring_channel(const codeplug_channel_t *c) { return monitored && (c != NULL); }
+bool p25_radio_following(void) { return p25_following; }
+void p25_radio_set_target(uint16_t nac, uint16_t tgid)
+{
+    p25_targets++;
+    p25_nac = nac;
+    p25_tg = tgid;
+}
 int radio_band_of(uint32_t f) { (void)f; return 1; }
 int radio_signal_dbm(void) { return -90; }
 void dmr_set_tx_id(uint32_t id)
@@ -740,7 +752,9 @@ static void tx_id(void)
     enter_on(1);
     tx_ids = 0;
     (void)tick(1135);
-    CHECK((listening() == FREQ_B) && (tx_ids == 1) && (last_tx_id == 91), "B's contact TG 91 as the TX ID (%lu)",
+    // set at the tune and again each time the screen's channel is asked (radio_channel(): tx_target_apply() runs
+    // after every event), so only that it is set and to what
+    CHECK((listening() == FREQ_B) && (tx_ids >= 1) && (last_tx_id == 91), "B's contact TG 91 as the TX ID (%lu)",
           (unsigned long)last_tx_id);
 
     // a private contact: the private call flag in the top byte

@@ -28,6 +28,7 @@
 #include "p25_radio.h"
 #include "nxdn_radio.h"
 #include "m17_radio.h"
+#include "dstar_radio.h"
 #include "ysf_radio.h"
 #include "dmr_soft.h"
 #include "vox.h"
@@ -370,6 +371,8 @@ void m17_radio_transmit(bool on) { dig_transmit(DIG_M17, on); }
 bool m17_radio_transmitting(void) { return dig_on[DIG_M17] || dig_tail[DIG_M17]; }
 void ysf_radio_start(void) { ev("ysf_start"); }
 void ysf_radio_stop(void) { ev("ysf_stop"); }
+void dstar_radio_start(void) { ev("dstar_start"); }
+void dstar_radio_stop(void) { ev("dstar_stop"); }
 void ysf_radio_transmit(bool on) { dig_transmit(DIG_YSF, on); }
 bool ysf_radio_transmitting(void) { return dig_on[DIG_YSF] || dig_tail[DIG_YSF]; }
 bool dmr_soft_wanted(void) { return false; }

@@ -230,7 +230,7 @@ Dual watch, add to dual watch, channel ↔ VFO, filters, DMR filter; in the VFO 
 | Last heard | ![](manual/en/last-heard.png) | Two lines per call: ID/callsign, talk group and slot, how long ago |
 | Number entry | ![](manual/en/number-entry.png) | `#` cycles TG / PC / All Call / contact |
 | Firmware info | ![](manual/en/firmware-info.png) | Version, build time, chip, model, credits |
-| GPS | ![](manual/en/gps.png) | Sky plot (GPS blue, BeiDou amber, filled when received), position, satellites, height, UTC and local time; OK switches the GPS |
+| GPS | ![](manual/en/gps.png) | Sky plot (GPS blue, BeiDou amber, filled when received), position, satellites, height, UTC and local time, Maidenhead locator top left; OK switches the GPS, ◀ / ▶ decimal degrees / DMS |
 | Satellites | ![](manual/en/satellite.png) | Asks for the location first when none is set; then the passes list and the pass (polar track, Doppler corrected frequencies) |
 | FM radio | ![](manual/en/fm-radio.png) | Large frequency, RDS name, 87~108 MHz dial, RDS text; knob 100 kHz, # / * seek |
 

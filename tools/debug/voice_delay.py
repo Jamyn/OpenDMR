@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The voice delay from one radio's PTT to the other's speaker, from both radios' delay logs (p25_ev, a DEBUG=1 build:
+"""The voice delay from one radio's PTT to the other's speaker, from both radios' delay logs (p25_ev, a DEBUG=p25 or DELAY_LOG=1 build:
 src/services/p25_radio.c), their tick counters aligned over the cables.
 
   py tools/debug/voice_delay.py --tx COM23 --rx COM22 [--hold 3] [--runs 3]
 
-Both radios on the same simplex frequency in the same mode (M17, NXDN, P25, DMR). The script presses the sender's PTT
+Both radios on the same simplex frequency in the same mode (M17, NXDN, P25, DMR, YSF, D-STAR). The script presses the sender's PTT
 over the test interface, holds it, releases it, and reads both logs once at the end (no polling while it transmits).
 
 Events: 29 a transmission begins (any mode). The playback (voice_play.c: M17, DMR, NXDN): 50 enough queued (arg frames),
@@ -15,7 +15,9 @@ voice LC header into the FIFO, 34 a voice burst into the FIFO; 42 a voice LC hea
 (the first three; all of them with dmr_soft_log_all_voice 1); 20 the chip's playback starts (repeater mode). NXDN: 36 a
 voice frame into the FIFO; 44 a call begins, 45 a voice frame received, 46 a hunt's candidates, 47 none of them
 decoded, 48 the lock lost. P25: 1 the key, 2 an LDU into the FIFO, 3 RF on, 10 a data unit received, 11 playback on, 12
-playback starts.
+playback starts. YSF: 60 transmit(), 61 keyed, 64 a V/D frame into the FIFO; 62 a header, 63 a V/D frame received.
+D-STAR: 70 transmit(), 71 the header in and keyed, 72 a voice frame into the FIFO; 73 a header, 74 a voice frame
+received (the first three).
 """
 import argparse
 import os
@@ -36,7 +38,9 @@ NAMES = {29: 'tx begins', 50: 'play: enough queued', 51: 'play: amp on', 52: 'pl
          45: 'NXDN voice frame received', 46: 'NXDN hunt: candidates', 47: 'NXDN false lock', 48: 'NXDN lock lost',
          1: 'P25 key', 2: 'P25 LDU -> FIFO', 3: 'P25 RF on', 10: 'P25 DU received', 11: 'P25 playback on',
          12: 'P25 playback starts', 60: 'YSF transmit() / mic on', 61: 'YSF header in, keyed',
-         64: 'YSF V/D frame -> FIFO', 62: 'YSF header received', 63: 'YSF V/D frame received'}
+         64: 'YSF V/D frame -> FIFO', 62: 'YSF header received', 63: 'YSF V/D frame received',
+         70: 'D-STAR transmit() / mic on', 71: 'D-STAR header in, keyed', 72: 'D-STAR voice frame -> FIFO',
+         73: 'D-STAR header received', 74: 'D-STAR voice frame received'}
 
 
 class Side:
@@ -114,7 +118,7 @@ def main():
             first.setdefault((s, e), t - begin)
             print('  %s %7.1f ms  %2d %-28s arg %d' % (s, t - begin, e, NAMES.get(e, '?'), arg))
         out = first.get(('RX', 52), first.get(('RX', 20), first.get(('RX', 12))))
-        mic = first.get(('TX', 30))
+        mic = first.get(('TX', 30), first.get(('TX', 60), first.get(('TX', 70))))
         summary.append((out, mic))
         print('  receiver underruns this run: DMR %d, M17 %d' % (u1[0] - u0[0], u1[1] - u0[1]))
         print('  => PTT to the first voice out: %s ms; mic on to the first voice out: %s ms'

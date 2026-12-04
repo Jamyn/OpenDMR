@@ -37,5 +37,9 @@ typedef enum { LOCKOUT_OFF, LOCKOUT_TEMP, LOCKOUT_PERMANENT } lockout_t; // temp
 
 lockout_t lockouts_current(void);
 bool lockouts_set_current(lockout_t state); // false: not done (the list full, a write failed)
+// The P25 talk group followed (trunk following) locked out with the key of the timeslot (*): short (saved false) for
+// now, held (saved true) for good (keymap.c: a key with a long action does its short one at the release); the call
+// ends. False: none followed, the key does what it did
+bool lockouts_followed_group(bool saved);
 
 #endif

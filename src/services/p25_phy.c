@@ -259,7 +259,7 @@ volatile uint32_t afrec_half_us;   // when the last half was seen finished (afre
 #define EARLY_US 18000             // a quarter (128 samples) is 16 ms: read 2 ms after it should be written ...
 #define LATE_US  30000             // ... but not after 30 ms: a half is 32 ms, a change of FM_ADDR_SW not seen by then
                                    // was missed (the reader held up): which half is written then is not known
-#ifdef OPENDMR_DEBUG
+#ifdef OPENDMR_DEBUG_MODEM
 // the check: a quarter read early, compared with the same samples once its half is finished (they must not change)
 static int16_t early_copy[128];
 volatile uint32_t afrec_early_checks, afrec_early_mismatch;
@@ -338,7 +338,7 @@ int afrec_read(int16_t out[256], bool *half_end)
         }
         early_done = true;
         af_copy(out, NXDN_AF_RAM + ((sw == 2) ? 0 : 512), 128);
-#ifdef OPENDMR_DEBUG
+#ifdef OPENDMR_DEBUG_MODEM
         memcpy(early_copy, out, sizeof(early_copy));
 #endif
         return 128;
@@ -347,7 +347,7 @@ int afrec_read(int16_t out[256], bool *half_end)
     const volatile uint8_t *src = NXDN_AF_RAM + ((sw == 2) ? 512 : 0);
     int n = 256;
     if (early_done) {
-#ifdef OPENDMR_DEBUG
+#ifdef OPENDMR_DEBUG_MODEM
         int16_t check[128];
         af_copy(check, src, 128);
         afrec_early_checks++;

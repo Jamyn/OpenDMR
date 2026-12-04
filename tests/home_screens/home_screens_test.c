@@ -1441,6 +1441,13 @@ static void vfo_keys(void)
     CHECK("# twice: the room command", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_YSF_ROOM);
     tap(UI_KEY_RED);
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    CHECK("D-STAR: every call received", shown_find("D-STAR") && shown_find(text(TEXT_ALL)) &&
+                                             radio_channel.mode == CODEPLUG_MODE_DSTAR);
+    entered_screen = NULL;
+    tap(UI_KEY_HASH);
+    advance(500);
+    CHECK("D-STAR #: nothing to enter (YOUR is in the D-STAR settings)", entered_screen == NULL && dgid_opens == 1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
     CHECK("then FM again", shown_find("FM") && radio_channel.mode == CODEPLUG_MODE_FM);
     tap(UI_KEY_HASH);
     CHECK("# on FM: DTMF", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_DTMF);

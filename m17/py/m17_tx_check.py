@@ -1,7 +1,8 @@
-"""M17 transmit, end to end with two DM-32s (debug builds, src/build's ELF), hands off: the transmitter sends the test
-sweep (m17_tx_source 1) through its Codec 2 encoder; the receiver's dibit tap (the last 4096) is decoded on the PC
-(m17/out/m17_core_test.exe) and its Codec 2 frames compared with the PC encoder's (m17/out/c2enc_run.exe) for the same
-sweep. Both radios on the same simplex frequency in M17 mode. The transmitter is not polled while it transmits.
+"""M17 transmit, end to end with two DM-32s (src/build's ELF; the transmitter a DEBUG=vocoder build, for its encoder's
+step times), hands off: the transmitter sends the test sweep (m17_tx_source 1) through its Codec 2 encoder; the
+receiver's dibit tap (the last 4096) is decoded on the PC (m17/out/m17_core_test.exe) and its Codec 2 frames compared
+with the PC encoder's (m17/out/c2enc_run.exe) for the same sweep. Both radios on the same simplex frequency in M17
+mode. The transmitter is not polled while it transmits.
 
   python m17/py/m17_tx_check.py --tx COM22 --rx COM23 [--seconds 3] [--power low|high] [--source sweep|mic]
 """

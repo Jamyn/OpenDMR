@@ -667,7 +667,7 @@ static bool send_beacon(bool forced)
         return false;
     }
     // A receive-only channel never beacons, and a channel opts in by naming an APRS configuration.
-    if ((channel.flag4 & FLAG4_RX_ONLY) || !aprs.has_config) {
+    if (codeplug_channel_rx_only(&channel) || !aprs.has_config) {
         return false;
     }
     if (!forced && (aprs.s.mode == MODE_PTT) && aprs.next_beacon_running &&

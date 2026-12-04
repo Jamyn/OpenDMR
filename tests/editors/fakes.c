@@ -199,6 +199,8 @@ bool ysf_radio_send_dtmf(const uint8_t *code)
     fake_ysf_sends++;
     return fake_ysf_ok;
 }
+char fake_dstar_repeater[16] = "VA3BPF B"; // the D-STAR settings' repeater, as dstar_radio.c gives it
+void dstar_radio_repeater(char *out, int size) { snprintf(out, (size_t)size, "%s", fake_dstar_repeater); }
 bool quick_keys_store_contact(const ui_event_t *ev, int index)
 {
     if (ev->type == UI_EVENT_KEY_RELEASE) {

@@ -6,4 +6,6 @@ nxdn/data/
 tmp/
 ysf/data/
 ysf/c/*.exe
+dstar/data/
+dstar/c/*.exe
 

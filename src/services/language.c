@@ -72,7 +72,18 @@ typedef struct {
 static installed_t installed[LANGUAGE_SLOTS];
 static uint8_t installed_count;
 static uint8_t current;                         // 0: English, else installed[current - 1]
+#ifdef OPENDMR_DEBUG
+// The debug build has no RAM for the slot (Makefile DEBUG): English, and the one language built into the image with
+// DEBUG_LANG (build/debug_lang.h), read in place as slot 0; the language files on the radio are left as they are
+#ifdef DEBUG_LANG
+#include "debug_lang.h"
+#else
+static const uint8_t debug_lang_slot[1] = {0};
+#endif
+static const uint8_t *const slot_data = debug_lang_slot;
+#else
 static uint8_t slot_data[LANGUAGE_SLOT_SIZE];   // the current language's slot
+#endif
 static uint16_t offsets[TEXT_COUNT];            // of each string in slot_data, 0: English
 static bool loaded;
 static volatile bool rescan_asked;
@@ -94,12 +105,20 @@ static bool read_slot(uint8_t slot)
 {
     uint32_t length;
 
+#ifdef OPENDMR_DEBUG
+    if ((slot != 0) || (sizeof(debug_lang_slot) < SLOT_HEADER_SIZE) || (memcmp(slot_data, SLOT_MAGIC, 8) != 0)) {
+        return false;
+    }
+    length = get_le32(&slot_data[8]);
+    return (length >= SLOT_HEADER_SIZE) && (length <= sizeof(debug_lang_slot)) &&
+#else
     if (!flash_read_raw(LANGUAGE_FLASH_ADDRESS + (slot * LANGUAGE_SLOT_SIZE), slot_data, LANGUAGE_SLOT_SIZE) ||
         (memcmp(slot_data, SLOT_MAGIC, 8) != 0)) {
         return false;
     }
     length = get_le32(&slot_data[8]);
     return (length >= SLOT_HEADER_SIZE) && (length <= LANGUAGE_SLOT_SIZE) &&
+#endif
            (crc32(&CRC32_IEEE, &slot_data[16], length - 16) == get_le32(&slot_data[12]));
 }
 

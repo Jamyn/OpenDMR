@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Level of the mic in the last DMR transmission. The cable's plug switches the radio's own mic off, so the firmware
-records the level of each 10 ms mic buffer while transmitting (dmr/dmr_sound.c mic_levels, about 10 s): unplug the
-cable, transmit on a DMR channel and talk normally, plug the cable back in, then
+records the level of each 10 ms mic buffer while transmitting (dmr/dmr_sound.c mic_levels, about 10 s, a DEBUG=mic
+build): unplug the cable, transmit on a DMR channel and talk normally, plug the cable back in, then
 
   py tools/debug/miclevel.py [--profile] [--port COM6] [--elf src/build/opendmr.elf]
 
@@ -19,7 +19,6 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dm32dbg  # noqa: E402
 
-MIC_LEVELS = 1024
 SETTLE = 20  # buffers left out at the start
 CHUNK = 512  # bytes a read
 GCR_MIC1 = 0x160009E3  # the codec's analog mic boost, 4 dB a step
@@ -39,6 +38,10 @@ def main():
     boost = radio.value_read(GCR_MIC1, 1) & 0x07
     gain = radio.value_read(GCR_ADCL, 1) & 0x3F
     print('mic gain now: analog boost %d dB, digital %d dB' % (min(boost, 5) * 4, gain))
+    MIC_LEVELS = symbols.size('mic_levels') // 8  # noqa: N806 (the ring's length: src/Makefile DEBUG=mic)
+    if MIC_LEVELS <= SETTLE:
+        raise SystemExit('mic_levels has %d entries in %s: a debug build is needed (make DEBUG=mic)' %
+                         (MIC_LEVELS, args.elf))
     count = radio.value_read(symbols.resolve('mic_level_count'), 4)
     n = min(count, MIC_LEVELS)
     if n <= SETTLE:

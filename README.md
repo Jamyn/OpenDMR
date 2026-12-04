@@ -10,7 +10,7 @@
 - DMR 用我们自己的 AMBE+2 兼容声码器（子模块 `vocoder/`），P25 用我们自己的 IMBE 声码器和空中接口（子模块 `p25/`），
   **不含任何原厂代码**。
 
-功能：DMR / FM / **P25**（Phase 1 直通组呼）/ **NXDN**（NXDN48 直通组呼和个呼）/ **M17** / **YSF**（System Fusion DN 直通）收发、信道和 VFO、扫描、双守、联系人、最近通话、FM 收音机、GPS、APRS 信标、业余卫星过境、
+功能：DMR / FM / **P25**（Phase 1 直通组呼）/ **NXDN**（NXDN48 直通组呼和个呼）/ **M17** / **YSF**（System Fusion DN 直通）/ **D-STAR** 收发、信道和 VFO、扫描、双守、联系人、最近通话、FM 收音机、GPS、APRS 信标、业余卫星过境、
 DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](docs/manual.md)。
 
 <p align="center">
@@ -41,6 +41,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 | `vocoder/` | 子模块，仓库 [va3bpf/dmr-vocoder](https://github.com/va3bpf/dmr-vocoder)：我们的 DMR 声码器（AMBE+2 兼容），算法、Python 验证、定点 C（`c/ambe/`，固件直接用）、测试、文档 |
 | `p25/` | 子模块，仓库 [va3bpf/p25-core](https://github.com/va3bpf/p25-core)：P25 Phase 1 的 IMBE 声码器和空中接口（帧、纠错），C 代码和电脑上的测试；电台这一侧见 [docs/p25.md](docs/p25.md) |
 | `ysf/` | YSF（System Fusion）的资料和测试工具：[README.md](ysf/README.md) 是过程和结果，[facts.md](ysf/facts.md) 是从八重洲公开规范整理的空中接口，`py/` 模型、解调、电台和热点测试，`c/` 在电脑上编译固件的 YSF 部分 |
+| `dstar/` | D-STAR 的资料和测试工具：[README.md](dstar/README.md) 是过程和结果，[facts.md](dstar/facts.md) 是从 JARL 公开标准整理的空中接口，`py/` 模型、解调、热点测试，`c/` 在电脑上编译固件的 D-STAR 部分 |
 | `nxdn/` | NXDN48 的研究和测试工具（自己按公开的 NXDN TS 1-A 写的）：[README.md](nxdn/README.md) 是过程和结果，`py/` 解调、帧、发射、和热点互通测试的脚本，`c/` 在电脑上编译固件的 NXDN 部分做对照 |
 | `docs/` | [安装手册](docs/installation.md)、[使用说明书](docs/manual.md)（截图在 `docs/manual/`）；开发文档：[architecture.md](docs/architecture.md)（架构）、[ui-design.md](docs/ui-design.md)（界面设计和界面框架）、[coding-style.md](docs/coding-style.md)、[fd6818-registers.md](docs/fd6818-registers.md)（射频芯片寄存器）、[i18n.md](docs/i18n.md)（多语言设计，想加语言的看这里） |
 | `tools/backup/` | `dm32_dump.py`：走芯片引导程序的备份 / 写入工具（和它上传到电台的 `dumper/`） |
@@ -68,6 +69,9 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
    提供，注册后从 <https://www.xrvm.cn/community/download?versionId=4498138066258563072> 下载。
    把 CDS 自带的 MinGW 目录放到仓库根目录的 `toolchain/`，得到 `toolchain/MinGW/csky-elfabiv2-tools/bin` 和
    `toolchain/MinGW/msys/1.0/bin`（make）。
+
+   `make` 会检查镜像是 CK803S 代码，否则报错停下（`make check-cpu`）：没有 `csky-elfabiv2-gcc` 驱动的工具链会丢掉
+   `-mcpu` 和 multilib，链上 ck810 的 libc，电台启动不了。`ALLOW_WRONG_CPU=1` 把检查降为警告（确有其他目标时用）。
 
 3. 把这两个目录加到 PATH，在 `src/` 里运行 `make`：
 
@@ -121,7 +125,7 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
 
 ## 分支和发布
 
-- **`develop`**：开发分支，改动都合并到这里（贡献请向 `develop` 提 Pull Request）；
+- **`develop`**：开发分支，改动都合并到这里（贡献请先读 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)：用本仓库的工具链编译、在电台上测过，再向 `develop` 提 Pull Request）；
 - **`main`**：只用于发布，`develop` 测试好以后合并进来，每次发布在 `main` 上打 tag `v<版本>`。
 
 ```powershell
@@ -161,6 +165,7 @@ py tools\release\make_release.py --publish    # 再建 GitHub Release（tag v<�
 | `vocoder/` | 自己写的；解码器从 mbelib（ISC）移植。AMBE+2 是 DVSI 的专利技术，商用前要做专利检索 |
 | `p25/` | 自己写的；IMBE 参数解码和表从 mbelib、帧内位置从 DSD 移植（ISC）。IMBE 也是 DVSI 的技术，同上 |
 | `ysf/`、`src/services/ysf_*` | 自己写的，依据八重洲公开的《Amateur Radio Digital Standards》；MMDVMHost 等开源实现只读了文档和事实（数值、表格），没有用代码。语音用 AMBE+2，同 `vocoder/` |
+| `dstar/`、`src/services/dstar_*` | 自己写的，依据 JARL 公开的 D-STAR 标准 STD 7.0；DSD 的帧头代码是 GPL，没有用；MMDVM 只用了串口协议的事实。语音是 AMBE 3600x2400（DVSI 的技术，同 `vocoder/`），码表来自 mbelib（ISC） |
 | `nxdn/`、`src/services/nxdn_*` | 自己写的，只依据公开的 NXDN TS 1-A 规范，没有用别人的代码。NXDN 的语音用 AMBE+2，同 `vocoder/` |
 | 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC，都是 SIL Open Font License 1.1（许可文本在同一目录） |
 

@@ -40,7 +40,7 @@
 
 #include "c2enc.h"
 
-#ifdef C2DEC_PROFILE // the time each step takes (the firmware's debug build: c2enc_prof over the cable), us
+#ifdef C2DEC_PROFILE // the time each step takes (Makefile DEBUG=vocoder: c2enc_prof over the cable), us
 uint32_t systime_get_us(void);
 uint32_t c2enc_prof[6]; // the pitch estimator's filter, its spectrum and peaks, the spectrum, refinement, voicing, LPC
 static uint32_t prof_t;

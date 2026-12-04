@@ -81,6 +81,7 @@
 #include "test_link.h"
 #include "sms.h"
 #include "sms_screen.h"
+#include "p25_lockouts.h"
 
 volatile unsigned long freertos_assert_line = 0;
 
@@ -117,6 +118,7 @@ int main(void)
     settings_load();
     display_light_start();
     codeplug_init();
+    p25_lockouts_load();
     dmr_ids_init();
     const ui_screen_t *lock = lock_screen_start();
     keymap_load();

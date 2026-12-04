@@ -27,7 +27,7 @@ from p25_phy import bits_of, to_air  # noqa: E402
 
 ROOT = os.path.join(HERE, '..', '..')
 BUILD = os.path.join(ROOT, 'p25', 'bin', 'p25_build.exe')
-TAP_BLOCKS, TAP_SIZE = 128, 44
+TAP_SIZE = 44
 
 
 def test_frame(n):
@@ -76,6 +76,10 @@ def main():
 
     tx, ts = Radio(a.tx), Symbols(a.tx_elf)
     rx, rs = Radio(a.rx), Symbols(a.rx_elf)
+    TAP_BLOCKS = rs.size('p25_tap') // TAP_SIZE  # noqa: N806 (the ring's length: src/Makefile DEBUG=p25)
+    if TAP_BLOCKS < 2:
+        raise SystemExit('p25_tap has %d block in %s: the receiver needs a debug build (make DEBUG=p25)' %
+                         (TAP_BLOCKS, a.rx_elf))
     fn0 = a.fn0 if a.fn0 is not None else int(time.time()) % 50000 * 10
     sets = [('p25_tx_source', 1), ('p25_tx_fn0', fn0)] + [(kv.split('=')[0], int(kv.split('=')[1], 0)) for kv in a.set]
     for name, value in sets:
@@ -95,6 +99,9 @@ def main():
     state, blocks, under = (u32(tx, ts, n) for n in ('p25_phy_tx_state', 'p25_phy_tx_blocks', 'p25_phy_tx_underrun'))
     ldus = struct.unpack('<4I', tx.mem_read(ts.resolve('p25_tx_stats'), 16))[1] - ldus0
     head1 = u32(rx, rs, 'p25_tap_head')
+    if (head1 - head0) & 0xFFFFFFFF > TAP_BLOCKS:
+        print('the tap holds %d blocks (%.2f s): only the last of the %d received are checked' %
+              (TAP_BLOCKS, TAP_BLOCKS * 0.03, (head1 - head0) & 0xFFFFFFFF))
     new = min((head1 - head0) & 0xFFFFFFFF, TAP_BLOCKS)
     tap = rs.resolve('p25_tap')
     raw = b''

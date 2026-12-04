@@ -34,6 +34,8 @@
  * The menu key on a row unlocks it (back in the scans), the last row unlocks them all.
  *
  * The quick menu's "Scan lockout": the current channel or VFO frequency only, off, temp or permanent.
+ *
+ * P25 talk groups locked out of trunk following (p25_lockouts.h, after #276): * on a call followed, listed here too.
  */
 
 #include <stdio.h>
@@ -46,6 +48,9 @@
 #include "channel_screen.h"
 #include "vfo_screen.h"
 #include "lockouts.h"
+#include "p25_lockouts.h"
+#include "p25_radio.h"
+#include "sound.h"
 
 #define FLAG4_ZONE_SKIP 0x20 // channel_details.c
 #define FLAG4_ALL_SKIP  0x10
@@ -141,9 +146,28 @@ bool lockouts_set_current(lockout_t state)
                                           : true;
 }
 
+/* The P25 talk group followed */
+
+bool lockouts_followed_group(bool saved)
+{
+    uint16_t tg = p25_radio_followed_group();
+
+    if (tg == 0) {
+        return false;
+    }
+    bool done = p25_lockouts_add(tg, saved);
+    ui_key_beep(done ? (saved ? SOUND_ACK : SOUND_KEY) : SOUND_ERROR);
+    if (done) {
+        p25_radio_drop_group(tg);
+    }
+    return true;
+}
+
 /* The list (the main menu) */
 
-typedef enum { KIND_TEMP_CHANNEL, KIND_TEMP_FREQUENCY, KIND_SAVED, KIND_FLAGGED, KIND_ALL } kind_t;
+typedef enum {
+    KIND_TEMP_CHANNEL, KIND_TEMP_FREQUENCY, KIND_SAVED, KIND_FLAGGED, KIND_P25_TEMP, KIND_P25_SAVED, KIND_ALL
+} kind_t;
 
 static uint16_t flagged[FLAGGED_MAX]; // the channel numbers with a skip flag, found when the list opens
 static int flagged_count;
@@ -162,7 +186,8 @@ static void find_flagged(void)
 
 static int entries(void)
 {
-    return scan_skipped_channels.count + scan_skipped_frequencies.count + scan_skip_count() + flagged_count;
+    return scan_skipped_channels.count + scan_skipped_frequencies.count + scan_skip_count() + flagged_count +
+           p25_lockouts_count(false) + p25_lockouts_count(true);
 }
 
 // What row index is: its kind and its index in that kind's list
@@ -185,8 +210,18 @@ static kind_t row(int index, int *at)
         *at = index;
         return KIND_SAVED;
     }
-    *at = index - scan_skip_count();
-    return KIND_FLAGGED;
+    index -= scan_skip_count();
+    if (index < flagged_count) {
+        *at = index;
+        return KIND_FLAGGED;
+    }
+    index -= flagged_count;
+    if (index < p25_lockouts_count(false)) {
+        *at = index;
+        return KIND_P25_TEMP;
+    }
+    *at = index - p25_lockouts_count(false);
+    return KIND_P25_SAVED;
 }
 
 static void frequency_text(uint32_t f, char *buffer, size_t size)
@@ -222,8 +257,9 @@ static int current(void)
 static void name(int index, char *buffer, size_t size)
 {
     int at = 0;
+    kind_t kind = row(index, &at);
 
-    switch (row(index, &at)) {
+    switch (kind) {
         case KIND_TEMP_CHANNEL:
             channel_text((int)scan_skipped_channels.item[at], buffer, size);
             break;
@@ -235,6 +271,10 @@ static void name(int index, char *buffer, size_t size)
             break;
         case KIND_FLAGGED:
             channel_text(flagged[at], buffer, size);
+            break;
+        case KIND_P25_TEMP:
+        case KIND_P25_SAVED:
+            snprintf(buffer, size, "P25 TG %u", (unsigned)p25_lockouts_get(kind == KIND_P25_SAVED, at));
             break;
         default:
             snprintf(buffer, size, "%s", text(TEXT_UNLOCK_ALL));
@@ -251,9 +291,11 @@ static void value(int index, char *buffer, size_t size)
     switch (row(index, &at)) {
         case KIND_TEMP_CHANNEL:
         case KIND_TEMP_FREQUENCY:
+        case KIND_P25_TEMP:
             snprintf(buffer, size, "%s", text(TEXT_LOCKOUT_TEMP));
             break;
         case KIND_SAVED:
+        case KIND_P25_SAVED:
             snprintf(buffer, size, "%s", text(TEXT_LOCKOUT_SAVED));
             break;
         case KIND_FLAGGED:
@@ -269,8 +311,10 @@ static void value(int index, char *buffer, size_t size)
 static void pick(int index)
 {
     int at = 0;
+    kind_t kind = row(index, &at);
+    bool done = true;
 
-    switch (row(index, &at)) {
+    switch (kind) {
         case KIND_TEMP_CHANNEL:
             scan_skipped_remove(&scan_skipped_channels, at);
             break;
@@ -283,7 +327,12 @@ static void pick(int index)
         case KIND_FLAGGED:
             channel_unflag(flagged[at]);
             break;
+        case KIND_P25_TEMP:
+        case KIND_P25_SAVED:
+            done = p25_lockouts_remove(kind == KIND_P25_SAVED, at);
+            break;
         default:
+            done = p25_lockouts_clear();
             scan_skipped_channels.count = 0;
             scan_skipped_frequencies.count = 0;
             scan_skip_clear();
@@ -291,6 +340,9 @@ static void pick(int index)
                 channel_unflag(flagged[i]);
             }
             break;
+    }
+    if (!done) {
+        ui_key_beep(SOUND_ERROR); // the saved talk groups not written
     }
     find_flagged();
     if (*ui_state() >= count()) {

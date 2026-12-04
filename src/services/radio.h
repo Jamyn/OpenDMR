@@ -50,7 +50,8 @@ bool radio_get_channel(codeplug_channel_t *channel); // the channel given; false
 uint32_t radio_rx_frequency(void);                   // 0: no channel
 bool radio_channel_is_dmr(void);
 int radio_band_of(uint32_t frequency); // the band of the settings' squelch defaults: 0 VHF, 1 220 MHz, 2 UHF
-// P25 trunk following is available only on an RX-only P25 channel. Retunes are applied by the radio task.
+// P25 trunk following: on a P25 control channel (codeplug_channel_p25_trunk()), not scanning (the dual watch may).
+// Retunes are applied by the radio task.
 bool radio_p25_follow_allowed(void);
 bool radio_p25_follow_frequency(uint32_t frequency);
 
@@ -123,11 +124,19 @@ uint8_t radio_signal(void);    // RSSI, averaged for showing (dBm = value - 177 
 int radio_signal_dbm(void);
 uint8_t radio_signal_raw(void); // the last reading (the RSSI screen)
 uint8_t radio_noise(void);      // the last noise reading (the RSSI screen)
+// The monitor (#313): an analog channel's squelch held open, CTCSS / DCS not checked, while the radio is on this
+// channel's RX frequency and mode (the dual watch then stays on that path: it is always heard). Off (NULL) by itself
+// when another frequency or mode is asked for (radio_set_channel()), at the PTT, or when a scan starts
+void radio_monitor(const codeplug_channel_t *channel);
+bool radio_monitoring(void);
+bool radio_monitoring_channel(const codeplug_channel_t *channel); // on, for this channel's frequency and mode
 
 /* Scanning (scan.c, the dual watch) */
 
 void radio_set_scanning(bool on); // scanning: no receive beeps, no beacons or bursts, fast readings on DMR
 bool radio_is_scanning(void);
+// The scan is the dual watch's: P25 trunk following allowed in it (radio_p25_follow_allowed())
+void radio_set_dual_watch(bool on);
 // Scanning a digital channel: the strongest reading since the last retune settled, and how many (0: none yet)
 uint8_t radio_scan_peak(uint16_t *samples);
 

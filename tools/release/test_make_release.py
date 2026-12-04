@@ -85,7 +85,8 @@ class FirmwareBuildTests(unittest.TestCase):
         contexts.enter_context(mock.patch.object(make_release.shutil, 'which',
                                                  side_effect=lambda name, path=None: '/usr/bin/' + name))
         contexts.enter_context(mock.patch.object(make_release, 'git', return_value=''))
-        contexts.enter_context(mock.patch.dict(os.environ, {'RX_CAPTURE': '1', 'DEBUG': '1', 'DELAY_LOG': '1'}))
+        contexts.enter_context(mock.patch.dict(os.environ, {'RX_CAPTURE': '1', 'DEBUG': '1', 'DELAY_LOG': '1',
+                                                            'DEBUG_LANG': 'zh'}))
         contexts.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
     def makes(self):
@@ -114,7 +115,12 @@ class FirmwareBuildTests(unittest.TestCase):
         self.assertTrue(firmware, 'build() ran no firmware make in src/')
         # Command-line assignments override the environment, which an exported RX_CAPTURE=1
         # (set in setUp) otherwise instruments even a clean build
-        self.assertLessEqual({'RX_CAPTURE=', 'DEBUG=', 'DELAY_LOG=', 'DEBUG_KEEP='}, set(firmware[-1]))
+        self.assertLessEqual({'RX_CAPTURE=', 'DEBUG=', 'DEBUG_LANG=', 'DELAY_LOG=', 'DEBUG_KEEP='}, set(firmware[-1]))
+
+    def test_the_clean_names_them_too(self):
+        # An exported DEBUG=1 or DEBUG_LANG stops src/Makefile while it is read, the clean included
+        make_release.build()
+        self.assertLessEqual({'DEBUG=', 'DEBUG_LANG='}, set(self.makes()[0]))
 
 
 if __name__ == '__main__':

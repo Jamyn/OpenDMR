@@ -82,6 +82,9 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     [KEYMAP_APRS_SEND] = {TEXT_KEY_APRS_SEND, BOTH, false, {UI_KEY_3, SK1, 0, 0}},
     [KEYMAP_LOCK] = {TEXT_KEY_LOCK, BOTH, false, {UI_KEY_HASH, SK1, 0, 0}},
     [KEYMAP_UNLOCK] = {TEXT_KEY_UNLOCK, KEYMAP_SCREEN_LOCKED, false, {UI_KEY_HASH, SK1, 0, 0}},
+    // no keys: older stored keymaps have none in its slot already (keymap_defaults()), so no new version
+    [KEYMAP_MONITOR] = {TEXT_KEY_MONITOR, BOTH, false, NO_KEY},
+    [KEYMAP_MONITOR_HOLD] = {TEXT_KEY_MONITOR_HOLD, BOTH, false, NO_KEY},
 };
 
 static struct {
@@ -91,6 +94,9 @@ static struct {
 
 static uint8_t press_modifiers[UI_KEY_COUNT]; // the side keys held when the key went down
 static bool side_combined[2];                 // SK1, SK2: another key was pressed while it was held
+static uint8_t held_key = UI_KEY_COUNT;       // the key of KEYMAP_MONITOR_HOLD (UI_KEY_COUNT: none)
+static bool held_released;                    // and it was released: kept until the next press (the screens may
+                                              // ask keymap_action() twice for an event, the answer is the same)
 
 static bool is_side(uint8_t key)
 {
@@ -180,7 +186,34 @@ static keymap_action_t find(uint8_t key, uint8_t modifiers, bool long_press, uin
     return KEYMAP_NONE;
 }
 
+static keymap_action_t action_of(const ui_event_t *ev, uint8_t screen);
+
 keymap_action_t keymap_action(const ui_event_t *ev, uint8_t screen)
+{
+    if ((ev->type == UI_EVENT_KEY_PRESS) && held_released) {
+        held_key = UI_KEY_COUNT;
+        held_released = false;
+    }
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == held_key)) {
+        held_released = true;
+        return KEYMAP_MONITOR_HOLD;
+    }
+
+    keymap_action_t action = action_of(ev, screen);
+
+    if ((action == KEYMAP_MONITOR_HOLD) && (ev->type != UI_EVENT_KEY_RELEASE)) {
+        held_key = ev->key;
+        held_released = false;
+    }
+    return action;
+}
+
+bool keymap_held(void)
+{
+    return (held_key != UI_KEY_COUNT) && !held_released;
+}
+
+static keymap_action_t action_of(const ui_event_t *ev, uint8_t screen)
 {
     uint8_t key = ev->key;
     uint8_t own = (key == UI_KEY_SK1) ? UI_MODIFIER_SK1 : ((key == UI_KEY_SK2) ? UI_MODIFIER_SK2 : 0);

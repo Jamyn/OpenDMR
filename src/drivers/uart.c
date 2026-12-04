@@ -33,6 +33,7 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "semphr.h"
 #include "hw.h"
 #include "hal.h"
 #include "uart.h"
@@ -54,13 +55,21 @@
 #define IRQ_UART1   10 // vector 42
 
 #define IER_RECEIVE 0x05 // received data available, receiver line status
+#define IER_TX_EMPTY 0x02 // the transmit holding register (with the FIFOs: the FIFO) empty
 
 #define IIR_ID_MASK     0x0F
 #define IIR_NONE        0x01
+#define IIR_TX_EMPTY    0x02
 #define IIR_LINE_STATUS 0x06
 #define IIR_BUSY        0x07
 
 static uart_rx_handler_t rx_handler[2];
+
+// uart0_write() asleep while the transmit FIFO is full: given by the interrupt when it is empty
+#define PSR_IE      (1UL << 6) // interrupts on (portmacro.h)
+#define TX_WAIT_MAX 10         // ms: a missed interrupt, or two writers, cost a moment at most
+static StaticSemaphore_t tx_empty_buffer;
+static SemaphoreHandle_t tx_empty;
 
 // The interrupt controller takes a UART interrupt on the rising edge of its request: the request must be down when
 // the handler returns, or no edge comes again (GPS bytes then pile up for good). Each cause the IIR gives is cleared
@@ -74,6 +83,14 @@ static void RAM_CODE receive(uint32_t base, uart_rx_handler_t handler)
             (void)UART_LSR(base);
         } else if (id == IIR_BUSY) {
             (void)UART_USR(base);
+        } else if (id == IIR_TX_EMPTY) { // asked by uart0_write() only: off again, the writer woken
+            BaseType_t woken = pdFALSE;
+
+            UART_IER(base) &= ~IER_TX_EMPTY;
+            if (tx_empty) {
+                xSemaphoreGiveFromISR(tx_empty, &woken);
+                portYIELD_FROM_ISR(woken);
+            }
         }
         while (UART_LSR(base) & 0x01) {
             uint8_t c = UART_RBR(base);
@@ -112,6 +129,7 @@ static void setup(uint32_t base, uint32_t baud)
 void uart0_init(uint32_t baud, uart_rx_handler_t handler)
 {
     rx_handler[0] = handler;
+    tx_empty = xSemaphoreCreateBinaryStatic(&tx_empty_buffer);
     setup(UART0_BASE, baud);
     irq_register(IRQ_UART0, uart0_isr);
     UART_IER(UART0_BASE) = IER_RECEIVE;
@@ -139,11 +157,31 @@ void uart1_receive(bool on)
     taskEXIT_CRITICAL();
 }
 
+// A task may sleep there: the scheduler running, not in an interrupt, the interrupts on (not in a critical section,
+// not the fault handler, not the firmware update)
+static bool RAM_CODE may_sleep(void)
+{
+    uint32_t psr;
+
+    __asm__ volatile("mfcr %0, psr" : "=r"(psr));
+    return (tx_empty != NULL) && ((psr & PSR_IE) != 0) && !xPortIsInsideInterrupt() &&
+           (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING);
+}
+
+// The transmit FIFO full: a task sleeps until it is empty (the cable link's task is above the DMR and the software
+// receivers: waiting busy, a long reply such as a screenshot took their time and broke the calls), else waits busy
 void RAM_CODE uart0_write(const uint8_t *data, uint32_t length)
 {
+    bool sleep = may_sleep();
+
     for (uint32_t i = 0; i < length; i++) {
-        while ((UART_USR(UART0_BASE) & 0x02) == 0) {
-            // transmit FIFO full
+        while ((UART_USR(UART0_BASE) & 0x02) == 0) { // transmit FIFO full
+            if (sleep) {
+                taskENTER_CRITICAL();
+                UART_IER(UART0_BASE) |= IER_TX_EMPTY;
+                taskEXIT_CRITICAL();
+                (void)xSemaphoreTake(tx_empty, pdMS_TO_TICKS(TX_WAIT_MAX));
+            }
         }
         UART_THR(UART0_BASE) = data[i];
     }

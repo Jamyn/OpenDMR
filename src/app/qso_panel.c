@@ -43,6 +43,7 @@
 #include "text.h"
 #include "radio.h"
 #include "codeplug.h"
+#include "codeplug_text.h"
 #include "last_heard.h"
 #include "dmr_ids.h"
 #include "position.h"
@@ -130,6 +131,18 @@ static void look_up(uint32_t id)
     }
 }
 
+// A talk group's name: its group call contact's, else ""
+static void group_name(uint32_t tg, char *out, size_t size)
+{
+    codeplug_contact_t contact;
+    int index = codeplug_contact_find(tg, CODEPLUG_CALL_GROUP, 0);
+
+    out[0] = '\0';
+    if ((index > 0) && codeplug_get_contact(index, &contact)) {
+        codeplug_text_name(contact.name, CODEPLUG_NAME_LENGTH, out, size);
+    }
+}
+
 static void draw(const dmr_call_t *call, const char *mode, const char *status_item, const char *status_item2,
                  const char *channel_name, const char *power, const char *tg_right)
 {
@@ -149,6 +162,7 @@ static void draw(const dmr_call_t *call, const char *mode, const char *status_it
     char location[32];
     char place[96];
     char line[40];
+    char tg_name[LAST_HEARD_TEXT_SIZE] = "";
     const char *details[DETAILS];
     int32_t lx;
 
@@ -180,6 +194,10 @@ static void draw(const dmr_call_t *call, const char *mode, const char *status_it
             snprintf(line, sizeof(line), "%s", text(TEXT_ALL_CALL));
         } else {
             snprintf(line, sizeof(line), "%s %lu", text(TEXT_TG), (unsigned long)called);
+            group_name(called, tg_name, sizeof(tg_name));
+            if (strcmp(tg_name, line) == 0) {
+                tg_name[0] = '\0'; // named as its number: once (as the channel screen)
+            }
         }
     }
 
@@ -238,7 +256,18 @@ static void draw(const dmr_call_t *call, const char *mode, const char *status_it
         draw_text(x + width, TG_Y + 2, tg_right, &font_roboto17, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_LABEL);
         tg_end -= font_text_width(&font_roboto17, tg_right) + 10;
     }
-    draw_text_fitted(lx, TG_Y, line, &font_roboto20, tg_end - lx, THEME_COLOUR_TEXT);
+    if (tg_name[0]) { // its contact: the name, the number after it in small (as the channel screen)
+        int32_t number_width = font_text_width(&font_roboto17, line) + 10;
+        int32_t name_width = font_text_width(&font_roboto20, tg_name);
+
+        if (name_width > (tg_end - lx - number_width)) {
+            name_width = tg_end - lx - number_width;
+        }
+        draw_text_fitted(lx, TG_Y, tg_name, &font_roboto20, name_width, THEME_COLOUR_TEXT);
+        draw_text(lx + name_width + 10, TG_Y + 2, line, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+    } else {
+        draw_text_fitted(lx, TG_Y, line, &font_roboto20, tg_end - lx, THEME_COLOUR_TEXT);
+    }
 
     s_meter_draw(S_METER_Y, &meter);
     bottom_bar_draw(&bottom);
@@ -271,8 +300,8 @@ void qso_panel_draw_p25(const p25_call_t *call, const char *channel_name, const 
     draw(&shown, "P25", call->voice_freq ? voice : NULL, NULL, channel_name, power, nac_text);
 }
 
-// a call of a mode with callsigns (M17, YSF): src ("" not known yet: the mode's name shown dimmed), to, status_item
-// on the status bar (or NULL), to_right right of the destination (or NULL)
+// a call of a mode with callsigns (M17, YSF, D-STAR): src ("" not known yet: the mode's name shown dimmed), to,
+// status_item on the status bar (or NULL), to_right right of the destination (or NULL)
 static void draw_callsign_call(const char *mode, const char *src, const char *to, const char *status_item,
                                const char *to_right, const char *channel_name, const char *power)
 {
@@ -326,6 +355,20 @@ void qso_panel_draw_ysf(const ysf_call_t *call, const char *channel_name, const 
 
     snprintf(dgid, sizeof(dgid), "DG-ID %u", (unsigned)call->dgid);
     draw_callsign_call("YSF", call->src, to, call->muted ? "VW" : NULL, dgid, channel_name, power);
+}
+
+void qso_panel_draw_dstar(const dstar_call_t *call, const char *channel_name, const char *power)
+{
+    char src[16];
+    const char *to = (!call->ur[0] || !strcmp(call->ur, "CQCQCQ")) ? text(TEXT_ALL_CALL) : call->ur;
+    const char *rpt = (call->rpt1[0] && strcmp(call->rpt1, "DIRECT")) ? call->rpt1 : NULL;
+
+    if (call->my2[0]) {
+        snprintf(src, sizeof(src), "%s/%s", call->my1, call->my2);
+    } else {
+        snprintf(src, sizeof(src), "%s", call->my1);
+    }
+    draw_callsign_call("D-STAR", src, to, NULL, rpt, call->msg[0] ? call->msg : channel_name, power);
 }
 
 void qso_panel_draw_nxdn(const nxdn_call_t *call, const char *channel_name, const char *power)

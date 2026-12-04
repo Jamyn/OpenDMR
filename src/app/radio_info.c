@@ -46,6 +46,7 @@
 #include "battery.h"
 #include "datetime.h"
 #include "settings.h"
+#include "position.h"
 #include "systime.h"
 #include "sound.h"
 #include "menus.h"
@@ -89,29 +90,6 @@ static int32_t offset_s(void) // of the time shown (the time zone when local)
     return (int32_t)(datetime_shown() - datetime_now());
 }
 
-// The settings' fixed point: sign bit 31, degrees 30:23, 1/100000 below
-static int32_t location_e5(uint32_t fixed)
-{
-    int32_t value = (int32_t)(((fixed & 0x7FFFFFFF) >> 23) * 100000UL) + (int32_t)(fixed & 0x7FFFFF);
-
-    return (fixed & LOCATION_SOUTH) ? -value : value;
-}
-
-// The 6 character Maidenhead locator (buildLocationAndMaidenheadStrings())
-static void maidenhead(char *out)
-{
-    int32_t lon = location_e5(settings.location_lon) + 18000000;
-    int32_t lat = location_e5(settings.location_lat) + 9000000;
-
-    out[0] = (char)('A' + (lon / 2000000));
-    out[1] = (char)('A' + (lat / 1000000));
-    out[2] = (char)('0' + ((lon % 2000000) / 200000));
-    out[3] = (char)('0' + ((lat % 1000000) / 100000));
-    out[4] = (char)('a' + (((lon % 200000) * 24) / 200000));
-    out[5] = (char)('a' + (((lat % 100000) * 24) / 100000));
-    out[6] = '\0';
-}
-
 static void format_degrees(char *out, size_t size, uint32_t fixed, char positive, char negative)
 {
     snprintf(out, size, "%lu.%04lu%c", (unsigned long)((fixed & 0x7FFFFFFF) >> 23),
@@ -151,12 +129,16 @@ static const char *item_value(int item, char *buffer, size_t size)
             }
             snprintf(buffer, size, "%04u-%02u-%02u", now.year, now.month, now.day);
             return buffer;
-        case ITEM_LOCATION:
-            if (settings.location_lat == LOCATION_UNSET) {
+        case ITEM_LOCATION: {
+            int32_t lat;
+            int32_t lon;
+
+            if (!position_own(&lat, &lon)) {
                 return text(TEXT_NOT_SET);
             }
-            maidenhead(buffer);
+            position_locator(buffer, lat, lon);
             return buffer;
+        }
         case ITEM_UPTIME:
             snprintf(buffer, size, "%lu:%02lu", (unsigned long)(minutes / 60), (unsigned long)(minutes % 60));
             return buffer;

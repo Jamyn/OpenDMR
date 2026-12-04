@@ -199,7 +199,7 @@ y=320 └───────────────────────�
 | 最近通话 | ![](manual/zh/last-heard.png) | 两行一项：ID/呼号、通话组和时隙、多久以前 |
 | 数字输入 | ![](manual/zh/number-entry.png) | `#` 在 TG / PC / 全呼 / 联系人之间切换 |
 | 固件信息 | ![](manual/zh/firmware-info.png) | 版本、编译时间、芯片、机型、致谢 |
-| GPS | ![](manual/zh/gps.png) | 天空图（GPS 蓝、北斗黄，收到的实心）、经纬度、卫星数、海拔、UTC 和本地时间；OK 开关 GPS |
+| GPS | ![](manual/zh/gps.png) | 天空图（GPS 蓝、北斗黄，收到的实心）、经纬度、卫星数、海拔、UTC 和本地时间，左上角梅登黑德网格；OK 开关 GPS，◀ / ▶ 十进制度 / 度分秒 |
 | 业余卫星 | ![](manual/zh/satellite.png) | 没设位置时先输入位置；之后是过境列表、过境详情（极坐标轨迹、多普勒修正频率） |
 | FM 收音机 | ![](manual/zh/fm-radio.png) | 大字频率、RDS 台名、87~108 MHz 刻度、RDS 文字；旋钮 100 kHz，# / * 搜台 |
 

@@ -9,7 +9,8 @@ the update program (updater/updater.bin, built from updater.c for the fixed addr
 updater/build.sh; kept in git, so no compiler is needed here) and starts it. That program
 shows a progress bar and writes the program flash as this tool asks: each 4 KB sector of the firmware area is
 compared by CRC-32 and written only when it differs, then read back. At the end the radio restarts into the new
-firmware.
+firmware. Where the cable loses or damages requests at the speed chosen (its short handshake went through), the
+update goes on slower, down to 115200 (#267).
 
 Only a firmware with that loader is written (its marker in the image), so the next update works the same way.
 Not while transmitting (the radio refuses). The bootloader (below 0xC000) is never written: if anything goes wrong,
@@ -43,7 +44,19 @@ FAST_DIVISORS = (7, 14, 21)  # 750000, 375000, 250000 baud: the fastest that ans
                              # the PC now and then at 375000 and up: a write checks its sector then (write_sector())
 SWITCH_SETTLE_S = 0.05  # after a speed change, before talking (the radio waits about 0.4 s for 'H')
 PROBE_DIVISORS = (7, 14, 16, 21)  # where a radio left in the update by an older run may be: 750000 ... 250000
+BASE_DIVISOR = 46  # 115200 baud on the PC (the radio: UART_CLOCK / 46), where every cable works
+SLOWER_DIVISORS = FAST_DIVISORS + (BASE_DIVISOR,)  # the steps down after sectors failed (#267)
+DROP_S = 3.5  # quiet before a step down: garbage taken for the start of a request (a 'W' waiting for its 4 KB)
+              # is dropped after about 2 s without a byte (BYTE_POLLS); every byte sent meanwhile restarts that
 UPDATER_AREA = 0x44400  # updater/updater.ld: the update area, which the firmware's loader gives the program
+
+
+def divisor_baud(divisor):
+    return 115200 if divisor == BASE_DIVISOR else UART_CLOCK // divisor
+
+
+class LinkError(RuntimeError):
+    """A request lost or damaged on the cable (not a refusal of the radio): asked again at a slower speed"""
 
 
 SPEEDS_FILE = os.path.join(os.path.expanduser('~'), '.opendmr-fw-speeds.json')  # the speed of each port
@@ -131,13 +144,18 @@ class Updater:
 
     def probe(self):
         """'H' at the usual speed, then at the fast ones (an update cut short leaves the radio there)."""
-        for baud in (115200,) + tuple(UART_CLOCK // d for d in PROBE_DIVISORS):
+        bauds = (115200,) + tuple(UART_CLOCK // d for d in PROBE_DIVISORS)
+        for baud in bauds:
             self.p.baudrate = baud
             self.p.reset_input_buffer()
             self.p.write(b'H')
             data = self.wait_for(b'UP', 0.7)
             if data is not None:
-                return data
+                data = bytearray(data)
+                if self.after(data, b'UP', 2, timeout=0.3) in (b'D1', b'L1'):
+                    return data
+            if baud != bauds[-1]:
+                time.sleep(DROP_S)  # an 'H' at a wrong speed is garbage there, maybe the start of a request: dropped
         self.p.baudrate = 115200
         return None
 
@@ -152,34 +170,77 @@ class Updater:
         else:
             port_name = None
         for divisor in divisors:
-            if self.p.baudrate == UART_CLOCK // divisor:
+            if self.p.baudrate == divisor_baud(divisor):
                 return
-            if self.p.baudrate > UART_CLOCK // divisor and not given:  # auto: already faster (a run cut short)
+            if self.p.baudrate > divisor_baud(divisor) and not given:  # auto: already faster (a run cut short)
                 continue
-            old = self.p.baudrate
-            self.p.reset_input_buffer()
-            self.p.write(b'S' + struct.pack('>H', divisor))
-            if self.read(1) != b'S':
-                raise RuntimeError('bad reply to S')
-            time.sleep(0.02)
-            self.p.baudrate = UART_CLOCK // divisor
-            time.sleep(SWITCH_SETTLE_S)
+            if self.try_speed(divisor):
+                remember_speed(port_name, divisor)
+                return
+
+    def try_speed(self, divisor, blind=False):
+        """The radio and the PC at that speed: True; False: both back at the old one ('H' and 'Y' did not come).
+        blind: the old speed garbles the radio's replies (a step down): its 'S' not waited for, the new speed tried
+        anyway ('H' and 'Y' tell whether the radio went there), any reply at the old one taken as the radio there."""
+        old = self.p.baudrate
+        self.p.reset_input_buffer()
+        self.p.write(b'S' + struct.pack('>H', divisor))
+        try:
+            reply = self.read(1, timeout=0.5 if blind else 3.0)
+        except RuntimeError:
+            reply = b''
+        if reply != b'S' and not blind:
+            raise LinkError('bad reply to S')
+        time.sleep(0.02)
+        self.p.baudrate = divisor_baud(divisor)
+        time.sleep(SWITCH_SETTLE_S)
+        self.p.reset_input_buffer()
+        self.p.write(b'H')
+        if self.wait_for(b'UPD1', 0.3) is not None:
+            self.p.write(b'Y')  # both ways sound: the radio keeps the speed
+            if self.wait_for(b'Y', 0.3) is not None:
+                return True
+        self.p.baudrate = old  # the radio goes back by itself: after 0.4 s at most (an older update program: 2 s)
+        for wait in (0.5, 2.0, 2.0):
+            time.sleep(wait)
             self.p.reset_input_buffer()
             self.p.write(b'H')
-            if self.wait_for(b'UPD1', 0.3) is not None:
-                self.p.write(b'Y')  # both ways sound: the radio keeps the speed
-                if self.wait_for(b'Y', 0.3) is not None:
-                    remember_speed(port_name, divisor)
-                    return
-            self.p.baudrate = old  # the radio goes back by itself: after 0.4 s at most (an older update program: 2 s)
-            for wait in (0.5, 2.0, 2.0):
-                time.sleep(wait)
-                self.p.reset_input_buffer()
-                self.p.write(b'H')
-                if self.wait_for(b'UPD1', 0.3) is not None:
-                    break
-            else:
-                raise RuntimeError('lost the radio after trying %d baud' % (UART_CLOCK // divisor))
+            if blind:
+                time.sleep(0.3)
+                if self.p.in_waiting:
+                    return False
+            elif self.wait_for(b'UPD1', 0.3) is not None:
+                return False
+        raise LinkError('lost the radio after trying %d baud' % divisor_baud(divisor))
+
+    def slow_down(self, port_name=None):
+        """A step down after requests failed at this speed (the short 'H' / 'Y' came through, 4 KB do not): the new
+        speed in baud, None when already at 115200 or the radio is lost."""
+        for divisor in SLOWER_DIVISORS:
+            if divisor_baud(divisor) >= self.p.baudrate:
+                continue
+            for _ in range(3):
+                time.sleep(DROP_S)  # quiet: a request cut short (garbage taken for one) is dropped on the radio's side
+                try:
+                    if self.try_speed(divisor, blind=True):
+                        remember_speed(port_name, divisor)
+                        return self.p.baudrate
+                except LinkError:  # not heard at either speed: looked for
+                    time.sleep(DROP_S)
+                    if self.probe() is not None and self.p.baudrate <= divisor_baud(divisor):
+                        return self.p.baudrate  # found there or slower (back at the start's 115200)
+        return None
+
+    def slower(self, fn, port_name=None):
+        """fn() again at slower speeds while the cable loses or damages its requests"""
+        while True:
+            try:
+                return fn()
+            except LinkError as e:
+                baud = self.slow_down(port_name)
+                if baud is None:
+                    raise
+                print('\n%s: going on at %d baud' % (e, baud))
 
     def sector_crc(self, address):
         for _ in range(4):  # a reply lost or garbled at a fast speed: asked again
@@ -192,7 +253,7 @@ class Updater:
             if reply[0:1] == b'C':
                 return struct.unpack('>I', reply[1:])[0]
             time.sleep(0.05)
-        raise RuntimeError('no answer to C for 0x%X' % address)
+        raise LinkError('no answer to C for 0x%X' % address)
 
     def write_sector(self, address, data):
         want = zlib.crc32(data)
@@ -207,7 +268,10 @@ class Updater:
             if reply == b'K':
                 return
             if reply == b'E':
-                error = self.read(1)[0]
+                try:
+                    error = self.read(1)[0]
+                except RuntimeError:
+                    error = 5
                 if error not in (1, 5):  # damaged on the way: send it again
                     raise RuntimeError('sector 0x%X: %s' % (address, ERRORS.get(error, error)))
                 continue
@@ -215,7 +279,7 @@ class Updater:
             time.sleep(0.05)
             if self.sector_crc(address) == want:
                 return
-        raise RuntimeError('sector 0x%X: %s' % (address, ERRORS.get(error, error) if error else 'no answer'))
+        raise LinkError('sector 0x%X: %s' % (address, ERRORS.get(error, error) if error else 'no answer'))
 
     def progress(self, done, total):
         """The radio's progress bar; a lost reply does not matter"""
@@ -296,9 +360,27 @@ def main():
     screen.line('chip', 'Do not power off', RED)
     screen.line('percent', '0%')
     written = 0
-    for n, (address, data) in enumerate(sectors):
+
+    def write(address, data):
         if args.all or u.sector_crc(address) != zlib.crc32(data):
             u.write_sector(address, data)
+            return True
+        return False
+
+    def different():
+        # A reply garbled on the way (a CH340 at a fast speed) looks like a sector that differs: such a sector is asked
+        # again, and two replies that don't agree are the link's fault (a step down), not the sector's
+        found = []
+        for a, d in sectors:
+            crc = u.sector_crc(a)
+            if crc != zlib.crc32(d):
+                if u.sector_crc(a) != crc:
+                    raise LinkError('the CRC replies for 0x%X differ' % a)
+                found.append(a)
+        return found
+
+    for n, (address, data) in enumerate(sectors):
+        if u.slower(lambda: write(address, data), args.port):
             written += 1
         u.progress(n + 1, len(sectors))
         bar(n + 1, len(sectors), written)
@@ -306,13 +388,13 @@ def main():
         if (percent // 5 != n * 100 // len(sectors) // 5) or (n + 1 == len(sectors)):  # each 5 %: 1.7 KB a time
             screen.line('percent', '%d%%' % percent)
     # all written: checked once more before the restart
-    bad = [a for a, d in sectors if u.sector_crc(a) != zlib.crc32(d)]
+    bad = u.slower(different, args.port)
     for _ in range(2):  # a sector spoilt on the way (a CH340 at a fast speed): written again
         if not bad:
             break
         for a in bad:
-            u.write_sector(a, dict(sectors)[a])
-        bad = [a for a, d in sectors if u.sector_crc(a) != zlib.crc32(d)]
+            u.slower(lambda: u.write_sector(a, dict(sectors)[a]), args.port)
+        bad = u.slower(different, args.port)
     if bad:
         sys.exit('\nstill different: %s (the radio stays in the update: run again)' % ', '.join(hex(a) for a in bad))
     screen.line('title', 'Update done', GREEN)

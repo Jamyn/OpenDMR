@@ -50,6 +50,8 @@
 #define CUSTOM_DATA_TYPE_NXDN_ID         0x44540006 // nxdn_id.c
 #define CUSTOM_DATA_TYPE_THEMES          0x44540007 // theme.c: the user's themes
 #define CUSTOM_DATA_TYPE_LANGUAGE        0x44540008 // language.c: the language code
+#define CUSTOM_DATA_TYPE_P25_LOCKOUTS    0x44540009 // p25_lockouts.c: the talk groups locked out for good
+#define CUSTOM_DATA_TYPE_DSTAR           0x4454000A // dstar_radio.c: the D-STAR settings (dstar_radio.h)
 #define CUSTOM_DATA_TYPE_MENU_PLACES     0x4D454E55 // list.c ("MENU")
 
 uint32_t custom_data_find(uint32_t type, uint32_t *length);                  // the data address in the window; 0: none

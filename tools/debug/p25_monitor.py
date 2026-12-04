@@ -27,7 +27,6 @@ from p25_phy import bits_of, to_air  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLI = os.path.join(HERE, '..', '..', 'p25', 'bin', 'p25_cli.exe')
-TAP_BLOCKS = 128
 TAP_SIZE = 44
 LOG_CALLS = 16
 LOG_SIZE = 40
@@ -73,6 +72,10 @@ class Monitor:
         self.radio = Radio(args.port)
         sym = Symbols(args.elf)
         self.a_tap = sym.resolve('p25_tap')
+        self.tap_blocks = sym.size('p25_tap') // TAP_SIZE  # the ring's length (src/Makefile DEBUG=p25)
+        if self.tap_blocks < 2:
+            raise SystemExit('p25_tap has %d block in %s: a debug build is needed (make DEBUG=p25)' %
+                             (self.tap_blocks, args.elf))
         self.a_head = sym.resolve('p25_tap_head')
         self.a_log = sym.resolve('p25_call_log')
         self.a_log_head = sym.resolve('p25_call_log_head')
@@ -105,14 +108,14 @@ class Monitor:
         new = (head - self.head) & 0xFFFFFFFF
         if new == 0:
             return 0
-        if new > TAP_BLOCKS:
-            self.lost += new - TAP_BLOCKS
-            self.say('lost %d blocks (the tap went round before it was read)' % (new - TAP_BLOCKS))
-            self.head = (head - TAP_BLOCKS) & 0xFFFFFFFF
-            new = TAP_BLOCKS
+        if new > self.tap_blocks:
+            self.lost += new - self.tap_blocks
+            self.say('lost %d blocks (the tap went round before it was read)' % (new - self.tap_blocks))
+            self.head = (head - self.tap_blocks) & 0xFFFFFFFF
+            new = self.tap_blocks
         # read them in index order, wrapping at the end of the ring
-        i = self.head % TAP_BLOCKS
-        first = min(new, TAP_BLOCKS - i)
+        i = self.head % self.tap_blocks
+        first = min(new, self.tap_blocks - i)
         raw = self.read(self.a_tap + i * TAP_SIZE, first * TAP_SIZE)
         if new > first:
             raw += self.read(self.a_tap, (new - first) * TAP_SIZE)

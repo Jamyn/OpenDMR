@@ -150,3 +150,21 @@ void position_format_short(char *out, size_t size, int32_t latitude_e5, int32_t 
 {
     format_position(out, size, latitude_e5, longitude_e5, false);
 }
+
+// buildLocationAndMaidenheadStrings(): fields of 20 x 10 degrees, squares of 2 x 1, subsquares of 5 x 2.5 minutes.
+// The poles and the antimeridian (90 N, 180 E) are kept in the last field.
+void position_locator(char *out, int32_t latitude_e5, int32_t longitude_e5)
+{
+    int32_t lon = longitude_e5 + 18000000;
+    int32_t lat = latitude_e5 + 9000000;
+
+    lon = (lon < 0) ? 0 : ((lon >= 36000000) ? 35999999 : lon);
+    lat = (lat < 0) ? 0 : ((lat >= 18000000) ? 17999999 : lat);
+    out[0] = (char)('A' + (lon / 2000000));
+    out[1] = (char)('A' + (lat / 1000000));
+    out[2] = (char)('0' + ((lon % 2000000) / 200000));
+    out[3] = (char)('0' + ((lat % 1000000) / 100000));
+    out[4] = (char)('a' + (((lon % 200000) * 24) / 200000));
+    out[5] = (char)('a' + (((lat % 100000) * 24) / 100000));
+    out[6] = '\0';
+}

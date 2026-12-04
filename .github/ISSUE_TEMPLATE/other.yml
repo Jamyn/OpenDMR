@@ -1,0 +1,19 @@
+name: Question or something else
+description: Installation, compatibility, how to use the radio, or anything else
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [installation guide](https://github.com/va3bpf/OpenDMR/blob/develop/docs/installation.en.md) and the [user manual](https://github.com/va3bpf/OpenDMR/blob/develop/docs/manual.en.md) answer many questions.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to ask or share?
+      description: Add your radio model if it matters.
+  - type: input
+    id: firmware
+    attributes:
+      label: Version
+      description: Optional. The release you installed and the commit in Main menu → Firmware info, or the stock firmware version.
+      placeholder: "0.10.4, Firmware info 36d6fb0"

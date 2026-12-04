@@ -71,6 +71,7 @@
 #include "tones.h"
 #include "menus.h"
 #include "channel_screen.h"
+#include "lockouts.h"
 #include "channel_details.h"
 #include "quick_menu.h"
 #include "vfo_screen.h"
@@ -675,6 +676,8 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_NUMBER_ENTRY:
             if (vfo()->mode == CODEPLUG_MODE_YSF) {
                 number_entry_open_dgid(codeplug_ysf_dgid(vfo()), set_dgid); // YSF has no TG: its DG-ID
+            } else if (vfo()->mode == CODEPLUG_MODE_DSTAR) {
+                // D-STAR: no TG; YOUR is in the D-STAR settings (the CPS)
             } else {
                 ui_push(&number_entry_screen, (!v_is_fm()) ? NUMBER_ENTRY_TX_TARGET : NUMBER_ENTRY_DTMF);
             }
@@ -683,10 +686,12 @@ static bool do_action(keymap_action_t action)
             contacts_open_quick_list(v_is_fm());
             return false;
         case KEYMAP_TS_OR_BANDWIDTH:
-            toggle_ts_or_bandwidth();
+            if (!lockouts_followed_group(false)) {
+                toggle_ts_or_bandwidth();
+            }
             return true;
         case KEYMAP_TS_CLEAR:
-            if (!v_is_fm()) {
+            if (!lockouts_followed_group(true) && !v_is_fm()) {
                 tx_target_clear_timeslot();
             }
             return true;
@@ -734,6 +739,17 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_LOCK:
             lock_screen_lock(true, lock_screen_is_ptt_locked());
             return true;
+        case KEYMAP_MONITOR:
+        case KEYMAP_MONITOR_HOLD: {
+            bool on = (action == KEYMAP_MONITOR) ? !radio_monitoring() : keymap_held();
+
+            if (on && codeplug_mode_is_digital(vfo()->mode)) {
+                ui_notify(TEXT_KEY_MONITOR, TEXT_MONITOR_ANALOG_ONLY, UI_NOTICE_INFO, MONITOR_NOTICE_MS);
+            } else {
+                radio_monitor(on ? vfo() : NULL);
+            }
+            return true;
+        }
         default:
             return false;
     }
@@ -930,10 +946,11 @@ static void draw_status_bar(const codeplug_channel_t *v)
     status_bar_draw(&status); // DMR's timeslot and colour code: in the bottom bar (draw_bottom())
 }
 
-// The power of the bottom bar; "Rx only" when the VFO can't transmit (AM, SSB, the aviation band)
+// The power of the bottom bar; "Rx only" when the VFO can't transmit (AM, SSB, the aviation band, a P25 control channel)
 static const char *power_text(const codeplug_channel_t *v)
 {
-    return (codeplug_mode_can_transmit(v->mode) && codeplug_frequency_can_transmit(v->tx_freq))
+    return (codeplug_mode_can_transmit(v->mode) && codeplug_frequency_can_transmit(v->tx_freq) &&
+            !codeplug_channel_rx_only(v))
                ? bottom_bar_power_label(vfo_power(v))
                : text(TEXT_RX_ONLY);
 }
@@ -1027,6 +1044,7 @@ static void draw(void)
     nxdn_call_t nxdn;
     m17_call_t m17;
     ysf_call_t ysf;
+    dstar_call_t dstar;
 
     if ((v->mode == CODEPLUG_MODE_DMR) && !digit_entry_active(&entry) && dmr_call(&call)) {
         snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
@@ -1051,6 +1069,11 @@ static void draw(void)
     if ((v->mode == CODEPLUG_MODE_YSF) && !digit_entry_active(&entry) && ysf_radio_call(&ysf)) {
         snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
         qso_panel_draw_ysf(&ysf, buffer, power_text(v));
+        return;
+    }
+    if ((v->mode == CODEPLUG_MODE_DSTAR) && !digit_entry_active(&entry) && dstar_radio_call(&dstar)) {
+        snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
+        qso_panel_draw_dstar(&dstar, buffer, power_text(v));
         return;
     }
     draw_status_bar(v);
@@ -1129,6 +1152,10 @@ static void draw(void)
         snprintf(buffer, sizeof(buffer), "DG-ID %u", (unsigned)codeplug_ysf_dgid(v));
         draw_text(FB_WIDTH - WIDGET_MARGIN, TONE_Y + 2, buffer, &font_roboto17, FONT_ALIGN_RIGHT,
                   THEME_COLOUR_TEXT_LABEL);
+    } else if (v->mode == CODEPLUG_MODE_DSTAR) {
+        // D-STAR: every call received (dstar_radio.h)
+        icons_draw(WIDGET_MARGIN, TONE_Y + 3, ICONS_TALKGROUP, THEME_COLOUR_TEXT_LABEL);
+        draw_text(VALUE_X, TONE_Y, text(TEXT_ALL), &font_roboto20, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
     } else {
         uint16_t tone = ((v->rx_tone != CODEPLUG_CSS_NONE) ? v->rx_tone : v->tx_tone);
 
@@ -1141,11 +1168,20 @@ static void draw(void)
 
             draw_text(x, TONE_Y, buffer, &font_roboto20, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
         }
-        snprintf(buffer, sizeof(buffer), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
-        draw_text(FB_WIDTH - WIDGET_MARGIN, TONE_Y + 2, buffer, &font_roboto17, FONT_ALIGN_RIGHT,
-                  THEME_COLOUR_TEXT_LABEL);
-        icons_draw(FB_WIDTH - WIDGET_MARGIN - font_text_width(&font_roboto17, buffer) - 4 - ICONS_SQUELCH_WIDTH,
-                   TONE_Y + ((font_roboto20.line_height - ICONS_SIZE) / 2) + 2, ICONS_SQUELCH, THEME_COLOUR_TEXT_LABEL);
+        // the monitor on (#313): the speaker and "Monitor" in the warning colour in its place
+        bool monitor = radio_monitoring_channel(v);
+        theme_colour_t colour = monitor ? THEME_COLOUR_WARNING : THEME_COLOUR_TEXT_LABEL;
+
+        if (monitor) {
+            snprintf(buffer, sizeof(buffer), "%s", text(TEXT_KEY_MONITOR));
+        } else {
+            snprintf(buffer, sizeof(buffer), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
+        }
+        draw_text(FB_WIDTH - WIDGET_MARGIN, TONE_Y + 2, buffer, &font_roboto17, FONT_ALIGN_RIGHT, colour);
+        icons_draw(FB_WIDTH - WIDGET_MARGIN - font_text_width(&font_roboto17, buffer) - 4 -
+                       (monitor ? ICONS_WIDTH : ICONS_SQUELCH_WIDTH),
+                   TONE_Y + ((font_roboto20.line_height - ICONS_SIZE) / 2) + 2, (monitor ? ICONS_SOUND : ICONS_SQUELCH),
+                   colour);
     }
 
     if (digit_entry_active(&entry)) {

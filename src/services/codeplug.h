@@ -55,17 +55,18 @@ typedef enum {
     CODEPLUG_MODE_NXDN = 6,
     CODEPLUG_MODE_M17 = 7,
     CODEPLUG_MODE_YSF = 8,
+    CODEPLUG_MODE_DSTAR = 9,
     CODEPLUG_MODES
 } codeplug_mode_t;
 
 static inline bool codeplug_mode_is_analog(uint8_t mode)
 {
     return (mode != CODEPLUG_MODE_DMR) && (mode != CODEPLUG_MODE_P25) && (mode != CODEPLUG_MODE_NXDN) &&
-           (mode != CODEPLUG_MODE_M17) && (mode != CODEPLUG_MODE_YSF);
+           (mode != CODEPLUG_MODE_M17) && (mode != CODEPLUG_MODE_YSF) && (mode != CODEPLUG_MODE_DSTAR);
 }
 
-// DMR, P25, NXDN, M17 and YSF: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; NXDN: it records the
-// discriminator)
+// DMR, P25, NXDN, M17, YSF and D-STAR: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; the software
+// receivers: it records the discriminator)
 static inline bool codeplug_mode_is_digital(uint8_t mode)
 {
     return !codeplug_mode_is_analog(mode);
@@ -80,11 +81,12 @@ static inline bool codeplug_mode_is_ssb(uint8_t mode)
 static inline bool codeplug_mode_can_transmit(uint8_t mode)
 {
     return (mode == CODEPLUG_MODE_FM) || (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25) ||
-           (mode == CODEPLUG_MODE_NXDN) || (mode == CODEPLUG_MODE_M17) || (mode == CODEPLUG_MODE_YSF);
+           (mode == CODEPLUG_MODE_NXDN) || (mode == CODEPLUG_MODE_M17) || (mode == CODEPLUG_MODE_YSF) ||
+           (mode == CODEPLUG_MODE_DSTAR);
 }
 
-const char *codeplug_mode_name(uint8_t mode);  // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF"
-// the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF
+const char *codeplug_mode_name(uint8_t mode); // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR"
+// the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR
 uint8_t codeplug_mode_step(uint8_t mode, int direction);
 
 // A channel as stored (56 bytes), then two values worked out when it is read
@@ -129,6 +131,19 @@ typedef struct {
 #define CODEPLUG_P25_NAC_DEFAULT 0x293 // the P25 default
 #define CODEPLUG_P25_NAC_RX_ANY  0xF7E // receive: any NAC (0xF7F too, the repeater's)
 #define CODEPLUG_P25_NAC_MAX     0xFFF
+// A P25 trunked system's control channel (channel details, P25 trunking): trunk following takes its grants
+// (p25_radio.c), it never transmits. flag3 (byte 50), used by nothing else; the CPS keeps it
+#define CODEPLUG_FLAG3_P25_TRUNK 0x01
+#define CODEPLUG_FLAG4_RX_ONLY   0x04
+static inline bool codeplug_channel_p25_trunk(const codeplug_channel_t *channel)
+{
+    return (channel->mode == CODEPLUG_MODE_P25) && (channel->flag3 & CODEPLUG_FLAG3_P25_TRUNK);
+}
+// Never transmits: RX only, or a P25 control channel
+static inline bool codeplug_channel_rx_only(const codeplug_channel_t *channel)
+{
+    return (channel->flag4 & CODEPLUG_FLAG4_RX_ONLY) || codeplug_channel_p25_trunk(channel);
+}
 static inline uint16_t codeplug_p25_nac(const codeplug_channel_t *channel)
 {
     if ((channel->unused2 & 0xF0) != 0xA0) {
@@ -199,6 +214,20 @@ static inline void codeplug_set_ysf_dgid(codeplug_channel_t *channel, uint8_t dg
 {
     channel->tx_colour = (dgid <= CODEPLUG_YSF_DGID_MAX) ? dgid : 0;
     channel->unused2 = CODEPLUG_YSF_DGID_TAG;
+}
+
+// D-STAR channels (and VFOs): bit 0 of the same byte, with its own tag in unused2 (0xB1: a YSF DG-ID or a colour code
+// left there is not taken for it): via the repeater or hotspot of the D-STAR settings (RPT1 its callsign + module,
+// RPT2 + G), else simplex (DIRECT)
+#define CODEPLUG_DSTAR_TAG 0xB1
+static inline bool codeplug_dstar_via_repeater(const codeplug_channel_t *channel)
+{
+    return (channel->unused2 == CODEPLUG_DSTAR_TAG) && (channel->tx_colour & 1);
+}
+static inline void codeplug_set_dstar_via_repeater(codeplug_channel_t *channel, bool on)
+{
+    channel->tx_colour = on ? 1 : 0;
+    channel->unused2 = CODEPLUG_DSTAR_TAG;
 }
 
 typedef struct {

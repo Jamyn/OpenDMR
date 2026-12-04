@@ -9,7 +9,7 @@ import random
 import pytest
 
 from testlib import need_module
-from testlib.cc import BuildError, CProgram, build_c, run_c
+from testlib.cc import BuildError, CProgram, build_c, build_failed, run_c
 
 HARNESS = CProgram('dstar_harness',
                    sources=('tests/dstar/dstar_harness.c', 'src/services/dstar_core.c', 'src/services/dstar_demod.c',
@@ -129,7 +129,7 @@ def harness(compiler, tmp_path_factory):
     try:
         exe = build_c(compiler, HARNESS, tmp_path_factory.mktemp('dstar'))
     except BuildError as e:
-        pytest.fail('%s did not build:\n%s' % (HARNESS.name, e.output), pytrace=False)
+        build_failed(e, HARNESS.name)
 
     def run(*args):
         r = run_c(compiler, exe, args=[str(a) for a in args])

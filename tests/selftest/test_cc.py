@@ -116,3 +116,53 @@ def test_a_probe_file_that_cannot_be_removed_is_left_behind(compiler, monkeypatc
     monkeypatch.setattr(os, 'unlink', locked)
     monkeypatch.setenv('GCC', compiler.path)
     assert find_gcc().path == compiler.path
+
+
+def test_a_link_failure_names_what_is_missing_and_where_it_is_used(compiler, tmp_path):
+    source = ('void missing_fake(void);\nextern int missing_table[];\n'
+              'int main(void) { missing_fake(); return missing_table[0]; }\n')
+    with pytest.raises(BuildError) as e:
+        build_c(compiler, program(tmp_path, source, name='uses'), tmp_path)
+    assert list(e.value.missing) == ['missing_fake', 'missing_table'], e.value.output
+    summary = e.value.summary('uses')
+    assert summary.startswith('uses did not link') and 'missing_fake' in summary and 'missing_table' in summary
+    assert 'collect2' not in summary  # the names, not the linker's lines
+
+
+def test_a_compile_error_keeps_the_compiler_output(compiler, tmp_path):
+    with pytest.raises(BuildError) as e:
+        build_c(compiler, program(tmp_path, 'int main(void) { return undefined_name; }\n'), tmp_path)
+    assert not e.value.missing and 'undefined_name' in e.value.summary('prog')
+
+
+@pytest.mark.parametrize('output, missing', [
+    ("/usr/bin/ld: /tmp/cc1.o: in function `draw':\nvfo_screen.c:(.text+0x1f): undefined reference to `dstar_call'\n"
+     "/usr/bin/ld: lockouts.c:(.text+0x26eb): undefined reference to `SOUND_ERROR'\n",
+     {'SOUND_ERROR': ['lockouts.c'], 'dstar_call': ['vfo_screen.c']}),
+    ("C:/msys64/ucrt64/bin/ld.exe: C:\\Temp\\cc2.o:vfo_screen.c:(.text+0x1f): undefined reference to `dstar_call'\n"
+     "C:/msys64/ucrt64/bin/ld.exe: C:\\Temp\\cc2.o:home.c:(.text+0x9): undefined reference to `dstar_call'\n",
+     {'dstar_call': ['home.c', 'vfo_screen.c']}),
+    ('ld.lld: error: undefined symbol: radio_monitor\n', {'radio_monitor': []}),
+    ('Undefined symbols for architecture arm64:\n  "_radio_monitor", referenced from:\n      _draw in cc3.o\n',
+     {'radio_monitor': []}),
+], ids=['gnu', 'mingw', 'lld', 'macos'])
+def test_missing_names_from_each_linker(output, missing):
+    assert BuildError(output).missing == missing
+
+
+BUILD_FAILS_IN_XFAIL = ('import pytest\n'
+                        'from testlib.cc import BuildError, build_failed\n'
+                        '\n'
+                        '@pytest.mark.xfail(strict=True, reason="a bug this test pins")\n'
+                        'def test_pins_a_bug():\n'
+                        '    build_failed(BuildError("undefined reference to `gone\'"), "prog")\n'
+                        '\n'
+                        '@pytest.mark.xfail(strict=True, reason="a bug this test pins")\n'
+                        'def test_still_a_bug():\n'
+                        '    assert False\n')
+
+
+def test_a_program_that_did_not_build_is_no_expected_failure(inner):
+    result = inner(BUILD_FAILS_IN_XFAIL, conftest="pytest_plugins = ['testlib.cc']\n")
+    result.assert_outcomes(failed=1, xfailed=1)
+    assert 'prog did not link' in result.stdout.str() and 'gone' in result.stdout.str()

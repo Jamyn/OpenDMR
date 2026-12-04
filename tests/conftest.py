@@ -3,7 +3,8 @@ compiler found once, and check_c to build and run a C test program. Helpers are 
 import pytest
 
 import testlib
-from testlib.cc import BuildError, NoCompiler, build_c, find_gcc, require_compiler, run_c
+from testlib.cc import BuildError, NoCompiler, build_c, build_failed, find_gcc, require_compiler, run_c
+from testlib.cc import pytest_runtest_makereport  # noqa: F401 (a hook: a test whose program did not build is no xfail)
 
 pytest_plugins = ['pytester']  # tests/selftest runs small pytest sessions of its own
 
@@ -56,7 +57,7 @@ def check_c(compiler, tmp_path_factory):
             pytest.fail('two C programs are named %s, with different sources or flags: give each its own name'
                         % prog.name, pytrace=False)
         if isinstance(exe, BuildError):
-            pytest.fail('%s did not build:\n%s' % (prog.name, exe.output), pytrace=False)
+            build_failed(exe, prog.name)
         r = run_c(compiler, exe, args=args, timeout=timeout)
         if r.returncode:
             tail = '\n'.join((r.stdout + r.stderr).splitlines()[-60:])

@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from testlib import ROOT, need_module
-from testlib.cc import BuildError, CProgram, build_c
+from testlib.cc import BuildError, CProgram, build_c, build_failed
 
 TEST_TX = CProgram('nxdn_test_tx', sources=('nxdn/c/test_tx.c', 'src/services/nxdn_core.c', 'src/services/fsk4.c'),
                    includes=('src/services',),
@@ -20,7 +20,7 @@ def test_nxdn_tx(compiler, tmp_path):
     try:
         exe = build_c(compiler, TEST_TX, tmp_path)
     except BuildError as e:
-        pytest.fail('nxdn/c/test_tx.c did not build:\n%s' % e.output, pytrace=False)
+        build_failed(e, 'nxdn/c/test_tx.c')
     try:
         r = subprocess.run([sys.executable, '-B', str(ROOT / 'nxdn' / 'c' / 'check_tx.py'), '--exe', str(exe)],
                            cwd=str(ROOT), env=compiler.env, capture_output=True, text=True, errors='replace',

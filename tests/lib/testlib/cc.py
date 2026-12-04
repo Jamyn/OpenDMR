@@ -4,6 +4,7 @@ The compiler is $GCC, else gcc on the PATH, else MSYS2's UCRT64 gcc on Windows. 
 a program, because a cross compiler (such as the firmware's csky one) builds programs this computer cannot run.
 """
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -44,10 +45,56 @@ class NoCompiler(Exception):
     pass
 
 
+# what the linker could not find: GNU ld and MinGW, lld, and macOS ld (with its leading underscore)
+_UNDEFINED = (re.compile(r"(?:([\w.-]+\.c):\([^)]*\): )?undefined reference to [`'\u2018]([A-Za-z_]\w*)"),
+              re.compile(r"()undefined symbol: ([A-Za-z_]\w*)"),
+              re.compile(r'^\s+"_([A-Za-z_]\w*)", referenced from:', re.M))
+
+
 class BuildError(Exception):
     def __init__(self, output):
         super().__init__(output)
         self.output = output
+
+    @property
+    def missing(self):
+        """{name: sorted source files that use it} for each function or variable no source defined"""
+        found = {}
+        for pattern in _UNDEFINED:
+            for m in pattern.finditer(self.output):
+                user, name = (None, m.group(1)) if pattern.groups == 1 else m.groups()
+                found.setdefault(name, set()).update([user] if user else [])
+        return {name: sorted(users) for name, users in sorted(found.items())}
+
+    def summary(self, name):
+        """One message for every test of the program. A link failure is a new dependency of the code under test, as
+        a merge brings them: its names only, not the linker's lines for each use"""
+        missing = self.missing
+        if not missing:
+            return '%s did not build:\n%s' % (name, self.output)
+        return ('%s did not link, nothing defines: %s\nGive the test a fake for each, or list the source that '
+                'defines it in its CProgram:\n%s\n' % (name, ', '.join(missing), '\n'.join(
+                    '  %s%s' % (n, ' (used in %s)' % ', '.join(u) if u else '') for n, u in missing.items())))
+
+
+class BuildFailed(pytest.fail.Exception):
+    """pytest.fail for a test whose C program did not build: never an expected failure (pytest_runtest_makereport)"""
+
+
+def build_failed(error, name):
+    raise BuildFailed(error.summary(name), pytrace=False)
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    """A strict xfail stays a failure when its program did not build: the bug it pins was not run, so it says nothing
+    (tests/conftest.py imports it)"""
+    outcome = yield
+    rep = outcome.get_result()
+    if getattr(rep, 'wasxfail', None) is not None and call.excinfo is not None and call.excinfo.errisinstance(
+            BuildFailed):
+        rep.outcome = 'failed'
+        del rep.wasxfail
 
 
 def _probe(path, env, flags):

@@ -34,6 +34,7 @@ REQUIRED = {
     'tests/nxdn/test_nxdn_tx.py': 'NXDN transmit against the reference model and TS 1-A',
     'tests/radio/test_radio_fsm.py': "the radio task's state machine",
     'tests/radio/test_tx_eligibility.py': 'transmit refusal reasons and hardware and configured band limits',
+    'tests/radio/test_aprs_radio.py': 'the APRS beacon refused or taken, its own frequency and back, its AFSK timing',
     'tests/modules/test_p25.py': "the p25 submodule's own tests",
     'tests/nxdn/test_coding.py': 'NXDN SACCH and FACCH1 coding',
     'tests/nxdn/test_loopback.py': 'an NXDN call transmitted and received',

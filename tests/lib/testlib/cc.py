@@ -51,6 +51,12 @@ _UNDEFINED = (re.compile(r"(?:([\w.-]+\.c):\([^)]*\): )?undefined reference to [
               re.compile(r'^\s+"_([A-Za-z_]\w*)", referenced from:', re.M))
 
 
+# the lines that only repeat a missing name, where it is used, or that the link failed
+_LINK_NOISE = re.compile(r"undefined reference|undefined symbol|in function [`'\u2018]|more undefined references|"
+                         r"referenced (?:from|by)|^>>>|^\s+_\w+ in |symbol\(s\) not found|collect2|ld returned|"
+                         r"linker command failed|Undefined symbols for architecture")
+
+
 class BuildError(Exception):
     def __init__(self, output):
         super().__init__(output)
@@ -68,13 +74,15 @@ class BuildError(Exception):
 
     def summary(self, name):
         """One message for every test of the program. A link failure is a new dependency of the code under test, as
-        a merge brings them: its names only, not the linker's lines for each use"""
+        a merge brings them: its names, then any other linker line (a multiple definition) as the linker wrote it"""
         missing = self.missing
         if not missing:
             return '%s did not build:\n%s' % (name, self.output)
+        other = [line for line in self.output.splitlines() if line.strip() and not _LINK_NOISE.search(line)]
         return ('%s did not link, nothing defines: %s\nGive the test a fake for each, or list the source that '
-                'defines it in its CProgram:\n%s\n' % (name, ', '.join(missing), '\n'.join(
-                    '  %s%s' % (n, ' (used in %s)' % ', '.join(u) if u else '') for n, u in missing.items())))
+                'defines it in its CProgram:\n%s\n%s' % (name, ', '.join(missing), '\n'.join(
+                    '  %s%s' % (n, ' (used in %s)' % ', '.join(u) if u else '') for n, u in missing.items()),
+                    ''.join(line + '\n' for line in other)))
 
 
 class BuildFailed(pytest.fail.Exception):
@@ -95,6 +103,22 @@ def pytest_runtest_makereport(item, call):
             BuildFailed):
         rep.outcome = 'failed'
         del rep.wasxfail
+
+
+_DID_NOT_BUILD = re.compile(r'^(\S+ did not (?:link|build)\b.*)$', re.M)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Each C program that did not build, once, at the end: its tests all failed for that one reason"""
+    lines = []
+    for rep in terminalreporter.stats.get('failed', []) + terminalreporter.stats.get('error', []):
+        m = _DID_NOT_BUILD.search(getattr(rep, 'longreprtext', '') or '')  # under xdist not on the first line
+        if m and m.group(1) not in lines:
+            lines.append(m.group(1))
+    if lines:
+        terminalreporter.write_sep('=', 'C programs that did not build')
+        for line in lines:
+            terminalreporter.write_line(line)
 
 
 def _probe(path, env, flags):

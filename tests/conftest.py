@@ -4,7 +4,8 @@ import pytest
 
 import testlib
 from testlib.cc import BuildError, NoCompiler, build_c, build_failed, find_gcc, require_compiler, run_c
-from testlib.cc import pytest_runtest_makereport  # noqa: F401 (a hook: a test whose program did not build is no xfail)
+# hooks: a test whose program did not build is no xfail, and each such program is named once at the end
+from testlib.cc import pytest_runtest_makereport, pytest_terminal_summary  # noqa: F401
 
 pytest_plugins = ['pytester']  # tests/selftest runs small pytest sessions of its own
 

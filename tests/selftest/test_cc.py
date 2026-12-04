@@ -148,6 +148,21 @@ def test_a_compile_error_keeps_the_compiler_output(compiler, tmp_path):
 ], ids=['gnu', 'mingw', 'lld', 'macos'])
 def test_missing_names_from_each_linker(output, missing):
     assert BuildError(output).missing == missing
+    assert 'did not link, nothing defines' in BuildError(output).summary('prog')
+    assert 'referenced' not in BuildError(output).summary('prog')
+
+
+def test_a_multiple_definition_is_kept_beside_the_missing_names():
+    # a merge also defines what a test faked: both kinds of line come in one link
+    output = ("/usr/bin/ld: /tmp/cc1.o: in function `draw':\n"
+              "vfo_screen.c:(.text+0x1f): undefined reference to `dstar_call'\n"
+              "/usr/bin/ld: /tmp/cc2.o: in function `radio_monitor':\n"
+              "radio.c:(.text+0x0): multiple definition of `radio_monitor'; /tmp/cc3.o:fakes.c:(.text+0x0): first "
+              "defined here\n"
+              "collect2: error: ld returned 1 exit status\n")
+    summary = BuildError(output).summary('prog')
+    assert summary.startswith('prog did not link, nothing defines: dstar_call')
+    assert "multiple definition of `radio_monitor'" in summary and 'collect2' not in summary
 
 
 BUILD_FAILS_IN_XFAIL = ('import pytest\n'
@@ -163,6 +178,14 @@ BUILD_FAILS_IN_XFAIL = ('import pytest\n'
 
 
 def test_a_program_that_did_not_build_is_no_expected_failure(inner):
-    result = inner(BUILD_FAILS_IN_XFAIL, conftest="pytest_plugins = ['testlib.cc']\n")
-    result.assert_outcomes(failed=1, xfailed=1)
-    assert 'prog did not link' in result.stdout.str() and 'gone' in result.stdout.str()
+    result = inner(BUILD_FAILS_IN_XFAIL + BUILD_FAILS_TWICE, conftest="pytest_plugins = ['testlib.cc']\n")
+    result.assert_outcomes(failed=3, xfailed=1)
+    out = result.stdout.str()
+    summary = out[out.index('C programs that did not build'):]
+    assert summary.count('prog did not link, nothing defines: gone') == 1, out
+    assert summary.count('other did not build') == 1, out
+
+
+BUILD_FAILS_TWICE = ('\n@pytest.mark.parametrize("n", [1, 2])\n'
+                     'def test_another_program(n):\n'
+                     '    build_failed(BuildError("x.c:1: error: expected"), "other")\n')

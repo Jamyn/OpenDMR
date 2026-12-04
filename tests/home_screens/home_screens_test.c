@@ -1202,7 +1202,8 @@ static void channel_followed_group(void)
           followed_group_calls == 2 && followed_group_saved);
     followed_group = false;
     tap(UI_KEY_STAR);
-    CHECK("* with none followed: the timeslot toggled", followed_group_calls == 3 && (radio_channel.flag2 & 0x40) != ts);
+    CHECK("* with none followed: the timeslot toggled",
+          followed_group_calls == 3 && (radio_channel.flag2 & 0x40) != ts);
 }
 
 static void start_vfo(void)

@@ -29,9 +29,11 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |
 | `dmrsoft/` | DMR in software: 4FSK demodulation from an independent signal generator, calls and data received and transmitted, direct and repeater timing |
+| `cable/` | the programming cable's requests: each answered whole as before, and one cut short refused, not run on an earlier request's bytes (#323) |
 | `hotspot/` | the MMDVM hotspot over the cable: replies and NAKs, band checks, CW ID, network calls to the transmitter, received calls to the host, timeout |
 | `m17/` | M17: packet text messages; the stream receiver on damaged input (late entry, damaged LSF, cut-off calls, noise, false syncs, erasures), each case followed by a good call |
 | `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler, a call begun on two frames in step and never on noise |
+| `dstar/` | D-STAR against a model of the standard written here: the header's P_FCS (X.25 check value), coding, interleave and scrambler (the 802.11 PN), whole calls through the receiver (bit errors, a header lost, a late start, data syncs missed, the end), the transmitted slow data, and GMSK through the demodulator (clock offsets, sample phases, polarity) |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `editors/` | the editor screens on the real UI stack and codeplug: channel details, the channel and VFO quick menus, number entry (TG / PC / own ID / DTMF) and contacts; what each save writes to the flash |
 | `home_screens/` | the channel and VFO screens: keys, zones and their last channel, frequency typing and steps, scan and tone scan, calls, the monitor keys, * on a P25 call followed, what is drawn |

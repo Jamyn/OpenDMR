@@ -12,7 +12,7 @@ LINK = CProgram(
     flags=('-Wno-asm-operand-widths', '-Wno-int-to-pointer-cast', '-Wno-unused-parameter'),
 )
 
-FIXED = ('whole', 'x2_pause')
+FIXED = ('whole', 'x2_pause', 'x2_data_short')
 SHORT = ('x2_short', 'x1_short', 'lone_byte', 'debug_short', 'cps_short')
 
 

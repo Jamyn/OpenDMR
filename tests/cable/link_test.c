@@ -191,7 +191,8 @@ int main(int argc, char **argv)
         x3();
         expect((writes == 1) && all(&written[0x400], 0xA5, 16) && all(&written[0x410], 0xFF, 16), "the sector written");
         send((const uint8_t *)"C\5", 2);
-        expect(answered("-", 1, 6), "C 5 answered after the 5 ms silence");
+        expect(answered("", 0, 4), "C 5: nothing before 5 ms of silence");
+        expect(answered("-", 1, 1), "C 5 answered at 5 ms of silence");
         send((const uint8_t *)"Dq", 2);
         expect(answered("Dq", 2, 0) && (debug_calls == 1), "D q answered at once");
         uint8_t dm[] = {'D', 'm', 0x20, 0, 0, 0, 0, 8};
@@ -206,8 +207,11 @@ int main(int argc, char **argv)
         send(time, sizeof(time));
         expect(answered("-", 1, 6) && (datetimes == 1) && (datetime_value == 0x12345678), "C 6 7 sets the clock");
         uint8_t text[] = {'C', 2, 0, 0, 1, 0, 0, 'O', 'p', 'e', 'n', 'D', 'M', 'R'}; // another CPS's screen text
-        send(text, sizeof(text));
-        expect(answered("-", 1, 6), "C 2 with its text: one reply, the text not taken for a request");
+        send(text, 2);
+        pass(3); // its text 3 ms after the header: the same request
+        send(&text[2], sizeof(text) - 2);
+        expect(answered("", 0, 4), "C 2: nothing before 5 ms of silence after its text");
+        expect(answered("-", 1, 1), "C 2 with its text: one reply, the text not taken for a request");
         send((const uint8_t *)"Q", 1);
         expect(answered("-", 1, 6), "a request of none of ours: refused after the 5 ms silence, as before");
     } else if (strcmp(how, "x2_short") == 0) { // #323: an 'X' 2 header cut after 5 octets
@@ -215,11 +219,22 @@ int main(int argc, char **argv)
         x2(SECTOR * 4096 + 0x400, 0xA5, 16);
         uint8_t cut[] = {'X', 2, 0, 0x02, 0x08};
         send(cut, sizeof(cut));
-        expect(answered("", 0, 150), "nothing before 200 ms");
-        expect(answered("-", 1, 100), "refused");
+        expect(answered("", 0, 199), "nothing before 200 ms of silence");
+        expect(answered("-", 1, 1), "refused at 200 ms of silence");
+        send((const uint8_t *)"Dq", 2);
+        expect(answered("Dq", 2, 0), "a whole request right after the refusal: answered");
         x3();
         expect(all(&written[0x800], 0xFF, 16), "the previous data not copied to 0x800");
         expect(all(&written[0x400], 0xA5, 16), "the sector stays prepared with the earlier data");
+    } else if (strcmp(how, "x2_data_short") == 0) { // a whole 'X' 2 header, its data stopping short (#125's path)
+        x1(SECTOR);
+        uint8_t r[8 + 16] = {'X', 2, 0, 0x02, 0x08, 0, 0, 16};
+        memset(&r[8], 0x5A, 16);
+        send(r, 8 + 10);
+        expect(answered("", 0, 199), "nothing before 200 ms of silence");
+        expect(answered("-", 1, 1), "refused at 200 ms of silence");
+        x3();
+        expect(all(&written[0x800], 0xFF, 16), "none of its data in the sector");
     } else if (strcmp(how, "x2_pause") == 0) { // the rest of an 'X' 2 after a 20 ms pause: one whole request
         x1(SECTOR);
         x2(SECTOR * 4096 + 0x400, 0xA5, 16);

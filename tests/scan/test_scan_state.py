@@ -17,7 +17,8 @@ def test_scan_state(check_c, scenario):
     check_c(SCAN, args=(scenario,))
 
 
-@pytest.mark.parametrize('scenario', ('boot_on', 'boot_off', 'boot_invalid', 'boot_covered', 'boot_later'))
+@pytest.mark.parametrize('scenario', ('boot_on', 'boot_off', 'boot_invalid', 'boot_covered', 'boot_later', 'boot_fm',
+                                      'boot_key', 'boot_knob', 'boot_release'))
 def test_scan_on_boot(check_c, scenario):
     check_c(SCAN, args=(scenario,))
 

@@ -225,6 +225,27 @@ static void on_boot(const char *how)
         check("dual watch: no boot scan", (timer == 0) && !scan_on_boot_take());
         return;
     }
+    if (strcmp(how, "boot_fm") == 0) { // main.c: the radio starts on the FM radio
+        scan_on_boot_cancel();
+        scan_on_boot_enter(false);
+        check("FM radio at power on: no boot scan", (timer == 0) && !scan_on_boot_take());
+        return;
+    }
+    if ((strcmp(how, "boot_key") == 0) || (strcmp(how, "boot_knob") == 0) || (strcmp(how, "boot_release") == 0)) {
+        ui_event_t ev = {0};
+
+        ev.type = !strcmp(how, "boot_key") ? UI_EVENT_KEY_PRESS
+                  : !strcmp(how, "boot_knob") ? UI_EVENT_ROTARY
+                                              : UI_EVENT_KEY_RELEASE;
+        scan_on_boot_enter(false);
+        scan_on_boot_input(&ev); // before the boot tick
+        if (ev.type == UI_EVENT_KEY_RELEASE) { // the key that closed the PIN or boot screen
+            check("a release first: the boot scan still comes", scan_on_boot_take());
+        } else {
+            check("a press or the knob first: no boot scan", !scan_on_boot_take());
+        }
+        return;
+    }
     if (strcmp(how, "boot_later") == 0) { // off at power on, turned on in the menu, back to the home screen
         settings.bitfield_options = 0;
         scan_on_boot_enter(false);

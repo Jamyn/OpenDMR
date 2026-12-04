@@ -17,6 +17,11 @@ def test_scan_state(check_c, scenario):
     check_c(SCAN, args=(scenario,))
 
 
+@pytest.mark.parametrize('scenario', ('boot_on', 'boot_off', 'boot_invalid', 'boot_covered', 'boot_later'))
+def test_scan_on_boot(check_c, scenario):
+    check_c(SCAN, args=(scenario,))
+
+
 def test_saved_vfo_lockouts_survive_restart(check_c, tmp_path):
     image = str(tmp_path / 'custom data.bin')
     for stage in ('create', 'remove', 'clear', 'verify'):

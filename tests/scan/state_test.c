@@ -22,6 +22,7 @@ static uint16_t samples;
 static int failures;
 
 uint32_t systime_get_ms(void) { return now; }
+bool settings_valid(void) { return settings.magic_number == SETTINGS_MAGIC_NUMBER; }
 void ui_timer_start(uint32_t ms) { timer = ms; }
 void radio_set_scanning(bool on) { scanning = on; }
 void dual_watch_scan_ended(void) { scan_ended++; }
@@ -209,9 +210,50 @@ static void saved_vfo_lockouts(const char *stage, const char *image)
     }
 }
 
+// Scan On Boot (#317): the home screen's enter() starts its timer, the timer starts the scan once. A screen over the
+// home screen at boot (splash, PIN, FM radio) stops that timer, so enter() on its return must start it again
+static void on_boot(const char *how)
+{
+    bool on = strcmp(how, "boot_off") != 0;
+
+    settings.magic_number = strcmp(how, "boot_invalid") ? SETTINGS_MAGIC_NUMBER : 0;
+    settings.bitfield_options = on ? SETTINGS_BIT_SCAN_ON_BOOT : 0;
+    timer = 0;
+    if (strcmp(how, "boot_covered") == 0) { // dual watch shown over the home screen: no scan, then or later
+        scan_on_boot_enter(true);
+        scan_on_boot_enter(false);
+        check("dual watch: no boot scan", (timer == 0) && !scan_on_boot_take());
+        return;
+    }
+    if (strcmp(how, "boot_later") == 0) { // off at power on, turned on in the menu, back to the home screen
+        settings.bitfield_options = 0;
+        scan_on_boot_enter(false);
+        settings.bitfield_options = SETTINGS_BIT_SCAN_ON_BOOT;
+        scan_on_boot_enter(false);
+        check("turned on after boot: waits for the next power on", (timer == 0) && !scan_on_boot_take());
+        return;
+    }
+    scan_on_boot_enter(false);
+    if (!on || (strcmp(how, "boot_invalid") == 0)) {
+        check("off or settings unreadable: no timer, no scan", (timer == 0) && !scan_on_boot_take());
+        return;
+    }
+    check("enter starts the timer", timer == SCAN_TICK_MS);
+    timer = 0;
+    scan_on_boot_enter(false); // the boot splash popped: enter() again
+    check("enter again (overlay gone) starts the timer again", timer == SCAN_TICK_MS);
+    check("the timer takes the boot scan", scan_on_boot_take());
+    check("only once", !scan_on_boot_take());
+    timer = 0;
+    scan_on_boot_enter(false); // back from a menu
+    check("back from a menu: no second boot scan", (timer == 0) && !scan_on_boot_take());
+}
+
 int main(int argc, char **argv)
 {
-    if ((argc == 2) && (strcmp(argv[1], "analog") == 0)) {
+    if ((argc == 2) && (strncmp(argv[1], "boot_", 5) == 0)) {
+        on_boot(argv[1]);
+    } else if ((argc == 2) && (strcmp(argv[1], "analog") == 0)) {
         analog_modes();
     } else if ((argc == 2) && (strcmp(argv[1], "digital") == 0)) {
         digital_sync();

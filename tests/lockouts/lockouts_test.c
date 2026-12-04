@@ -36,6 +36,7 @@ static void check(const char *what, bool ok)
 settings_t settings;
 uint32_t systime_get_ms(void) { return 0; }
 void ui_timer_start(uint32_t ms) { (void)ms; }
+bool settings_valid(void) { return true; }
 void radio_set_scanning(bool on) { (void)on; }
 void dual_watch_scan_ended(void) {}
 bool radio_has_carrier(void) { return false; }

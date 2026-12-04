@@ -36,6 +36,14 @@ static void refusals(void)
     channel.flag4 = FLAG4_RX_ONLY;
     check("receive-only channel is refused", tx_check(&channel, true), RADIO_TX_RX_ONLY);
     channel.flag4 = 0;
+    // a P25 trunked system's control channel never transmits (codeplug_channel_rx_only(), dff4f3e)
+    channel.mode = CODEPLUG_MODE_P25;
+    check("a P25 channel can transmit", tx_check(&channel, true), RADIO_TX_OK);
+    channel.flag3 = CODEPLUG_FLAG3_P25_TRUNK;
+    check("a P25 control channel is receive only", tx_check(&channel, true), RADIO_TX_RX_ONLY);
+    channel.mode = CODEPLUG_MODE_FM;
+    check("the P25 trunk bit means nothing on FM", tx_check(&channel, true), RADIO_TX_OK);
+    channel.flag3 = 0;
     channel.mode = CODEPLUG_MODE_AM;
     check("AM is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
     channel.mode = CODEPLUG_MODE_USB;

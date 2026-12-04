@@ -1104,6 +1104,18 @@ static void vox_off(void)
               vox_presses);
         expect_no_tx("VOX off");
     }
+    // a P25 control channel never transmits (codeplug_channel_rx_only()); the same P25 channel without it: the VOX on
+    vox_channel(&c, FLAG4_VOX);
+    c.mode = CODEPLUG_MODE_P25;
+    tune(&c);
+    passes(1);
+    check(vox_running(), "VOX off on a P25 channel");
+    c.flag3 = CODEPLUG_FLAG3_P25_TRUNK;
+    tune(&c);
+    vox_samples(40, 4095);
+    check(!vox_running() && vox_presses == 0, "VOX on a P25 control channel: on (%d) or keyed (%d)", vox_running(),
+          vox_presses);
+    expect_no_tx("VOX on a P25 control channel");
     radio_set_channel(NULL);
     passes(1);
     vox_samples(40, 4095);

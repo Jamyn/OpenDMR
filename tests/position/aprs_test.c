@@ -1249,6 +1249,9 @@ static void digital_call(void)
     CHECK(!manual_beacon(RADIO_SENT), "P25 call: beacon sent");
     p25_active = false;
     CHECK(manual_beacon(RADIO_SENT), "P25 call over: no beacon");
+    channel.flag3 = CODEPLUG_FLAG3_P25_TRUNK; // a P25 control channel never transmits (codeplug_channel_rx_only())
+    CHECK(!manual_beacon(RADIO_SENT), "P25 control channel: beacon sent");
+    channel.flag3 = 0;
     channel.mode = CODEPLUG_MODE_NXDN;
     nxdn_present = nxdn_active = true;
     CHECK(!manual_beacon(RADIO_SENT), "NXDN call: beacon sent");

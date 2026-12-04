@@ -76,8 +76,10 @@ class BuildError(Exception):
         """One message for every test of the program. A link failure is a new dependency of the code under test, as
         a merge brings them: its names, then any other linker line (a multiple definition) as the linker wrote it"""
         missing = self.missing
-        if not missing:
-            return '%s did not build:\n%s' % (name, self.output)
+        if not missing:  # the first error on the headline: it is all the run's end shows (pytest_terminal_summary)
+            errors = [line.strip() for line in self.output.splitlines()
+                      if re.search(r'error|multiple definition', line)]
+            return '%s did not build: %s\n%s' % (name, errors[0] if errors else '', self.output)
         other = [line for line in self.output.splitlines() if line.strip() and not _LINK_NOISE.search(line)]
         return ('%s did not link, nothing defines: %s\nGive the test a fake for each, or list the source that '
                 'defines it in its CProgram:\n%s\n%s' % (name, ', '.join(missing), '\n'.join(

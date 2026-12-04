@@ -249,8 +249,13 @@ bool radio_audio_heard(void) { return audio; }
 bool radio_has_carrier(void) { return carrier; }
 bool dmr_has_sync(void) { return sync; }
 bool radio_is_receiving(void) { return receiving; }
-void radio_set_scanning(bool on) { scanning = on; }
 static bool dual_watch_radio, p25_following, monitored;
+static bool scan_without_dual_watch; // the scan began before the radio was told it is the dual watch (ends a monitor)
+void radio_set_scanning(bool on)
+{
+    scan_without_dual_watch = scan_without_dual_watch || (on && !dual_watch_radio);
+    scanning = on;
+}
 static uint16_t p25_nac, p25_tg;
 static int p25_targets;
 void radio_set_dual_watch(bool on) { dual_watch_radio = on; }
@@ -379,6 +384,7 @@ const char *text(text_id_t id)
         case TEXT_MENU: return "Menu";
         case TEXT_UI_RX: return "RX";
         case TEXT_UI_TX: return "TX";
+        case TEXT_KEY_MONITOR: return "Monitor";
         default: return "";
     }
 }
@@ -633,6 +639,75 @@ static uint32_t heard_on_b(void)
     (void)tick(1510);
     (void)tick(1500 + DW_HANG_MS);
     return 1500;
+}
+
+// P25 paths (#290): a 300 ms dwell (the control channel's grants); the signal a grant followed to its voice channel
+// (p25_radio_following()), not a carrier or a sync, checked while it follows; the other path's NAC and talk group
+// (16 bits) given to the receiver
+static void p25_paths(void)
+{
+    start(1, 2, 0);
+    set_channel(1, CODEPLUG_MODE_P25, FREQ_A);
+    scan_without_dual_watch = false;
+    enter_on(1);
+    CHECK(dual_watch_radio && scanning && !scan_without_dual_watch,
+          "enter: the radio told of the dual watch before its scan (a monitor kept)");
+    (void)tick(1299);
+    CHECK(listening() == FREQ_A, "P25: still on A at 299 ms");
+    (void)tick(1300);
+    CHECK(listening() == FREQ_B, "P25: on B at 300 ms");
+    (void)tick(1300 + 135);
+    CHECK(listening() == FREQ_A, "FM path B after a P25 path A: its own 135 ms dwell");
+    dual_watch_screen.leave();
+    CHECK(!dual_watch_radio && !scanning, "leave: the dual watch and the scan off");
+
+    start(1, 2, 0);
+    set_channel(1, CODEPLUG_MODE_P25, FREQ_A);
+    enter_on(1);
+    carrier = sync = true;
+    (void)tick(1040);
+    CHECK(state == STATE_WATCHING, "P25: a carrier or a sync alone not checked (the control channel is no call)");
+    carrier = sync = false;
+    p25_following = true;
+    (void)tick(1050);
+    CHECK(state == STATE_CHECKING, "P25: a grant followed is checked");
+    (void)tick(1050 + 3000);
+    CHECK(listening() == FREQ_A && (state == STATE_CHECKING), "P25: held as long as it follows");
+    p25_following = false;
+    (void)tick(1050 + 3010);
+    CHECK(state == STATE_WATCHING, "P25: the follow over without audio: watching again");
+
+    // the other path's target as its own: its NAC, its contact's talk group, 16 bits at most (else 1)
+    static const struct {
+        int contact;
+        uint16_t tg;
+    } targets[] = {{0, 9}, {2, 1234}, {3, 1}, {4, 1}};
+    contacts[2] = (codeplug_contact_t){.id = 1234, .call_type = CODEPLUG_CALL_GROUP};
+    contacts[3] = (codeplug_contact_t){.id = 70000, .call_type = CODEPLUG_CALL_GROUP};
+    contacts[4] = (codeplug_contact_t){.id = 2345678, .call_type = CODEPLUG_CALL_PRIVATE};
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+        start(1, 2, 0);
+        set_channel(2, CODEPLUG_MODE_P25, FREQ_B);
+        channels[2].contact = (uint16_t)targets[i].contact;
+        enter_on(1);
+        p25_targets = 0;
+        p25_tg = 0;
+        (void)tick(1135);
+        CHECK((listening() == FREQ_B) && (p25_targets >= 1) && (p25_tg == targets[i].tg) &&
+                  (p25_nac == codeplug_p25_nac(&channels[2])),
+              "P25 path B, contact %d: TG %u (expected %u), NAC %03X", targets[i].contact, p25_tg, targets[i].tg,
+              p25_nac);
+    }
+
+    // the monitored path: "Monitor" in its squelch's place (#313)
+    start(1, 2, 0);
+    enter_on(1);
+    monitored = true;
+    draw_now();
+    CHECK(drawn_in("Monitor") >= 0, "the monitored path: Monitor not drawn");
+    monitored = false;
+    draw_now();
+    CHECK(drawn_in("Monitor") == -1, "no monitor: Monitor drawn");
 }
 
 // The settings as before a transmission: a PTT under the dual watch changes and saves none of them
@@ -1069,7 +1144,7 @@ int main(int argc, char **argv)
     } scenarios[] = {
         {"alternate", alternate}, {"checking", checking}, {"hold", hold},   {"ptt_path", ptt_path},
         {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
-        {"panels", panels},
+        {"panels", panels},       {"p25_paths", p25_paths},
     };
 
     for (size_t i = 0; (argc == 2) && (i < sizeof(scenarios) / sizeof(scenarios[0])); i++) {

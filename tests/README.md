@@ -19,7 +19,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
 | `display/` | what the screen shows from the receiver: the S meter scale, bars, and full, compact and thin drawing output |
 | `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
-| `dual_watch/` | the dual watch: scheduling, hold on a signal, PTT path, on/off, keys and panels; back after a scan started from it (#198) |
+| `dual_watch/` | the dual watch: scheduling, hold on a signal, PTT path, on/off, keys and panels; back after a scan started from it (#198); P25 paths (#290): their dwell, a grant followed as the signal, NAC and 16-bit talk group, the monitored path |
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart; P25 talk groups locked out of trunk following (the lists, a write that fails, * on a call followed, the rows, what a restart loads) |
 | `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits |

@@ -13,6 +13,6 @@ DUAL_WATCH = CProgram('dual_watch_screen', sources=('tests/dual_watch/dual_watch
 
 
 @pytest.mark.parametrize('scenario', ('alternate', 'checking', 'hold', 'ptt_path', 'tx_id', 'on_off', 'keys',
-                                      'vfo_and_squelch', 'panels'))
+                                      'vfo_and_squelch', 'panels', 'p25_paths'))
 def test_dual_watch(check_c, scenario):
     check_c(DUAL_WATCH, args=(scenario,))

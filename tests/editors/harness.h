@@ -64,6 +64,7 @@ uint8_t digit_key(int digit);
 void screen(void); // draws the screen on top, the text list from it
 bool screen_has(const char *text);
 const char *screen_value(const char *label); // the value of the list row named label; NULL: no such row
+const char *screen_row_name(int row);        // the name on list row row (0: the top one); NULL: none
 const char *screen_title(void);
 const char *soft_left(void); // "" when none
 const char *soft_right(void);

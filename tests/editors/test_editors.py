@@ -38,7 +38,7 @@ EDITORS = CProgram(
     flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths'),
 )
 
-CHANNEL_DETAILS = ('cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_ok_unchanged', 'cd_colour_code', 'cd_squelch',
+CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_ok_unchanged', 'cd_colour_code', 'cd_squelch',
                    'cd_power', 'cd_tot', 'cd_step', 'cd_dmr_id', 'cd_dmr_id_limits', 'cd_frequencies', 'cd_shift',
                    'cd_flags', 'cd_tones', 'cd_modes', 'cd_lists', 'cd_name', 'cd_vfo', 'cd_no_channel',
                    'cd_power_off')

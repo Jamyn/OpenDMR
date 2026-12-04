@@ -59,6 +59,13 @@ One folder per area of the radio a user would name. A new folder is added when i
 4. Check that it fails without the fix. Build it against the file as it was before the fix (`git show <fix>^1:<path>`)
    and see the `FAIL` lines name the bug.
 
+After an upstream merge, a program that no longer links fails every one of its tests with one line:
+`<program> did not link, nothing defines: <names>`. The code under test calls something new. Add a fake for each
+name, recording what a test may check, or list the `.c` that defines it in the `CProgram`. A strict xfail whose
+program did not build counts as failed, not as the expected failure, because its bug was not run. A list the test
+mirrors from the firmware, such as the channel details' row enum, says so in a comment and checks itself against the
+screen (`cd_row_order`).
+
 ## Settings power-cut diagnostic
 
 The regular suite checks save retry after an erase timeout and zero erases or page writes for identical settings.

@@ -7,8 +7,11 @@
 #include "channel_details.h"
 #include "tones.h"
 #include "widgets.h"
+#include "list_screen.h"
 
-enum { // the rows, in the screen's order (channel_details.c ITEM_x)
+// The rows, in the screen's order (channel_details.c ITEM_x). go() counts key taps by them, so when upstream adds,
+// removes or moves a row, update this: open_channel() says so if the count differs, cd_row_order names the row
+enum {
     NAME, RX, TX, MODE, DMR_ID, COLOUR_CODE, TIMESLOT, TG_LIST, CONTACT, RX_CSS, TX_CSS, BANDWIDTH, STEP, TOT,
     RX_ONLY, P25_TRUNK, ZONE_SKIP, ALL_SKIP, VOX, POWER, SQUELCH, BEEP, ECO, TA_TS1, TA_TS2, APRS, FORCE_DMO, ROWS
 };
@@ -16,6 +19,30 @@ enum { // the rows, in the screen's order (channel_details.c ITEM_x)
 #define OFF(field) ((uint32_t)offsetof(codeplug_channel_t, field))
 
 static int at; // the row selected
+
+// "row/ROWS", the position the title shows on row (0: the first)
+static const char *position(int row)
+{
+    static char text_out[16];
+
+    snprintf(text_out, sizeof(text_out), "%d/%d", row + 1, ROWS);
+    return text_out;
+}
+
+// A screen with another number of rows than the enum: every later go() lands on the wrong row, so say why first
+static void rows_as_enum(void)
+{
+    int row, count;
+
+    screen();
+    for (int i = 0; i < shown_count; i++) {
+        if ((sscanf(shown[i].text, "%d/%d", &row, &count) == 2) && (row == 1) && (count != ROWS)) {
+            printf("FAIL channel_details.c shows %d rows, the enum at the top of channel_details_test.c %d: update it "
+                   "in ITEM_x order\n", count, ROWS);
+            failures++;
+        }
+    }
+}
 
 static codeplug_channel_t stored(int number)
 {
@@ -30,6 +57,7 @@ static void open_channel(int number)
     home_channel(number);
     ui_push(&channel_details_screen, NULL);
     at = NAME;
+    rows_as_enum();
     flash_snapshot();
     flash_stub_writes = 0;
 }
@@ -87,12 +115,48 @@ static void save_only(const char *what, int number, uint32_t from, uint32_t leng
 
 /* ---- what is shown ---- */
 
+// Each row's name, walked on a DMR channel: a row added, removed or moved upstream is named here instead of through the
+// checks that then edit the wrong row. The tone rows' names carry their tone type (format_css()): "Rx " / "Tx " checked
+static void row_order(void)
+{
+    static const text_id_t names[ROWS] = {
+        [NAME] = TEXT_NAME, [RX] = TEXT_RX, [TX] = TEXT_TX, [MODE] = TEXT_MODE, [DMR_ID] = TEXT_DMR_ID,
+        [COLOUR_CODE] = TEXT_COLOUR_CODE, [TIMESLOT] = TEXT_TIMESLOT, [TG_LIST] = TEXT_TG_LIST,
+        [CONTACT] = TEXT_CONTACT, [RX_CSS] = TEXT_RX, [TX_CSS] = TEXT_TX, [BANDWIDTH] = TEXT_BANDWIDTH,
+        [STEP] = TEXT_STEPFREQ, [TOT] = TEXT_TOT, [RX_ONLY] = TEXT_RX_ONLY, [P25_TRUNK] = TEXT_P25_TRUNK_FOLLOW,
+        [ZONE_SKIP] = TEXT_ZONE_SKIP, [ALL_SKIP] = TEXT_ALL_SKIP, [VOX] = TEXT_VOX, [POWER] = TEXT_CHANNEL_POWER,
+        [SQUELCH] = TEXT_SQUELCH, [BEEP] = TEXT_BEEP, [ECO] = TEXT_ECO, [TA_TS1] = TEXT_TRANSMITTALKERALIASTS1,
+        [TA_TS2] = TEXT_TRANSMITTALKERALIASTS2, [APRS] = TEXT_APRS, [FORCE_DMO] = TEXT_DMR_FORCE_DMO,
+    };
+
+    open_channel(2);
+    for (int row = 0; row < ROWS; row++) {
+        const char *want = text(names[row]);
+        const char *got = NULL;
+        char what[96];
+
+        go(row);
+        screen();
+        for (int line = 0; line < LIST_VIEW_ROWS; line++) {
+            if (list_row_index(line, row, ROWS) == row) {
+                got = screen_row_name(line);
+            }
+        }
+        bool tone = (row == RX_CSS) || (row == TX_CSS);
+        snprintf(what, sizeof(what), "row %d of the enum (%s): its name on the screen", row + 1, position(row));
+        if (tone && got && (strncmp(got, want, strlen(want)) == 0) && (got[strlen(want)] == ' ')) {
+            continue;
+        }
+        check_str(what, got, want);
+    }
+}
+
 static void rows_shown(void)
 {
     open_channel(2);
     screen();
     check_str("title", screen_title(), text(TEXT_CHANNEL_DETAILS));
-    check("position 1/27", screen_has("1/27"));
+    check("position: the first row", screen_has(position(NAME)));
     check_str("name", screen_value(text(TEXT_NAME)), "Repeater DMR");
     check_str("rx", screen_value(text(TEXT_RX)), "439.10000MHz");
     check_str("tx", screen_value(text(TEXT_TX)), "430.10000MHz");
@@ -121,16 +185,16 @@ static void rows_shown(void)
     check_str("vox off", screen_value(text(TEXT_VOX)), text(TEXT_OFF));
     go(FORCE_DMO);
     screen();
-    check("position 27/27", screen_has("27/27"));
+    check("position: the last row", screen_has(position(FORCE_DMO)));
     check_str("talker alias TS1 off", screen_value(text(TEXT_TRANSMITTALKERALIASTS1)), text(TEXT_OFF));
     check_str("DMR: the APRS configuration too (#269), none", screen_value(text(TEXT_APRS)), text(TEXT_NONE));
     check_str("force DMO off", screen_value(text(TEXT_DMR_FORCE_DMO)), text(TEXT_NO));
     tap(UI_KEY_DOWN);
     screen();
-    check("DOWN on the last row: the first", screen_has("1/27"));
+    check("DOWN on the last row: the first", screen_has(position(NAME)));
     tap(UI_KEY_UP);
     screen();
-    check("UP on the first row: the last", screen_has("27/27"));
+    check("UP on the first row: the last", screen_has(position(FORCE_DMO)));
     check_int("looking writes nothing", flash_stub_writes, 0);
 }
 
@@ -770,6 +834,7 @@ static void power_off(void)
 }
 
 const scenario_t channel_details_scenarios[] = {
+    {"cd_row_order", row_order},
     {"cd_rows", rows_shown},
     {"cd_fm_rows", fm_rows_shown},
     {"cd_save", save_colour_code},

@@ -145,6 +145,18 @@ const char *screen_value(const char *label)
     return NULL;
 }
 
+const char *screen_row_name(int row)
+{
+    const char *name = NULL;
+
+    for (int i = 0; i < shown_count; i++) { // the value is drawn before the name, on the same row
+        if ((row_of(&shown[i]) == row) && (shown[i].align == FONT_ALIGN_LEFT)) {
+            name = shown[i].text;
+        }
+    }
+    return name;
+}
+
 const char *screen_title(void)
 {
     for (int i = 0; i < shown_count; i++) {

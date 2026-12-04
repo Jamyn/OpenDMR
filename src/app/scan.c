@@ -150,6 +150,30 @@ void scan_stop(scan_t *scan)
     scan->star_held = false;
 }
 
+static int8_t on_boot = -1; // -1: the setting not read yet
+
+// A screen pushed over the home screen (boot splash, PIN, lock, FM radio) stops the timer started here; the home
+// screen's enter() on its return starts it again, so the scan begins only where it is seen
+void scan_on_boot_enter(bool covered)
+{
+    if (on_boot < 0) {
+        on_boot = (settings_valid() && (settings.bitfield_options & SETTINGS_BIT_SCAN_ON_BOOT)) ? 1 : 0;
+    }
+    if (covered) {
+        on_boot = 0;
+    } else if (on_boot > 0) {
+        ui_timer_start(SCAN_TICK_MS);
+    }
+}
+
+bool scan_on_boot_take(void)
+{
+    bool due = (on_boot > 0);
+
+    on_boot = 0;
+    return due;
+}
+
 bool scan_tick(scan_t *scan, scan_kind_t kind)
 {
     uint32_t now = systime_get_ms();

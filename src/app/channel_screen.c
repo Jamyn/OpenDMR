@@ -493,7 +493,7 @@ static void enter(void *arg)
         }
     }
     load(); // the channel may have been written (channel details, VFO --> channel) or the zone changed (zone list)
-    (void)dual_watch_show(); // dual watch on: shown over this screen, its selected path this channel
+    scan_on_boot_enter(dual_watch_show()); // dual watch on: shown over this screen, its selected path this channel
 }
 
 void channel_screen_zone_changed(void)
@@ -914,6 +914,10 @@ static bool handle(const ui_event_t *ev)
         case UI_EVENT_TIMER: {
             bool redraw = false;
 
+            if (scan_on_boot_take()) {
+                scan_begin(1);
+                return true;
+            }
             if (scan.active) {
                 redraw = scan_step();
                 if (scan.active) {

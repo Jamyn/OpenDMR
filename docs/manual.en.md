@@ -343,8 +343,9 @@ While transmitting:
 - Radio options: Scan delay (how long it stays), Scan dwell (the time on each channel / frequency), Scan mode (Hold /
   Pause / Stop), Scan On Boot.
 - **Scan On Boot** on: at power on the scan starts by itself on the channel or VFO screen the radio starts on, once
-  that screen shows (after the PIN, or when the FM radio is left). Not with dual watch on. Turned on in the menu, it
-  starts at the next power on.
+  that screen shows (after the PIN or the boot screen). No boot scan with dual watch on, when the radio starts on the
+  FM radio, or when a key or the knob is used first; with nothing to scan (a zone of fewer than 2 channels, an empty
+  VFO range) nothing happens. Turned on in the menu, it starts at the next power on.
 - DMR, P25 and NXDN channels take at least 50 ms each; where the signal strength rises over the noise, the scan waits up to
   0.4 s for the DMR sync (P25: a data unit), then up to 3 s for the audio, so it also stops in the middle of a call.
 

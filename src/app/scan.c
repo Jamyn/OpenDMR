@@ -168,10 +168,24 @@ void scan_on_boot_enter(bool covered)
 
 bool scan_on_boot_take(void)
 {
-    bool due = (on_boot > 0);
-
+    if (on_boot <= 0) {
+        return false;
+    }
     on_boot = 0;
-    return due;
+    return true;
+}
+
+// A press, not a release: the release of the key that closed the PIN or boot screen comes to the home screen
+void scan_on_boot_input(const ui_event_t *ev)
+{
+    if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY)) {
+        on_boot = 0;
+    }
+}
+
+void scan_on_boot_cancel(void)
+{
+    on_boot = 0;
 }
 
 bool scan_tick(scan_t *scan, scan_kind_t kind)

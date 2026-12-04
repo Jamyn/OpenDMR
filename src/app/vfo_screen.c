@@ -837,6 +837,7 @@ static bool handle_event(const ui_event_t *ev)
         case UI_EVENT_TIMER:
             if (scan_on_boot_take()) {
                 scan_begin(1);
+                ui_key_beep(SOUND_KEY); // nothing to scan: quiet, no error beep left for the next key
                 return true;
             }
             if (tone_scan.active) {
@@ -870,6 +871,7 @@ static bool handle(const ui_event_t *ev)
 {
     bool redraw;
 
+    scan_on_boot_input(ev);
     if (lock_screen_filter(ev)) {
         return false;
     }

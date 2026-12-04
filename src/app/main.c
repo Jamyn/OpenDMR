@@ -76,6 +76,7 @@
 #include "pin_screen.h"
 #include "lock_screen.h"
 #include "boot_screen.h"
+#include "scan.h"
 #include "debug.h"
 #include "test_link.h"
 #include "sms.h"
@@ -143,11 +144,17 @@ int main(void)
     display_theme_apply(); // the settings and the clock read
     ui_set_event_hook(screen_hooks);
     sms_screen_init();
-    ui_start(((settings_valid() && (settings.initial_menu_number == VFO_SCREEN_MENU_VFO)) ? &vfo_screen
-                                                                                          : &channel_screen),
-             // the power-on PIN first, else the lock screen (the lock PIN), else the FM radio if it was on
-             (security_boot_locked() ? &pin_screen
-                                     : (lock ? lock : (fm_radio_was_playing() ? &fm_radio_screen : boot_screen_start()))));
+    // the power-on PIN first, else the lock screen (the lock PIN), else the FM radio if it was on
+    const ui_screen_t *on_top = security_boot_locked()
+                                    ? &pin_screen
+                                    : (lock ? lock : (fm_radio_was_playing() ? &fm_radio_screen : boot_screen_start()));
+
+    if (on_top == &fm_radio_screen) {
+        scan_on_boot_cancel(); // the FM radio kept on: no scan behind it, nor when a call takes it home
+    }
+    ui_start(
+        ((settings_valid() && (settings.initial_menu_number == VFO_SCREEN_MENU_VFO)) ? &vfo_screen : &channel_screen),
+        on_top);
     if (!trx_locked()) { // the RF chip's values didn't lock: say so, with what was read (no transmitting)
         char detail[UI_NOTICE_TEXT_MAX + 1];
         uint16_t rf_id, rf_3d;

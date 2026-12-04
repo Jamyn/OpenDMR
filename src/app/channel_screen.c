@@ -878,6 +878,7 @@ static bool handle_key(const ui_event_t *ev)
 
 static bool handle(const ui_event_t *ev)
 {
+    scan_on_boot_input(ev);
     if (lock_screen_filter(ev)) {
         return false;
     }
@@ -916,6 +917,7 @@ static bool handle(const ui_event_t *ev)
 
             if (scan_on_boot_take()) {
                 scan_begin(1);
+                ui_key_beep(SOUND_KEY); // nothing to scan: quiet, no error beep left for the next key
                 return true;
             }
             if (scan.active) {

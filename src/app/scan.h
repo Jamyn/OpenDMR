@@ -110,5 +110,8 @@ scan_key_t scan_key(scan_t *scan, const ui_event_t *ev);
 // The setting is read once: turned on later in the menu, it waits for the next power on
 void scan_on_boot_enter(bool covered);
 bool scan_on_boot_take(void); // true once: start the scan now
+// None after all: a key or the knob on the home screen came first (its handle()), or the radio starts on the FM radio
+void scan_on_boot_input(const ui_event_t *ev);
+void scan_on_boot_cancel(void);
 
 #endif

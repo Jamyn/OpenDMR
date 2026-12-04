@@ -61,6 +61,8 @@ SCENARIOS = (
     'channel_keep_over_menus',
     'channel_api',
     'channel_scan_limits',
+    'channel_monitor',
+    'channel_followed_group',
     'vfo_shown',
     'vfo_type',
     'vfo_reject',
@@ -78,6 +80,7 @@ SCENARIOS = (
     'vfo_tone_scan',
     'vfo_tone_scan_wrap',
     'vfo_api',
+    'vfo_monitor',
 )
 
 

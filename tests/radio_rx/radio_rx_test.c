@@ -723,6 +723,84 @@ static void squelch_am_ssb(void)
 }
 
 // FM set up: the codeplug's frequency, bandwidth, tone; the LNA of its band; the audio switch and mic to the FD6818
+// The monitor (#313): on an analog channel the squelch held open over any noise and the tone not checked; never on a
+// digital one; off with the PTT, another channel (frequency or mode) or a scan, not with the dual watch
+static void monitor(void)
+{
+    codeplug_channel_t c, d;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.rx_tone = 1000; // 100.0 Hz, never on the air here
+    air_noise = 255;
+    tune(&c);
+    expect_squelch("monitor off: only noise", false, false);
+    signal_posts = 0;
+    radio_monitor(&c);
+    check(radio_monitoring() && radio_monitoring_channel(&c), "the monitor not on");
+    check(signal_posts == 1, "the monitor on: %d signal events, expected 1 (the status bar)", signal_posts);
+    passes(1);
+    expect_squelch("monitor: open over the noise, the tone not checked", true, true);
+    radio_monitor(NULL);
+    passes(1);
+    expect_squelch("monitor off: shut again", false, false);
+
+    chan(&d, CODEPLUG_MODE_DMR, 14652000);
+    radio_monitor(&d);
+    check(!radio_monitoring() && !radio_monitoring_channel(&d), "the monitor on for a DMR channel");
+
+    // the PTT, and the plain FM transmission (DTMF), end it
+    radio_monitor(&c);
+    radio_transmit(true);
+    check(!radio_monitoring(), "the monitor kept over the PTT");
+    radio_transmit(false);
+    passes(3);
+    radio_monitor(&c);
+    radio_transmit_plain();
+    check(!radio_monitoring(), "the monitor kept over a plain transmission");
+    radio_transmit(false);
+    passes(3);
+
+    // the same channel again keeps it; another frequency or another mode ends it
+    radio_monitor(&c);
+    copy(&d, &c);
+    d.sql = 9;
+    tune(&d);
+    check(radio_monitoring_channel(&d), "the monitor ended by the same channel given again");
+    d.rx_freq = 14654000;
+    check(!radio_monitoring_channel(&d), "the monitor said on for another frequency");
+    tune(&d);
+    check(!radio_monitoring(), "the monitor kept on another frequency");
+    tune(&c);
+    radio_monitor(&c);
+    copy(&d, &c);
+    d.mode = CODEPLUG_MODE_AM;
+    tune(&d);
+    check(!radio_monitoring(), "the monitor kept on another mode");
+
+    // AM held open from no signal at all
+    air_signal = 0;
+    radio_monitor(&d);
+    passes(1);
+    expect_squelch("AM monitor: open with no signal", true, true);
+    radio_monitor(NULL);
+    passes(30);
+    expect_squelch("AM monitor off: shut", false, false);
+
+    // a scan ends it, the dual watch (its paths as a scan) does not
+    tune(&c);
+    radio_monitor(&c);
+    radio_set_scanning(true);
+    check(!radio_monitoring(), "the monitor kept over a scan");
+    radio_set_scanning(false);
+    radio_monitor(&c);
+    radio_set_dual_watch(true);
+    radio_set_scanning(true);
+    check(radio_monitoring(), "the monitor ended by the dual watch");
+    radio_set_scanning(false);
+    radio_set_dual_watch(false);
+}
+
 static void tune_fm(void)
 {
     codeplug_channel_t c, same;
@@ -1564,6 +1642,7 @@ int main(int argc, char **argv)
         void (*run)(void);
     } scenarios[] = {
         {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
+        {"monitor", monitor},
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
         {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},

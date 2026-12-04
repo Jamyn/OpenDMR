@@ -16,8 +16,8 @@ RADIO_RX = CProgram(
     flags=('-Wno-asm-operand-widths',),  # clang: the CK803 port's inline asm, never run here
 )
 
-SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'tune_fm', 'tune_digital', 'retune', 'p25_follow',
-             'digital_signal',
+SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_fm', 'tune_digital', 'retune',
+             'p25_follow', 'digital_signal',
              pytest.param('digital_retune', marks=pytest.mark.xfail(
                  strict=True, reason="radio_rx.c dmr_signal(): its peak window recent[] and digital_carrier are not "
                  "cleared by tune_channel(), so the last channel's signal reads busy and on the S meter for 3 passes")),

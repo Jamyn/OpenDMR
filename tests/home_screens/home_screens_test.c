@@ -9,6 +9,7 @@
 #include "home_fakes.h"
 #include "settings.h"
 #include "keymap.h"
+#include "radio.h"
 #include "theme.h"
 #include "tones.h"
 #include "channel_screen.h"
@@ -1145,6 +1146,65 @@ static void put_vfo(int vfo, uint32_t rx_bcd, uint32_t tx_bcd, uint16_t tone_bcd
     flash_sim_put(ADDR_VFO_A + ((uint32_t)vfo * 56), &r, 56);
 }
 
+// The monitor keys (#313), none by default: given SK2 + 7 (on / off) and SK2 + 8 (while held)
+static void monitor_keys(void)
+{
+    CHECK("SK2 + 7 free for the monitor",
+          keymap_set(KEYMAP_MONITOR, (keymap_binding_t){UI_KEY_7, UI_MODIFIER_SK2, 0, 0}) == KEYMAP_NONE);
+    CHECK("SK2 + 8 free for the monitor held",
+          keymap_set(KEYMAP_MONITOR_HOLD, (keymap_binding_t){UI_KEY_8, UI_MODIFIER_SK2, 0, 0}) == KEYMAP_NONE);
+}
+
+// The monitor on a channel: analog only (a notice on a digital one), shown in the squelch's place; held: while held
+static void channel_monitor(void)
+{
+    start_channel();
+    monitor_keys();
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("DMR: not monitored, the notice", monitor_calls == 0 && shown_find(text(TEXT_MONITOR_ANALOG_ONLY)));
+    tap(UI_KEY_RED); // closes the notice
+    tap(UI_KEY_UP);
+    CHECK("on Simplex FM", tuned_to(2) && !shown_find(text(TEXT_KEY_MONITOR)));
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("FM: monitored, shown in the squelch's place",
+          monitor_on && radio_monitoring_channel(&radio_channel) && shown_find(text(TEXT_KEY_MONITOR)));
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("again: off", !monitor_on && !shown_find(text(TEXT_KEY_MONITOR)));
+
+    post(UI_EVENT_KEY_PRESS, UI_KEY_SK2, UI_MODIFIER_SK2, false);
+    post(UI_EVENT_KEY_PRESS, UI_KEY_8, UI_MODIFIER_SK2, false);
+    ui_unit_run();
+    CHECK("held: monitored", monitor_on && shown_find(text(TEXT_KEY_MONITOR)));
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_8, UI_MODIFIER_SK2, false);
+    ui_unit_run();
+    CHECK("released: off", !monitor_on);
+    post(UI_EVENT_KEY_RELEASE, UI_KEY_SK2, 0, false);
+    ui_unit_run();
+    CHECK("SK2 released after: still off", !monitor_on);
+
+    tap(UI_KEY_UP); // Air AM
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("AM: monitored", tuned_to(3) && monitor_on);
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+}
+
+// * on a P25 call followed (lockouts_followed_group()): its talk group locked out instead of the key's own job
+static void channel_followed_group(void)
+{
+    start_channel();
+    uint8_t ts = radio_channel.flag2 & 0x40;
+    followed_group = true;
+    tap(UI_KEY_STAR);
+    CHECK("* with a call followed: locked out for now, the timeslot kept",
+          followed_group_calls == 1 && !followed_group_saved && (radio_channel.flag2 & 0x40) == ts);
+    hold(UI_KEY_STAR);
+    CHECK("* held with a call followed: locked out for good, the TX target kept",
+          followed_group_calls == 2 && followed_group_saved);
+    followed_group = false;
+    tap(UI_KEY_STAR);
+    CHECK("* with none followed: the timeslot toggled", followed_group_calls == 3 && (radio_channel.flag2 & 0x40) != ts);
+}
+
 static void start_vfo(void)
 {
     build_codeplug();
@@ -1157,6 +1217,35 @@ static void start_vfo(void)
     ui_start(&vfo_screen, NULL);
     ui_unit_begin();
     ui_unit_run();
+}
+
+// The monitor on the VFO: FM yes, a digital mode a notice; * on a P25 call followed locks it out, not the bandwidth
+static void vfo_monitor(void)
+{
+    start_vfo();
+    monitor_keys();
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("VFO FM: monitored, shown", monitor_on && radio_monitoring_channel(&radio_channel) &&
+                                          shown_find(text(TEXT_KEY_MONITOR)));
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("VFO FM again: off", !monitor_on && !shown_find(text(TEXT_KEY_MONITOR)));
+
+    uint8_t wide = radio_channel.flag4 & 0x02; // the 25 kHz bandwidth (flag4 bit 1)
+    followed_group = true;
+    tap(UI_KEY_STAR);
+    CHECK("VFO * with a call followed: locked out, the bandwidth kept",
+          followed_group_calls == 1 && !followed_group_saved && (radio_channel.flag4 & 0x02) == wide);
+    followed_group = false;
+    tap(UI_KEY_STAR);
+    CHECK("VFO * with none: the bandwidth toggled", (radio_channel.flag4 & 0x02) != wide);
+
+    for (int i = 0; i < 4; i++) { // FM -> AM -> USB -> LSB -> DMR
+        tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    }
+    int calls = monitor_calls;
+    tap_with(UI_KEY_7, UI_MODIFIER_SK2);
+    CHECK("VFO DMR: not monitored, the notice", radio_channel.mode == CODEPLUG_MODE_DMR && monitor_calls == calls &&
+                                                    shown_find(text(TEXT_MONITOR_ANALOG_ONLY)));
 }
 
 static void rx_shown(char *row, size_t size)
@@ -1737,6 +1826,8 @@ static const scenario_t scenarios[] = {
     {"channel_keep_over_menus", channel_keep_over_menus},
     {"channel_api", channel_api},
     {"channel_scan_limits", channel_scan_limits},
+    {"channel_monitor", channel_monitor},
+    {"channel_followed_group", channel_followed_group},
     {"vfo_shown", vfo_shown},
     {"vfo_type", vfo_type},
     {"vfo_reject", vfo_reject},
@@ -1752,6 +1843,7 @@ static const scenario_t scenarios[] = {
     {"vfo_tone_scan", vfo_tone_scan},
     {"vfo_tone_scan_wrap", vfo_tone_scan_wrap},
     {"vfo_api", vfo_api},
+    {"vfo_monitor", vfo_monitor},
 };
 
 int main(int argc, char **argv)

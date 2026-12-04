@@ -23,7 +23,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `scan/` | scan dwell, Hold / Pause / Stop, DMR sync, keypad lockouts, and saved VFO lockouts across restarts |
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart; P25 talk groups locked out of trunk following (the lists, a write that fails, * on a call followed, the rows, what a restart loads) |
 | `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits |
-| `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
+| `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, the monitor (#313), channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
 | `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement), DMR text messages against captured radios, and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
@@ -34,7 +34,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `nxdn/` | NXDN: transmit against an independent model and TS 1-A, a call sent and received again, recovery after damaged headers, SACCH and FACCH1 coding, the FSW, LICH and PN9 scrambler, a call begun on two frames in step and never on noise |
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `editors/` | the editor screens on the real UI stack and codeplug: channel details, the channel and VFO quick menus, number entry (TG / PC / own ID / DTMF) and contacts; what each save writes to the flash |
-| `home_screens/` | the channel and VFO screens: keys, zones and their last channel, frequency typing and steps, scan and tone scan, calls, what is drawn |
+| `home_screens/` | the channel and VFO screens: keys, zones and their last channel, frequency typing and steps, scan and tone scan, calls, the monitor keys, * on a P25 call followed, what is drawn |
 | `position/` | APRS beacons and frames (position format, smart beaconing, manual beacons), GPS NMEA parsing and clock, satellite pass prediction |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |

@@ -1537,6 +1537,13 @@ static void vfo_keys(void)
     tap(UI_KEY_HASH);
     advance(500);
     CHECK("D-STAR #: nothing to enter (YOUR is in the D-STAR settings)", entered_screen == NULL && dgid_opens == 1);
+    CHECK("D-STAR: the route given to the receiver, simplex (no repeater set on a VFO)", dstar_via_repeater == 0);
+    dstar_call_on = true;
+    qso_draws = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("D-STAR call: the caller panel, VFO A", qso_draws == 1 && strcmp(qso_name, "VFO A") == 0);
+    dstar_call_on = false;
+    data_event(UI_DATA_SIGNAL);
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
     CHECK("then FM again", shown_find("FM") && radio_channel.mode == CODEPLUG_MODE_FM);
     tap(UI_KEY_HASH);

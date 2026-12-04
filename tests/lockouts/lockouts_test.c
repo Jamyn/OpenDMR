@@ -14,6 +14,7 @@
 #include "custom_data.h"
 #include "flashsim.h"
 #include "lockouts.h"
+#include "p25_lockouts.h"
 #include "scan.h"
 #include "settings.h"
 
@@ -167,6 +168,10 @@ static void fresh(void)
     list_state = 0;
     redraws = writes = 0;
     write_fails = false;
+    flashsim_busy = false;
+    p25_lockouts_load(); // as at power on: the saved talk groups from the flash, none for now
+    followed_tg = dropped_tg = 0;
+    key_beep = NULL;
 }
 
 static bool on_vfo(uint32_t f)
@@ -391,6 +396,164 @@ static void list_picks(void)
     check("unlock all: the list empty, the selection on top", (lockouts_list.count() == 0) && (list_state == 0));
 }
 
+/* ---- P25 talk groups locked out of trunk following (src/services/p25_lockouts.c, the real one) ---- */
+
+static bool p25_list_is(bool saved, const uint16_t *tgs, int n)
+{
+    if (p25_lockouts_count(saved) != n) {
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        if (p25_lockouts_get(saved, i) != tgs[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+#define P25_IS(saved, ...)                                                                                             \
+    p25_list_is((saved), (const uint16_t[]){__VA_ARGS__}, (int)(sizeof((uint16_t[]){__VA_ARGS__}) / sizeof(uint16_t)))
+
+// A talk group in one list at most: added to one, out of the other; 0 never; full lists refuse
+static void p25_lists(void)
+{
+    fresh();
+    check("P25: none at first", (p25_lockouts_count(false) == 0) && (p25_lockouts_count(true) == 0) &&
+                                    !p25_lockouts_has(100));
+    check("P25: TG 0 refused", !p25_lockouts_add(0, false) && !p25_lockouts_add(0, true) && !p25_lockouts_has(0));
+    check("P25: 100 and 200 for now, 300 for good",
+          p25_lockouts_add(100, false) && p25_lockouts_add(200, false) && p25_lockouts_add(300, true));
+    check("P25: the lists in the order added", P25_IS(false, 100, 200) && P25_IS(true, 300));
+    check("P25: has() reads both lists", p25_lockouts_has(100) && p25_lockouts_has(300) && !p25_lockouts_has(400));
+    check("P25: added again: done, not twice", p25_lockouts_add(200, false) && P25_IS(false, 100, 200));
+    check("P25: 100 saved: out of the temp list", p25_lockouts_add(100, true) && P25_IS(false, 200) &&
+                                                      P25_IS(true, 300, 100));
+    check("P25: 300 back to temp: out of the saved list", p25_lockouts_add(300, false) && P25_IS(false, 200, 300) &&
+                                                              P25_IS(true, 100));
+    check("P25: get past the end: 0", (p25_lockouts_get(false, 2) == 0) && (p25_lockouts_get(true, -1) == 0));
+    check("P25: remove past the end: nothing", p25_lockouts_remove(false, 5) && p25_lockouts_remove(true, -1) &&
+                                                   P25_IS(false, 200, 300) && P25_IS(true, 100));
+    check("P25: remove the first temp", p25_lockouts_remove(false, 0) && P25_IS(false, 300) && !p25_lockouts_has(200));
+
+    // full: the 33rd refused, the list kept
+    check("P25: cleared", p25_lockouts_clear() && !p25_lockouts_count(false) && !p25_lockouts_count(true));
+    bool all = true;
+    for (int i = 0; i < P25_LOCKOUTS_MAX; i++) {
+        all = all && p25_lockouts_add((uint16_t)(1000 + i), false);
+    }
+    check("P25: 32 for now", all && (p25_lockouts_count(false) == P25_LOCKOUTS_MAX));
+    check("P25: the 33rd refused", !p25_lockouts_add(2000, false) && !p25_lockouts_has(2000) &&
+                                       (p25_lockouts_count(false) == P25_LOCKOUTS_MAX));
+    check("P25: one there already: done", p25_lockouts_add(1031, false));
+    check("P25: the saved list has room: one moved there",
+          p25_lockouts_add(1000, true) && (p25_lockouts_count(false) == P25_LOCKOUTS_MAX - 1) && P25_IS(true, 1000));
+}
+
+// The saved list written before the lists change: a write that fails (false) changes neither list in use
+static void p25_write_fails(void)
+{
+    fresh();
+    check("P25 write: 100 temp, 300 saved", p25_lockouts_add(100, false) && p25_lockouts_add(300, true));
+    flashsim_busy = true; // the flash never ready: each write times out
+    check("P25 write: a temp one needs no write", p25_lockouts_add(200, false) && P25_IS(false, 100, 200));
+    check("P25 write: saving fails", !p25_lockouts_add(400, true) && !p25_lockouts_has(400) && P25_IS(true, 300));
+    check("P25 write: moving 100 to saved fails, 100 still locked out for now",
+          !p25_lockouts_add(100, true) && P25_IS(false, 100, 200) && P25_IS(true, 300));
+    check("P25 write: removing a saved one fails, kept", !p25_lockouts_remove(true, 0) && P25_IS(true, 300));
+    check("P25 write: moving 300 to temp fails, still saved",
+          !p25_lockouts_add(300, false) && P25_IS(true, 300) && P25_IS(false, 100, 200));
+    check("P25 write: clear fails, both kept", !p25_lockouts_clear() && P25_IS(false, 100, 200) && P25_IS(true, 300));
+    check("P25 write: removing a temp one needs no write", p25_lockouts_remove(false, 1) && P25_IS(false, 100));
+    // the flash after a write that timed out is not promised (custom_data.c: the sector may be erased, not written);
+    // only that the lists in use are as before
+    flashsim_busy = false;
+}
+
+// * on a call followed (channel_screen.c, vfo_screen.c): its talk group locked out, the call dropped, a beep
+static void p25_followed(void)
+{
+    fresh();
+    check("followed: none, the key does its own job", !lockouts_followed_group(false) && (key_beep == NULL) &&
+                                                          (p25_lockouts_count(false) == 0));
+    followed_tg = 500;
+    check("followed: 500 for now, the key beep, dropped",
+          lockouts_followed_group(false) && (key_beep == SOUND_KEY) && (dropped_tg == 500) && P25_IS(false, 500));
+    dropped_tg = 0;
+    check("followed: 500 for good, the acknowledgement", lockouts_followed_group(true) && (key_beep == SOUND_ACK) &&
+                                                             (dropped_tg == 500) && P25_IS(true, 500) &&
+                                                             (p25_lockouts_count(false) == 0));
+    for (int i = 1; i < P25_LOCKOUTS_MAX; i++) {
+        (void)p25_lockouts_add((uint16_t)(1000 + i), true);
+    }
+    followed_tg = 600;
+    dropped_tg = 0;
+    check("followed: saved list full, the error beep, the call kept",
+          lockouts_followed_group(true) && (key_beep == SOUND_ERROR) && (dropped_tg == 0) && !p25_lockouts_has(600));
+    flashsim_busy = true;
+    followed_tg = 700;
+    check("followed: the write fails, the error beep, the call kept",
+          lockouts_followed_group(true) && (key_beep == SOUND_ERROR) && (dropped_tg == 0) && !p25_lockouts_has(700));
+}
+
+// The main menu's list: the talk groups after the scan lockouts, temp then saved; picked: unlocked
+static void p25_rows(void)
+{
+    fresh();
+    (void)scan_skipped_add(&scan_skipped_frequencies, F3);
+    check("rows: 100, 200 temp, 300 saved",
+          p25_lockouts_add(100, false) && p25_lockouts_add(200, false) && p25_lockouts_add(300, true));
+    check("rows: 4 lockouts and unlock all", open_list() == 5);
+    static const char *const names[] = {"433.50000", "P25 TG 100", "P25 TG 200", "P25 TG 300", "Unlock all"};
+    static const char *const values[] = {"Temp", "Temp", "Temp", "Saved", ""};
+    for (int i = 0; i < 5; i++) {
+        char what[200];
+
+        snprintf(what, sizeof(what), "row %d: %s / %s (got %s / %s)", i, names[i], values[i], row_name(i),
+                 row_value(i));
+        check(what, (strcmp(row_name(i), names[i]) == 0) && (strcmp(row_value(i), values[i]) == 0));
+    }
+    lockouts_list.pick(2); // TG 200
+    check("rows: TG 200 unlocked", !p25_lockouts_has(200) && P25_IS(false, 100) && (lockouts_list.count() == 4));
+    flashsim_busy = true;
+    key_beep = NULL;
+    lockouts_list.pick(2); // TG 300, saved: the write fails
+    check("rows: a saved one not unlocked when the write fails, the error beep",
+          p25_lockouts_has(300) && (key_beep == SOUND_ERROR) && (lockouts_list.count() == 4));
+    flashsim_busy = false;
+    lockouts_list.pick(3); // unlock all
+    check("rows: unlock all: the talk groups too", !p25_lockouts_count(false) && !p25_lockouts_count(true) &&
+                                                       (scan_skipped_frequencies.count == 0) &&
+                                                       (lockouts_list.count() == 0));
+}
+
+// At power on: a saved block that is not the list (its length, its count) read as none
+static void p25_load(void)
+{
+    static const struct {
+        uint32_t count;
+        uint16_t tg[P25_LOCKOUTS_MAX];
+    } good = {2, {7, 9}}, too_many = {P25_LOCKOUTS_MAX + 1, {7}};
+    uint8_t short_block[8] = {1, 0, 0, 0, 7, 0};
+
+    fresh();
+    check("load: a good block written", custom_data_write(CUSTOM_DATA_TYPE_P25_LOCKOUTS, (const uint8_t *)&good,
+                                                          sizeof(good)));
+    p25_lockouts_load();
+    check("load: 7 and 9 saved", P25_IS(true, 7, 9) && p25_lockouts_has(9));
+
+    fresh();
+    check("load: a block with a count past the list", custom_data_write(CUSTOM_DATA_TYPE_P25_LOCKOUTS,
+                                                                        (const uint8_t *)&too_many, sizeof(too_many)));
+    p25_lockouts_load();
+    check("load: count past the list: none", (p25_lockouts_count(true) == 0) && !p25_lockouts_has(7));
+
+    fresh();
+    check("load: a block of another length", custom_data_write(CUSTOM_DATA_TYPE_P25_LOCKOUTS, short_block,
+                                                               sizeof(short_block)));
+    p25_lockouts_load();
+    check("load: another length: none", (p25_lockouts_count(true) == 0) && !p25_lockouts_has(7));
+}
+
 // The flash's custom data area as a file between the processes (a restart)
 #define CUSTOM_FLASH (FLASH_WINDOW_BASE + 0x20000u)
 #define CUSTOM_SIZE  0x10000u
@@ -465,6 +628,16 @@ int main(int argc, char **argv)
         list_many();
     } else if ((argc == 2) && (strcmp(argv[1], "picks") == 0)) {
         list_picks();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_lists") == 0)) {
+        p25_lists();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_write_fails") == 0)) {
+        p25_write_fails();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_followed") == 0)) {
+        p25_followed();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_rows") == 0)) {
+        p25_rows();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_load") == 0)) {
+        p25_load();
     } else {
         printf("usage: lockouts_test <scenario> | <stage> <image>\n");
         return 2;

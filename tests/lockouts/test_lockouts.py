@@ -13,7 +13,8 @@ LOCKOUTS = CProgram(
 )
 
 
-@pytest.mark.parametrize('scenario', ('vfo', 'channel', 'rows', 'many', 'picks'))
+@pytest.mark.parametrize('scenario', ('vfo', 'channel', 'rows', 'many', 'picks', 'p25_lists', 'p25_write_fails',
+                                      'p25_followed', 'p25_rows', 'p25_load'))
 def test_lockouts(check_c, scenario):
     check_c(LOCKOUTS, args=(scenario,))
 

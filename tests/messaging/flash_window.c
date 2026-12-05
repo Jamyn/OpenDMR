@@ -10,6 +10,7 @@
 static uint8_t flash[FLASH_WINDOW_SIZE];
 bool fw_fails;
 unsigned fw_stray_reads, fw_writes;
+bool fw_quiet;
 static struct { uint32_t from, to; } allowed[8];
 static int allowed_count;
 
@@ -56,7 +57,9 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
         return false;
     }
     if ((address > sizeof(flash)) || (length > sizeof(flash) - address)) { // as the flash driver: no data
-        printf("stray read of %u octets at 0x%X: past the window\n", (unsigned)length, (unsigned)address);
+        if (!fw_quiet) {
+            printf("stray read of %u octets at 0x%X: past the window\n", (unsigned)length, (unsigned)address);
+        }
         fw_stray_reads++;
         return false;
     }
@@ -66,7 +69,9 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
             inside = inside || ((address >= allowed[i].from) && ((uint64_t)address + length <= allowed[i].to));
         }
         if (!inside) {
-            printf("stray read of %u octets at 0x%X\n", (unsigned)length, (unsigned)address);
+            if (!fw_quiet) {
+                printf("stray read of %u octets at 0x%X\n", (unsigned)length, (unsigned)address);
+            }
             fw_stray_reads++;
         }
     }

@@ -13,11 +13,18 @@
 #include "flash_window.h"
 #include "extra_options.h"
 
+// The first failed check ends the scenario: its END line, as testlib/known_fault.py reads it
+static void stop(void)
+{
+    printf("END 1\n");
+    exit(1);
+}
+
 #define CHECK(c)                                                                                                    \
     do {                                                                                                            \
         if (!(c)) {                                                                                                 \
-            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);                                                     \
-            exit(1);                                                                                                \
+            printf("FAIL %s: line %d\n", #c, __LINE__); /* words first: a known fault names them */              \
+            stop();                                                                                                 \
         }                                                                                                           \
     } while (0)
 
@@ -495,14 +502,14 @@ static unsigned check_lookups(const char *path)
 
         memset(&info, 0xAA, sizeof(info));
         if (!dmr_ids_info(id, &info)) {
-            printf("FAIL: %u not found\n", (unsigned)id);
-            exit(1);
+            printf("FAIL %u not found\n", (unsigned)id);
+            stop();
         }
         if (strcmp(info.callsign, call) || strcmp(info.name, name) || strcmp(info.city, city) ||
             strcmp(info.state, state) || strcmp(info.country, country)) {
-            printf("FAIL: %u is '%s' '%s' '%s' '%s' '%s', want '%s' '%s' '%s' '%s' '%s'\n", (unsigned)id,
+            printf("FAIL %u is '%s' '%s' '%s' '%s' '%s', want '%s' '%s' '%s' '%s' '%s'\n", (unsigned)id,
                    info.callsign, info.name, info.city, info.state, info.country, call, name, city, state, country);
-            exit(1);
+            stop();
         }
         CHECK(dmr_ids_lookup(id, text, sizeof(text)));
         snprintf(want, sizeof(want), "%s%s%s", call, name[0] ? " " : "", name);
@@ -645,8 +652,8 @@ static void ours_bad_offsets(const char *image, const char *lookups)
         char c[64];
         (void)dmr_ids_country(3100000, c, sizeof(c));
         if (fw_stray_reads) {
-            printf("FAIL: header offset at %u read outside the database\n", (unsigned)fields[i]);
-            exit(1);
+            printf("FAIL header offset at %u read outside the database\n", (unsigned)fields[i]);
+            stop();
         }
     }
 }
@@ -668,6 +675,7 @@ int main(int argc, char **argv)
         printf("usage: ids_test <scenario> [image lookups]\n");
         return 2;
     }
+    fw_quiet = (argc > 4) && !strcmp(argv[argc - 1], "--no-dump");
     for (size_t i = 0; i < sizeof(plain) / sizeof(plain[0]); i++) {
         if (!strcmp(argv[1], plain[i].name)) {
             plain[i].run();
@@ -676,7 +684,7 @@ int main(int argc, char **argv)
         }
     }
     for (size_t i = 0; i < sizeof(with_image) / sizeof(with_image[0]); i++) {
-        if (!strcmp(argv[1], with_image[i].name) && argc == 4) {
+        if (!strcmp(argv[1], with_image[i].name) && argc >= 4) { // [--no-dump] (testlib/known_fault.py)
             with_image[i].run(argv[2], argv[3]);
             printf("ok %s\n", argv[1]);
             return 0;

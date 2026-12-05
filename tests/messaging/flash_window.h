@@ -11,6 +11,7 @@ uint8_t *fw_at(uint32_t address);                     // the octets, to look at 
 void fw_allow(uint32_t from, uint32_t to);            // reads outside the allowed ranges are counted (none: any)
 extern bool fw_fails;                                 // flash_read() and flash_write() fail
 extern unsigned fw_stray_reads;                       // reads outside the allowed ranges
+extern bool fw_quiet;                                 // counted, not printed (--no-dump)
 extern unsigned fw_writes;                            // flash_write() calls that succeeded
 
 #endif

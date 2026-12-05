@@ -150,8 +150,16 @@ static void expect_pin(const char *when, const char *right)
 
 /* Scenarios */
 
-// A block made offline (Python, from the format: magic "PIN5", flags power-on + lock, set, salt 0x5A17C0DE, the hash
-// of "4821" under this flash ID), in a fresh process before any PIN is set: the PIN a radio had before an update
+// A block made offline from the format, in a fresh process before any PIN is set: the PIN a radio had before an
+// update. Magic "PIN5", flags power-on + lock, set, salt 0x5A17C0DE, the hash of "4821" under this flash ID; made with
+//   import struct
+//   def h(salt, rid, pin):
+//       x = 0xCBF29CE484222325
+//       for _ in range(4096):
+//           for b in struct.pack('<IQ', salt, rid) + pin.encode():
+//               x = ((x ^ b) * 0x100000001B3) & (2**64 - 1)
+//       return x
+//   struct.pack('<IBB2xIIQ', 0x354E4950, 3, 1, 0x5A17C0DE, 0, h(0x5A17C0DE, 0x0123456789ABCDEF, '4821'))
 static void scenario_stored(void)
 {
     static const uint8_t record[BLOCK] = {0x50, 0x49, 0x4E, 0x35, 0x03, 0x01, 0x00, 0x00, 0xDE, 0xC0, 0x17, 0x5A,

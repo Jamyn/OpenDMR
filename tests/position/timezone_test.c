@@ -1,7 +1,7 @@
 // The automatic timezone (src/services/timezone_db.c), PC test: the database the firmware embeds
 // (src/services/timezone-data/tzdb.bin) asked for the UTC offset at a place and time. The expected offsets come from
-// Python's zoneinfo with IANA tzdb 2026f, the release tzdb.bin was built from; each place is a city well inside its
-// zone, not on a border or a coast (the grid is 0.125 degree). The CRC32 here is written out, not crc.c's.
+// Python's zoneinfo with IANA tzdb 2026f, the release tzdb.bin was built from: tests/position/make_timezone_cases.py
+// makes places[], rerun it when tzdb.bin is rebuilt. The CRC32 here is written out, not crc.c's.
 // pytest -k timezone, or: ./position_timezone <scenario> (from the repository root)
 #include <stdarg.h>
 #include <stdio.h>

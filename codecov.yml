@@ -12,3 +12,96 @@ coverage:
     patch:
       default:
         informational: true
+# Each area's coverage shown on its own (Codecov's Components tab); every firmware C file is in one area.
+component_management:
+  individual_components:
+    - component_id: dmr
+      name: "DMR (hardware and software, hotspot)"
+      paths:
+        - "src/dmr/**"
+        - "src/services/dmr_l2.c"
+        - "src/services/dmr_demod.c"
+        - "src/services/dmr_soft.c"
+        - "src/services/dmr_data.c"
+        - "src/services/hotspot.c"
+        - "dmr_soft/**"
+    - component_id: p25
+      name: "P25"
+      paths:
+        - "src/services/p25_*.c"
+        - "p25/**"
+        - "p25_soft/**"
+    - component_id: other_digital
+      name: "NXDN, YSF, D-STAR, M17, Codec 2"
+      paths:
+        - "src/services/nxdn_core.c"
+        - "src/services/nxdn_radio.c"
+        - "src/services/ysf_*.c"
+        - "src/services/dstar_*.c"
+        - "src/services/m17_*.c"
+        - "src/services/c2*.c"
+        - "src/services/fsk4.c"
+        - "nxdn/**"
+        - "ysf/**"
+        - "dstar/**"
+        - "m17/**"
+    - component_id: radio
+      name: "Radio core (receive, transmit, audio path)"
+      paths:
+        - "src/services/radio*.c"
+        - "src/services/afrx.c"
+        - "src/services/rx_capture.c"
+        - "src/services/tones.c"
+        - "src/services/vox.c"
+        - "src/services/mdc1200.c"
+        - "src/services/fm_broadcast.c"
+        - "src/services/sound.c"
+        - "src/services/voice_play.c"
+    - component_id: data
+      name: "Stored data and settings"
+      paths:
+        - "src/services/codeplug.c"
+        - "src/services/settings.c"
+        - "src/services/extra_options.c"
+        - "src/services/security.c"
+        - "src/services/language.c"
+        - "src/services/last_heard.c"
+        - "src/services/custom_data.c"
+        - "src/services/factory_cal.c"
+        - "src/services/dmr_ids.c"
+        - "src/services/dmr_countries.c"
+        - "src/services/nxdn_id.c"
+        - "src/services/serial_update.c"
+    - component_id: position
+      name: "Position, APRS and messages"
+      paths:
+        - "src/services/aprs*.c"
+        - "src/services/gps.c"
+        - "src/services/position.c"
+        - "src/services/satellite.c"
+        - "src/services/timezone_db.c"
+        - "src/services/datetime.c"
+        - "src/services/sms.c"
+        - "src/services/dmr_sms.c"
+    - component_id: ui
+      name: "Screens and UI"
+      paths:
+        - "src/ui/**"
+        - "src/app/**"
+        - "src/graphics/**"
+        - "src/services/display.c"
+        - "src/services/input.c"
+    - component_id: platform
+      name: "Platform (drivers, cable, power, time)"
+      paths:
+        - "src/drivers/**"
+        - "src/hal/**"
+        - "src/startup/**"
+        - "src/services/cable_link.c"
+        - "src/services/systime.c"
+        - "src/services/power.c"
+        - "src/services/idle.c"
+        - "src/services/battery.c"
+        - "src/services/crc.c"
+        - "src/services/debug_log.c"
+        - "src/freertos/**"

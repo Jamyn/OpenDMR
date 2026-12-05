@@ -190,6 +190,17 @@ def test_encoder_dc_is_quiet(ours):
         assert mine[k][3] <= speech - 12
 
 
+def test_encoder_dc_decoded_quiet(codec, ours):
+    """The steady DC frames sent by our encoder and played as shipped stay near silence (a few hundred RMS at most;
+    161 today): the energy alone does not ensure it, a wrong spectrum (the LSPs) can make them loud"""
+    data, _, _, _ = ours
+    out = codec.decode(data, '-')
+    (a, b), = segment('DC')
+    for k in range(a + 1, b):
+        level = rms(out[k])
+        assert level < 300, 'DC frame %d played at %.0f RMS' % (k, level)
+
+
 def test_encoder_tone(codec, ours):
     """A 1 kHz tone lies above the highest pitch (400 Hz). Voicing and energy as the reference's; the reference sends
     400 Hz and its decoder plays no 1 kHz, ours picks 333 Hz, whose third harmonic is the tone: played back, the tone
@@ -448,7 +459,8 @@ SHIPPED = {
 def test_decoder_as_shipped_pinned(codec, name):
     """Every sample as shipped, pinned: what the comparisons with the reference cannot see (the random phases'
     samples, the limiter and the rails as shipped, the known loud frames as they are now). A change here that is
-    meant: check the comparisons above still pass, then pin anew"""
+    meant: check the comparisons above still pass, compare the old and new samples frame by frame (each frame's RMS,
+    samples at the rails) and see that only the frames the change is for moved, then pin anew"""
     out = codec.decode((DATA / name).read_bytes(), '-')
     assert hashlib.sha256(out.astype('<i2').tobytes()).hexdigest() == SHIPPED[name]
 

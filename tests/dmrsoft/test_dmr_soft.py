@@ -5,6 +5,7 @@ import pytest
 
 from testlib import ROOT, need_path
 from testlib.cc import CProgram
+from testlib.known_fault import KnownFault, fault, plain, run, sanitized
 
 # src/services/dmr_demod.c:338 and fsk4.c:106 shift negative values left: undefined in ISO C, defined by GCC (manual,
 # "Integers implementation"), which builds the firmware: not a bug (tests/nxdn/test_loopback.py has it too)
@@ -46,18 +47,22 @@ def vocoder_checked_out():
     need_path(ROOT / 'vocoder/c/ambe/ambe_frame.c', 'vocoder', 'the vocoder submodule is not checked out')
 
 
-@pytest.mark.parametrize('scenario', RX + TX + (
-    pytest.param('rx_privacy', marks=pytest.mark.xfail(
-        strict=True, reason='dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the '
-                            'HR_C7000 engine drops PI bursts, hr_c7000.c:509-514, 843-845)')),
-))
-def test_dmr_soft(check_c, vocoder_checked_out, scenario):
-    check_c(SOFT, args=(scenario,))
+FAULTS = (
+    fault('rx_privacy', 'dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the HR_C7000 '
+                        'engine drops PI bursts, hr_c7000.c:509-514, 843-845)',
+          'privacy'),
+)
 
 
-@pytest.mark.xfail(strict=True, reason='dmr_soft.c:983-988 copies data_req.count (up to 34) bursts into arrays of '
-                                       'DMR_DATA_BURSTS_MAX (12) before checking the count: a stack overflow')
+@pytest.mark.parametrize('scenario, checks', plain(RX + TX) + list(FAULTS))
+def test_dmr_soft(check_c, vocoder_checked_out, scenario, checks):
+    run(check_c, SOFT, scenario, checks)
+
+
+@pytest.mark.xfail(strict=True, raises=KnownFault,
+                   reason='dmr_soft.c:983-988 copies data_req.count (up to 34) bursts into arrays of '
+                          'DMR_DATA_BURSTS_MAX (12) before checking the count: a stack overflow')
 def test_dmr_soft_engine_data_limit(check_c, compiler, vocoder_checked_out):
     if not compiler.sanitize:
         pytest.skip('the write past the arrays is seen only with the sanitizers')
-    check_c(SOFT, args=('tx_data_engine_long',))
+    sanitized(check_c, SOFT, ('tx_data_engine_long',), r'dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds')

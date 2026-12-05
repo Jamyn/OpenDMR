@@ -54,14 +54,13 @@ static int failures;
 #define CHECK(cond, ...)                                                                                              \
     do {                                                                                                               \
         if (!(cond)) {                                                                                                 \
-            printf("FAIL %s: ", scenario);                                                                             \
+            printf("FAIL "); /* the check's own words: a known fault names them (one scenario a run) */             \
             printf(__VA_ARGS__);                                                                                       \
             printf("\n");                                                                                              \
             failures++;                                                                                                \
         }                                                                                                              \
     } while (0)
 
-static const char *scenario = "";
 
 /* ======== the fakes ======== */
 
@@ -1842,21 +1841,16 @@ int main(int argc, char **argv)
         {"api", api},
     };
     if (argc < 2) {
-        printf("FAIL no scenario named\n");
-        return 1;
+        printf("usage: dmr_soft <scenario>\n");
+        return 2;
     }
     for (unsigned i = 0; i < sizeof(list) / sizeof(list[0]); i++) {
         if (!strcmp(argv[1], list[i].name)) {
-            scenario = list[i].name;
             list[i].fn();
-            if (failures) {
-                printf("%d failures\n", failures);
-                return 1;
-            }
-            printf("ok\n");
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
-    printf("FAIL unknown scenario %s\n", argv[1]);
-    return 1;
+    printf("no scenario %s\n", argv[1]);
+    return 2;
 }

@@ -2,6 +2,8 @@
 // the radio shows which part (channels, zones, contacts, ...) and how far, over every other screen, and goes back to
 // it after the CPS's close. The requests come as cable_link.c passes them (cps_screen_transfer(), cps_screen_close());
 // the screen goes over the others through the UI's event hook, as main.c screen_hooks() installs it.
+#include <stdlib.h>
+
 #include "harness.h"
 #include "screens_fakes.h"
 
@@ -30,7 +32,9 @@
 #define RX_GROUPS         (0x20000 + 0x8D620)             // codeplug.c ADDR_RX_GROUP_LENGTH
 #define DMR_IDS           (0x20000 + 0x30000)             // dmr_ids.c LOCATION_1, cable_link.c DMR_IDS_AREA_1
 #define DMR_IDS_SIZE      0x40000                         // dmr_ids.c AREA_1_SPACE, to cable_link.c DMR_IDS_AREA_1_END
+#define DMR_IDS_2         (0x20000 + 0x8F400)             // dmr_ids.c LOCATION_2_N_FORMAT, in cable_link.c AREA_2
 #define NO_PART           0x0C000                         // past the zones, under the OpenGD77 calibration
+#define READ_MAX          1533                            // cable_link.c handle_read(): CABLE_LINK_BUFFER_SIZE - 3
 
 // As main.c screen_hooks(): the hotspot's screen, then the CPS's, over all others
 static bool app_hooks(const ui_event_t *ev)
@@ -44,17 +48,16 @@ static void start(void)
     ui_set_event_hook(app_hooks);
 }
 
-// The data events posted since, given to the UI as its task takes them; false: none was posted
+// The data event posted since, given to the UI as its task takes it; false: none was posted
 static bool deliver(void)
 {
-    uint16_t what = ui_unit_data_posted();
+    ui_event_t ev = {.type = UI_EVENT_DATA};
+    bool posted = ui_unit_data_posted(&ev.what);
 
-    if (what) {
-        ui_event_t ev = {.type = UI_EVENT_DATA, .what = what};
-
+    if (posted) {
         beep = ui_unit_event(&ev);
     }
-    return what != 0;
+    return posted;
 }
 
 static bool on_cps(void) { return ui_top_screen() == &cps_screen; }
@@ -72,12 +75,21 @@ static const char *percent_shown(void)
     return NULL;
 }
 
-// One request of the CPS, given to the UI, the screen drawn
+// One request of the CPS (no more than the cable takes), given to the UI; the screen drawn when it asks
 static void request(int area, uint32_t address, uint32_t bytes, bool writing)
 {
+    check("a request the cable takes", bytes <= READ_MAX);
     cps_screen_transfer(area, address, bytes, writing);
     deliver();
-    screen();
+    screen_if_asked();
+}
+
+// bytes from address in requests of block octets
+static void requests(int area, uint32_t address, uint32_t bytes, uint32_t block, bool writing)
+{
+    for (uint32_t done = 0; done < bytes; done += block) {
+        request(area, address + done, ((bytes - done) < block) ? (bytes - done) : block, writing);
+    }
 }
 
 // The CPS's close ('C' 5), given to the UI
@@ -96,7 +108,7 @@ static void cps_read_shown(void)
     request(AREA_MCU_ROM, 0x1000, 64, false);
     check("the firmware's memory read: no screen", !on_cps());
 
-    request(AREA_EEPROM, CHANNELS_1, CHANNELS_1_SIZE / 2, false);
+    requests(AREA_EEPROM, CHANNELS_1, CHANNELS_1_SIZE / 2, CHANNELS_1_SIZE / 8, false);
     check("the first codeplug data: the CPS screen over the home screen", on_cps() && (ui_unit_depth() == 2));
     check("the title: CPS", screen_has("CPS"));
     check("reading", screen_has("Reading") && !screen_has("Writing"));
@@ -104,7 +116,7 @@ static void cps_read_shown(void)
     check_str("half the channels' part", percent_shown(), "50%");
     check("the bottom bar: keep the cable in", screen_has("Keep the cable in"));
 
-    request(AREA_EEPROM, CHANNELS_1 + (CHANNELS_1_SIZE / 2), CHANNELS_1_SIZE / 2, false);
+    requests(AREA_EEPROM, CHANNELS_1 + (CHANNELS_1_SIZE / 2), CHANNELS_1_SIZE / 2, CHANNELS_1_SIZE / 8, false);
     check_str("the channels' part read to its end", percent_shown(), "100%");
 }
 
@@ -129,7 +141,7 @@ static void cps_parts(void)
         snprintf(what, sizeof(what), "0x%05X: a percentage", (unsigned)parts[i].address);
         check(what, percent_shown() != NULL);
     }
-    request(AREA_FLASH, CHANNELS_129, CHANNELS_129_SIZE / 4, false);
+    requests(AREA_FLASH, CHANNELS_129, (CHANNELS_129_SIZE / 4) + 1, 1143, false); // 11 requests
     check_str("a quarter of channels 129 - 1024", percent_shown(), "25%");
 
     request(AREA_FLASH, NO_PART, 1024, false);
@@ -155,6 +167,7 @@ static void cps_progress(void)
 {
     int requests = 0;
     int posts = 0;
+    int lagging = 0;
 
     start();
     for (uint32_t done = 0; done < CHANNELS_129_SIZE; done += 256) {
@@ -163,9 +176,16 @@ static void cps_progress(void)
         cps_screen_transfer(AREA_FLASH, CHANNELS_129 + done, bytes, false);
         requests++;
         posts += deliver() ? 1 : 0;
+        screen_if_asked();
+        int read = (int)(((done + bytes) * 100) / CHANNELS_129_SIZE);
+        const char *drawn = percent_shown();
+        if (!drawn || (read - atoi(drawn) > 5) || (atoi(drawn) > read)) {
+            printf("  %d %% read, %s drawn\n", read, drawn ? drawn : "nothing");
+            lagging++;
+        }
     }
-    screen();
-    check_str("the whole part read", percent_shown(), "100%");
+    check("the percentage drawn as it goes, within 5 points", lagging == 0);
+    check_str("the whole part read: drawn so", percent_shown(), "100%");
     check("drawn again as it goes", posts >= 10);
     check("not for each request of 256 octets", posts < (requests / 2));
 }
@@ -205,8 +225,7 @@ static void cps_close(void)
     check("gone after a moment: 1 to 5 s", (in >= 1000) && (in <= 5000));
     timer();
     check("then back on the main menu", (ui_top_screen() == &list_screen) && (ui_unit_depth() == 2));
-    screen();
-    check("the menu drawn again", screen_has("Menu"));
+    check("the menu drawn again", screen_if_asked() && screen_has("Menu"));
 
     // A second read: the screen again
     request(AREA_FLASH, CONTACTS, 1024, false);
@@ -231,7 +250,7 @@ static void cps_close_then_more(void)
     check("its own close: home", (ui_unit_depth() == 1) && !on_cps());
 }
 
-// The DMR ID database the CPS writes from dmr_ids.c's first location (cable_link.c DMR_IDS_AREA_1): its part
+// The DMR ID database the CPS writes at dmr_ids.c's locations (cable_link.c DMR_IDS_AREA_1 and _2): its part
 static void cps_dmr_ids(void)
 {
     start();
@@ -240,6 +259,8 @@ static void cps_dmr_ids(void)
     check_str("the database's start: 0%", percent_shown(), "0%");
     request(AREA_FLASH, DMR_IDS + (DMR_IDS_SIZE * 3 / 4), 1024, true);
     check("three quarters in: DMR ID database", screen_has("DMR ID database"));
+    request(AREA_FLASH, DMR_IDS_2, 1024, true);
+    check("its second part (0xAF400): DMR ID database", screen_has("DMR ID database"));
 }
 
 // The CPS while the hotspot runs (manual 13: "The CPS works while the hotspot runs"): its screen over the hotspot's,

@@ -59,11 +59,13 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
         return NULL;
     }
     if (event_hook && event_hook(ev)) {
+        ui_tune();
         return NULL;
     }
     if (top() && top()->handle && top()->handle(ev)) {
         redraw = true;
     }
+    ui_tune(); // the radio on the channel the screens make now
     if ((((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) || (ev->type == UI_EVENT_KEY_LONG) ||
          (ev->type == UI_EVENT_ROTARY)) &&
         (ev->key != UI_KEY_PTT)) {
@@ -78,14 +80,22 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
     return played;
 }
 
-// What ui_post() queued as a data event (its UI_DATA_x merged), taken as the UI task takes it; 0: none queued
-uint16_t ui_unit_data_posted(void)
+// The data event ui_post() queued (its UI_DATA_x merged), taken from the queue as the UI task takes it: false, none
+bool ui_unit_data_posted(uint16_t *what)
 {
-    uint16_t what = data_queued ? data_what : 0;
+    bool queued = data_queued;
+    int kept = 0;
 
+    *what = queued ? data_what : 0;
     data_what = 0;
     data_queued = false;
-    return what;
+    for (int i = 0; i < posted_count; i++) { // the queue's entry for it gone too
+        if (posted[i].type != UI_EVENT_DATA) {
+            posted[kept++] = posted[i];
+        }
+    }
+    posted_count = kept;
+    return queued;
 }
 
 bool ui_unit_timer_running(void)

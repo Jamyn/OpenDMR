@@ -44,6 +44,7 @@ static void open_rssi(void)
     screens_fakes_reset();
     ui_push(&list_screen, (void *)&main_menu);
     ui_push(&rssi_screen, NULL);
+    screen_if_asked(); // its first frame
 }
 
 // Its readings: the dBm large, the S meter, the frequency and mode, the back key
@@ -54,7 +55,7 @@ static void rssi_shown(void)
     fake_rx_dbm = -103;
     ui_push(&list_screen, (void *)&main_menu);
     ui_push(&rssi_screen, NULL);
-    screen();
+    screen_if_asked();
     check("the title: RSSI", screen_has("RSSI"));
     check("the value: -103 dBm", screen_has("-103") && screen_has("dBm"));
     check("S4 at -103 dBm", screen_has("S4"));
@@ -65,7 +66,7 @@ static void rssi_shown(void)
 
     fake_rx_dbm = -53; // S9 + 20 dB
     timer();
-    screen();
+    screen_if_asked();
     check("-53 dBm: S9 +20dB", screen_has("-53") && screen_has("S9") && screen_has("+20dB"));
 }
 
@@ -76,7 +77,7 @@ static void rssi_dmr(void)
     on_channel(CODEPLUG_MODE_DMR, 43910000);
     fake_rx_dbm = -80;
     ui_push(&rssi_screen, NULL);
-    screen();
+    screen_if_asked();
     check("the mode: DMR", screen_has("DMR") && !screen_has("FM"));
     check("its frequency", freq_shown("439.10000"));
 }
@@ -87,7 +88,7 @@ static void rssi_no_channel(void)
     open_rssi();
     fake_rx_dbm = -121;
     timer();
-    screen();
+    screen_if_asked();
     check("no channel: the value", screen_has("-121") && screen_has("S1"));
     check("no channel: no mode", !screen_has("FM") && !screen_has("DMR"));
     check("no channel: no frequency", !screen_has("MHz"));
@@ -100,7 +101,7 @@ static void rssi_refresh(void)
     on_channel(CODEPLUG_MODE_FM, 14550000);
     fake_rx_dbm = -110;
     timer();
-    screen();
+    screen_if_asked();
     int reads = fake_rx_reads;
     int32_t in = (int32_t)(ui_unit_timer_due() - fake_now_ms());
     check("read again in RSSI_SCREEN_REFRESH_MS", ui_unit_timer_running() && (in > RSSI_SCREEN_REFRESH_MS - 20) &&
@@ -136,16 +137,18 @@ static void rssi_raw(void)
     fake_rx_raw = 120;
     fake_rx_noise = 30;
     timer();
+    screen_if_asked();
+    check("no raw values yet", !screen_has("S/N  120 / 30"));
     tap(UI_KEY_STAR);
-    screen();
+    check("*: drawn again", screen_if_asked());
     check("*: the raw signal and noise", screen_has("S/N  120 / 30"));
     check("*: still the RSSI screen", on_rssi());
     fake_rx_raw = 125;
     timer();
-    screen();
+    screen_if_asked();
     check("the raw readings follow", screen_has("S/N  125 / 30"));
     tap(UI_KEY_STAR);
-    screen();
+    check("* again: drawn again", screen_if_asked());
     check("* again: not shown", !screen_has("S/N  125 / 30"));
 }
 
@@ -176,7 +179,7 @@ static void rssi_mode_m17(void)
     open_rssi();
     on_channel(CODEPLUG_MODE_M17, 43300000);
     timer();
-    screen();
+    screen_if_asked();
     check("an M17 channel: M17 on the mode's box, not FM", screen_has("M17") && !screen_has("FM"));
 }
 

@@ -102,7 +102,9 @@ void vfo_screen_leave(void)
     vfo_home = false;
 }
 void vfo_screen_tone_scan(int type) { fake_tone_scan = type; }
+#if !defined(SCREENS_ONLY) // its program has the real one (zone_list.c)
 void zone_list_add_to(int channel) { fake_zone_list_channel = channel; }
+#endif
 
 /* ---- the dual watch, the lockouts ---- */
 
@@ -223,7 +225,17 @@ const int16_t SOUND_ERROR[] = {5, 0};
 const int16_t SOUND_NACK[] = {6, 0};
 const int16_t *fake_sound;
 void sound_play(const int16_t *melody) { fake_sound = melody; }
-void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
+int fake_radio_sets;
+codeplug_channel_t fake_radio_set;
+void radio_set_channel(const codeplug_channel_t *channel)
+{
+    fake_radio_sets++;
+    if (channel) {
+        fake_radio_set = *channel;
+    } else {
+        memset(&fake_radio_set, 0, sizeof(fake_radio_set));
+    }
+}
 static uint32_t now_ms;
 bool fake_clock_held; // ui_unit_draw(): a frame is drawn at one instant (ui_frame_ms()), its reads move no clock
 uint32_t systime_get_ms(void) { return fake_clock_held ? now_ms : (now_ms += 10); }
@@ -353,5 +365,7 @@ void fakes_reset(void)
     memset(fake_ysf_code, 0, sizeof(fake_ysf_code));
     fake_quick_key_contact = 0;
     fake_sound = NULL;
+    fake_radio_sets = 0;
+    memset(&fake_radio_set, 0, sizeof(fake_radio_set));
     home_draw_called = false;
 }

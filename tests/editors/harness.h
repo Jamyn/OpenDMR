@@ -47,7 +47,7 @@ text_id_t ui_unit_notice_says(void); // the notice's second line, a text id (TEX
 int ui_unit_depth(void);
 bool ui_unit_redraw_asked(void); // a screen asked to be drawn again since the last call (then cleared)
 int ui_unit_draw_passes(void);   // the last ui_unit_draw(): the screen drawn to hash it, then once per window sent
-uint16_t ui_unit_data_posted(void); // the UI_DATA_x ui_post() queued since (then taken, as the UI task does); 0: none
+bool ui_unit_data_posted(uint16_t *what); // the data event ui_post() queued (taken, as the UI task does); false: none
 
 /* ---- checks (harness.c) ---- */
 extern int failures;
@@ -70,6 +70,7 @@ uint8_t digit_key(int digit);
 
 /* ---- the screen as drawn ---- */
 void screen(void); // draws the screen on top, the text list from it
+bool screen_if_asked(void); // draws it only when a screen asked to be drawn again since (as the UI task); true: drawn
 bool screen_has(const char *text);
 const char *screen_value(const char *label); // the value of the list row named label; NULL: no such row
 const char *screen_row_name(int row);        // the name on list row row (0: the top one); NULL: none
@@ -128,6 +129,8 @@ extern uint8_t fake_ysf_code[CODEPLUG_DTMF_CODE_LENGTH];
 extern char fake_dstar_repeater[16];
 extern int fake_quick_key_contact;
 extern const int16_t *fake_sound; // sound_play() outside the key beeps
+extern int fake_radio_sets;         // radio_set_channel() calls (ui_tune(): the channel of the screens)
+extern codeplug_channel_t fake_radio_set; // the last channel given (zeroed for NULL)
 extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
 void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call, not while drawing)
 extern bool fake_clock_held;        // set while ui_unit_draw() draws: systime_get_ms() moves no clock
@@ -161,5 +164,6 @@ extern const scenario_t cps_screen_scenarios[];
 extern const scenario_t hotspot_screen_scenarios[];
 extern const scenario_t rssi_screen_scenarios[];
 extern const scenario_t boot_screen_scenarios[];
+extern const scenario_t zone_list_scenarios[];
 
 #endif

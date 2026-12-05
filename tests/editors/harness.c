@@ -111,6 +111,15 @@ void screen(void)
     ui_unit_draw();
 }
 
+bool screen_if_asked(void)
+{
+    if (!ui_unit_redraw_asked()) {
+        return false;
+    }
+    screen();
+    return true;
+}
+
 bool screen_has(const char *text)
 {
     for (int i = 0; i < shown_count; i++) {
@@ -368,9 +377,9 @@ static const scenario_t *const tables[] = {gps_screen_scenarios};
 static const scenario_t *const tables[] = {fm_radio_scenarios};
 #elif defined(SATELLITE_SCREEN_ONLY) // the satellite screen's (SATELLITE_SCREEN), with the real satellite.c
 static const scenario_t *const tables[] = {satellite_screen_scenarios};
-#elif defined(SCREENS_ONLY) // the CPS, hotspot, RSSI and boot screens' (SCREENS), each the real one
+#elif defined(SCREENS_ONLY) // the CPS, hotspot, RSSI and boot screens' and the zone list's (SCREENS), the real ones
 static const scenario_t *const tables[] = {cps_screen_scenarios, hotspot_screen_scenarios, rssi_screen_scenarios,
-                                           boot_screen_scenarios};
+                                           boot_screen_scenarios, zone_list_scenarios};
 #else
 static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
                                            contacts_scenarios, options_scenarios, pin_lock_scenarios,

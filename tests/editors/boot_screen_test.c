@@ -18,9 +18,13 @@
 
 static uint16_t palette[16];
 
-// The colour index of pixel x, y of the test image: every colour on every row, the two of a byte different
+// The colour index of pixel x, y of the test image: the row's number in its first 9 pixels (colour 15 a 1, colour 1 a
+// 0: no two rows alike), then every colour, the two of a byte different
 static int index_at(int x, int y)
 {
+    if (x < 9) {
+        return ((y >> x) & 1) ? 15 : 1;
+    }
     return (x + (3 * y)) % 16;
 }
 

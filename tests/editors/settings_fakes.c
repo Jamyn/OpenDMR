@@ -139,4 +139,6 @@ EMPTY_SCREEN(satellite_screen);
 
 static int no_names(void) { return 0; }
 const ui_pick_list_t lockouts_list = {.count = no_names};
+#if !defined(SCREENS_ONLY) // its program has the real one (zone_list.c)
 const ui_pick_list_t zone_list = {.count = no_names};
+#endif

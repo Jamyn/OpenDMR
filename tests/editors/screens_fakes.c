@@ -19,6 +19,9 @@ bool hotspot_wanted(void) { return fake_hotspot_wanted; }
 bool hotspot_active(void) { return fake_hotspot_running; }
 void hotspot_start(void)
 {
+    if (fake_hotspot_running) {
+        return; // as hotspot.c: running already, nothing done
+    }
     fake_hotspot_starts++;
     fake_hotspot_running = true;
 }

@@ -10,7 +10,7 @@
 /* the hotspot (hotspot.h) */
 extern bool fake_hotspot_wanted;
 extern bool fake_hotspot_running;
-extern int fake_hotspot_starts;
+extern int fake_hotspot_starts; // started from not running
 extern int fake_hotspot_stops;
 extern hotspot_status_t fake_hotspot;
 

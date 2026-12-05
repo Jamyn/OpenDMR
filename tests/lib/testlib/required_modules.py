@@ -5,7 +5,9 @@ suite quietly smaller. A new test module goes in REQUIRED, by its path, with wha
 Only modules under tests/ may be required: they all run in CI. A test that needs a radio, an SDR or a person lives
 outside tests/ and can never be required (an entry for it, or for a file that does not exist, stops this check).
 
-  python tests/lib/testlib/required.py results.xml
+  python tests/lib/testlib/required_modules.py results.xml
+
+Not required.py: that name, once imported, would hide testlib.required(), which need() calls.
 """
 from pathlib import Path, PurePosixPath
 import sys
@@ -57,7 +59,8 @@ REQUIRED = {
     'tests/selftest/test_cc.py': 'the runner: compiler, warnings, time limit',
     'tests/selftest/test_need.py': 'the runner: prerequisites skip or fail',
     'tests/selftest/test_submodule.py': 'the runner: submodule checks',
-    'tests/selftest/test_required.py': 'this check',
+    'tests/selftest/test_guards.py': 'an expected failure must name the failure it expects',
+    'tests/selftest/test_required_modules.py': 'this check',
     'tests/tools/test_elf.py': 'the debug tools read firmware symbols without a toolchain, on every platform',
     'tests/tools/test_snapshot.py': 'the bench snapshot: its settings layout and addresses against the firmware',
     'tests/selftest/test_devices.py': 'the bench gate: devices named or skipped, nothing in tests/ needs a device',
@@ -152,7 +155,7 @@ def main(argv):
     for name, why in bad:
         print('FAIL REQUIRED entry %s: %s' % (name, why))
     for name in sorted(passed_modules(argv[1]) - set(REQUIRED)):
-        print('note: %s ran but is not in REQUIRED (tests/lib/testlib/required.py): add it so it stays' % name)
+        print('note: %s ran but is not in REQUIRED (tests/lib/testlib/required_modules.py): add it so it stays' % name)
     gone = missing(argv[1])
     for name, what in gone:
         print('FAIL required test module %s (%s): no test of it passed in this run' % (name, what))

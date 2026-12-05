@@ -1,6 +1,6 @@
-"""testlib.required: a required test module counts only when at least one of its tests passed, and only modules under
+"""testlib.required_modules: a required test module counts only when at least one of its tests passed, and only modules under
 tests/ that exist may be required"""
-from testlib.required import bad_entries, missing, module
+from testlib.required_modules import bad_entries, missing, module
 
 REPORT = '''<testsuites><testsuite>
 <testcase classname="tests.codeplug.test_bands" name="test_bands"/>

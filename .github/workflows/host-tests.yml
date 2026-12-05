@@ -1,5 +1,5 @@
 # The host tests (python -m pytest tests, named so nothing outside tests/ is collected) on Ubuntu and Windows;
-# OPENDMR_REQUIRE=all so a missing prerequisite fails the run instead of skipping, and tests/lib/testlib/required.py
+# OPENDMR_REQUIRE=all so a missing prerequisite fails the run instead of skipping, and tests/lib/testlib/required_modules.py
 # then checks that no test module went missing.
 # Windows uses MSYS2's UCRT64 gcc, the one the README names.
 # The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (codecov.yml).
@@ -44,7 +44,7 @@ jobs:
         env:
           OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
       - name: every required test module ran
-        run: python tests/lib/testlib/required.py "$RUNNER_TEMP/results.xml"
+        run: python tests/lib/testlib/required_modules.py "$RUNNER_TEMP/results.xml"
       - name: the tests again from a copy in a path with spaces
         if: runner.os == 'Windows'
         run: |
@@ -116,7 +116,7 @@ jobs:
       - run: python -m pip install pytest numpy
       - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml"
       - name: every required test module ran
-        run: python tests/lib/testlib/required.py "$RUNNER_TEMP/results.xml"
+        run: python tests/lib/testlib/required_modules.py "$RUNNER_TEMP/results.xml"
       - name: nothing written in the tree
         if: always()  # after a failed step too; ignored files (build output, caches) count
         run: |

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,10 +60,6 @@ SCENARIOS = (
     'channel_calls',
     'channel_recent',
     'channel_distance',
-    pytest.param('channel_sorted_return', marks=pytest.mark.xfail(strict=True, reason=(
-        "Dist sort: channel_screen.c load() keeps the position in the sorted zone as the zone's last used channel, "
-        "select_zone() reads it as a position in the codeplug's order: another zone and back, or the sort turned "
-        "off, lands on another channel"))),
     'channel_scan',
     'channel_keep_over_menus',
     'channel_api',
@@ -72,9 +69,6 @@ SCENARIOS = (
     'vfo_shown',
     'vfo_type',
     'vfo_reject',
-    pytest.param('vfo_back_deletes_digit', marks=pytest.mark.xfail(strict=True, reason=(
-        "manual 4: the back key deletes one digit of a frequency being typed (its soft key says Delete); "
-        "digit_entry.c ends the whole entry on its release"))),
     'vfo_step',
     'vfo_a_b',
     'vfo_saved',
@@ -90,9 +84,20 @@ SCENARIOS = (
 )
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_home_screens(check_c, scenario):
-    check_c(HOME, args=(scenario,))
+FAULTS = (
+    fault('channel_sorted_return', "Dist sort: channel_screen.c load() keeps the position in the sorted zone as the "
+                                   "zone's last used channel, select_zone() reads it as a position in the codeplug's "
+                                   "order: another zone and back, or the sort turned off, lands on another channel",
+          'another zone and back', 'sort off'),
+    fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
+                                    'says Delete); digit_entry.c ends the whole entry on its release',
+          'the back key deleted one digit', 'the menu key sets the three left'),
+)
+
+
+@pytest.mark.parametrize('scenario, checks', plain(SCENARIOS) + list(FAULTS))
+def test_home_screens(check_c, scenario, checks):
+    run(check_c, HOME, scenario, checks)
 
 
 # The zone list (src/app/zone_list.c) over the real channel screen: main menu -> Zone and Quick Menu -> Add to zone

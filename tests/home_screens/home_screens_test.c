@@ -42,7 +42,7 @@ static void dump_shown(void)
 #define CHECK(what, cond)                                                                                              \
     do {                                                                                                               \
         if (!(cond)) {                                                                                                 \
-            printf("FAIL %s:%d %s\n", __FILE__, __LINE__, (what));                                                     \
+            printf("FAIL %s: line %d\n", (what), __LINE__); /* words first: a known fault names them */                \
             if (getenv("HOME_SCREENS_DUMP")) {                                                                         \
                 dump_shown();                                                                                          \
             }                                                                                                          \
@@ -2038,7 +2038,7 @@ int main(int argc, char **argv)
     if (getenv("HOME_SCREENS_DUMP")) {
         atexit(dump_shown);
     }
-    if (argc != 2) {
+    if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         printf("usage: home_screens <scenario>\n");
         return 2;
     }
@@ -2047,12 +2047,8 @@ int main(int argc, char **argv)
             scenarios[i].run();
             CHECK("each frame: the LCD after the windows of what changed is the screen drawn whole, its texts in it",
                   frames > 0 && frames_not_whole == 0);
-            if (failures) {
-                printf("%d check(s) failed in %s\n", failures, argv[1]);
-                return 1;
-            }
-            printf("ok %s\n", argv[1]);
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
     printf("no scenario %s\n", argv[1]);

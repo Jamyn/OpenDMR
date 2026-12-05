@@ -368,6 +368,9 @@ static const scenario_t *const tables[] = {gps_screen_scenarios};
 static const scenario_t *const tables[] = {fm_radio_scenarios};
 #elif defined(SATELLITE_SCREEN_ONLY) // the satellite screen's (SATELLITE_SCREEN), with the real satellite.c
 static const scenario_t *const tables[] = {satellite_screen_scenarios};
+#elif defined(SCREENS_ONLY) // the CPS, hotspot, RSSI and boot screens' (SCREENS), each the real one
+static const scenario_t *const tables[] = {cps_screen_scenarios, hotspot_screen_scenarios, rssi_screen_scenarios,
+                                           boot_screen_scenarios};
 #else
 static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
                                            contacts_scenarios, options_scenarios, pin_lock_scenarios,

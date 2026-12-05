@@ -92,9 +92,10 @@ REQUIRED = {
         'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
     'tests/editors/test_editors.py':
         'channel details, quick menus, number entry and contacts: what they show and what each save writes; the Options '
-        'lists, the PIN and lock screens, key settings and last heard',
+        'lists, the PIN and lock screens, key settings and last heard; the CPS, hotspot, RSSI and boot screens',
     'tests/home_screens/test_home_screens.py':
-        'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn',
+        'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn; the zone '
+        'list',
     'tests/position/test_position.py':
         'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone',
     'tests/p25/test_p25_phy.py':

@@ -24,6 +24,7 @@
 #include "last_heard.h"
 #include "sound.h"
 #include "fonts.h"
+#include "menus.h"
 
 extern volatile int channel_screen_zone; // channel_screen.c: what is shown, for dm32dbg.py
 extern volatile int channel_screen_channel;
@@ -1854,12 +1855,142 @@ static void vfo_api(void)
 }
 
 
+/* The zone list (src/app/zone_list.c): main menu -> Zone (manual "Zone": "Choose the zone; All Channels is every
+   channel of the codeplug"), the same as SK2 + UP / DOWN (manual 3, "Change zone"); and Quick Menu -> Add to zone
+   (manual "Zone": pick the zone, the channel appended at its end; not All Channels) */
+
+// As the main menu's Zone item opens it
+static void open_zones(void)
+{
+    ui_push(&pick_list_screen, (void *)&zone_list);
+    ui_unit_run();
+}
+
+static bool on_pick_list(void)
+{
+    return ui_top_screen() == &pick_list_screen;
+}
+
+// The zones and All Channels, from the zone in use
+static void zone_list_rows(void)
+{
+    start_channel();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // Digital in use
+    open_zones();
+    CHECK("the zone list", on_pick_list() && shown_find("Zones"));
+    CHECK("its rows: the zones, then All Channels", shown_find("Local") && shown_find("Digital") &&
+                                                         shown_find("All Channels"));
+    CHECK("from the zone in use: 2 of 3", shown_find("2/3"));
+    CHECK("the left key: Select", shown_find("Select") && shown_find("Back"));
+    tap(UI_KEY_DOWN);
+    CHECK("DOWN: All Channels, 3 of 3", shown_find("3/3"));
+    tap(UI_KEY_DOWN);
+    CHECK("DOWN: round to Local, 1 of 3", shown_find("1/3"));
+    tap(UI_KEY_RED);
+    CHECK("back: the channel screen, the zone unchanged", on("channel") && settings.current_zone == 1 &&
+                                                              tuned_to(6));
+}
+
+// The left key: that zone, on the channel it was left on (as SK2 + UP / DOWN); kept in the settings
+static void zone_list_pick(void)
+{
+    start_channel();
+    tap(UI_KEY_UP); // channel 2 of Local
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP); // channel 8, 3/5 of Digital
+    CHECK("Digital on its third channel", tuned_to(8) && shown_contains("Digital  3/5"));
+
+    open_zones();
+    tap(UI_KEY_UP); // Local
+    int writes = flash_writes;
+    tap(UI_KEY_GREEN);
+    CHECK("Local picked: the channel screen", on("channel"));
+    CHECK("Local, on the channel it was left on", tuned_to(2) && shown_contains("Local  2/5"));
+    CHECK("the left key's release: not the channel's menu", quick_menu_channel_opens == 0);
+    CHECK("the zone saved", flash_writes > writes);
+    settings.current_zone = 1;
+    CHECK("the zone in the settings stored", settings_load() && settings.current_zone == 0);
+
+    open_zones();
+    tap(UI_KEY_DOWN); // Digital
+    tap(UI_KEY_GREEN);
+    CHECK("Digital again: on channel 8 it was left on", tuned_to(8) && shown_contains("Digital  3/5"));
+
+    open_zones();
+    tap(UI_KEY_DOWN); // All Channels
+    tap(UI_KEY_GREEN);
+    CHECK("All Channels: the channels in use, no zone name", on("channel") && shown_contains("/10") &&
+                                                              !shown_contains("Digital"));
+    CHECK("All Channels in the settings", settings.current_zone == 2);
+}
+
+// A zone picked: no talk group override left from before (the channel's own contact again)
+static void zone_list_talk_group(void)
+{
+    start_channel();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // All channels
+    tap(UI_KEY_DOWN);                     // channel 10, DMR Group
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT: TG 91 for now", tuned_to(10) && dmr_tx_id == 91);
+    open_zones(); // All Channels, the zone in use
+    tap(UI_KEY_GREEN);
+    CHECK("All Channels picked: channel 10 still", tuned_to(10));
+    CHECK("its own contact again, TG 3100", dmr_tx_id == 3100 && shown_find("Local 3100"));
+}
+
+// Quick Menu -> Add to zone: the zones only; the channel at the zone's end, a confirmation; home
+static void zone_list_add(void)
+{
+    codeplug_zone_t zone;
+
+    start_channel();
+    go_to(3); // Air AM, of Local
+    zone_list_add_to(3);
+    ui_unit_run();
+    CHECK("Add to zone", on_pick_list() && shown_find("Add to zone"));
+    CHECK("the zones, not All Channels", shown_find("Local") && shown_find("Digital") &&
+                                             !shown_find("All Channels") && shown_find("1/2"));
+    int writes = flash_writes;
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_GREEN);
+    CHECK("added: the confirmation", beeped(SOUND_ACK));
+    CHECK("home", on("channel") && tuned_to(3));
+    CHECK("written", flash_writes > writes);
+    CHECK("Digital: channel 3 at its end", codeplug_get_zone(1, &zone) && zone.channel_count == 6 &&
+                                               zone.channels[5] == 3);
+    codeplug_init(); // as after a power off
+    CHECK("kept", codeplug_get_zone(1, &zone) && zone.channel_count == 6 && zone.channels[5] == 3);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    CHECK("Digital shows 6 channels", shown_contains("Digital") && shown_contains("/6"));
+
+    // A channel already in the zone: not twice, the error beep, home
+    zone_list_add_to(3);
+    ui_unit_run();
+    writes = flash_writes;
+    tap(UI_KEY_GREEN); // Local, which has channel 3
+    CHECK("already there: the error beep", beeped(SOUND_ERROR) && !beeped(SOUND_ACK));
+    CHECK("already there: home", on("channel"));
+    CHECK("Local unchanged", codeplug_get_zone(0, &zone) && zone.channel_count == 5 && flash_writes == writes);
+
+    zone_list_add_to(3);
+    ui_unit_run();
+    tap(UI_KEY_RED);
+    CHECK("back: nothing added", on("channel") && codeplug_get_zone(1, &zone) && zone.channel_count == 6 &&
+                                     codeplug_get_zone(0, &zone) && zone.channel_count == 5);
+}
+
 typedef struct {
     const char *name;
     void (*run)(void);
 } scenario_t;
 
 static const scenario_t scenarios[] = {
+    {"zone_list_rows", zone_list_rows},
+    {"zone_list_pick", zone_list_pick},
+    {"zone_list_talk_group", zone_list_talk_group},
+    {"zone_list_add", zone_list_add},
     {"channel_shown", channel_shown},
     {"channel_number", channel_number},
     {"channel_up_down", channel_up_down},

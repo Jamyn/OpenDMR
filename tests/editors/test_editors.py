@@ -292,3 +292,67 @@ UI_LOOP_BUGS = ()
 @pytest.mark.parametrize('scenario,checks', plain(UI_LOOP_SCENARIOS) + list(UI_LOOP_BUGS))
 def test_ui_loop(check_c, scenario, checks):
     run_known(check_c, UI_LOOP, scenario, checks)
+
+
+# The CPS, hotspot, RSSI and boot screens: the editors' program with the real cps_screen.c, hotspot_screen.c,
+# rssi_screen.c and boot_screen.c over their services' fakes (screens_fakes.c)
+SCREENS = CProgram(
+    'screens', sources=EDITORS.sources + ('tests/editors/screens_fakes.c', 'tests/editors/cps_screen_test.c',
+                                          'tests/editors/hotspot_screen_test.c', 'tests/editors/rssi_screen_test.c',
+                                          'tests/editors/boot_screen_test.c', 'src/app/cps_screen.c',
+                                          'src/app/hotspot_screen.c', 'src/app/rssi_screen.c',
+                                          'src/app/boot_screen.c'),
+    includes=EDITORS.includes, flags=EDITORS.flags + ('-DSCREENS_ONLY',),
+)
+
+CPS_SCREEN = ('cps_read_shown', 'cps_parts', 'cps_write_shown', 'cps_progress', 'cps_keys', 'cps_close',
+              'cps_close_then_more')
+CPS_SCREEN_BUGS = (
+    fault('cps_dmr_ids', "cps_screen.c ranges[]: the DMR ID database's parts are at 0x30000 and 0x8F000, the CPS's "
+          "addresses without the 0x20000 it adds on the DM-32 (dmr_ids.c LOCATION_1, cable_link.c DMR_IDS_AREA_1: "
+          "0x50000): the database's first octets show 50 %, three quarters into it shows Codeplug",
+          "the database's start: 0%", 'three quarters in: DMR ID database'),
+    fault('cps_over_hotspot', 'hotspot_screen.c leave(): covered by the CPS screen, the hotspot screen counts as gone, '
+          "so the hotspot's next event during a CPS read pushes it again over the CPS screen; after the CPS's close and "
+          "the hotspot's end the radio stays on the CPS screen (Reading), the right key doing nothing",
+          'a hotspot event: the hotspot screen not pushed again', 'both ended: home again'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(CPS_SCREEN) + list(CPS_SCREEN_BUGS))
+def test_cps_screen(check_c, scenario, checks):
+    run_known(check_c, SCREENS, scenario, checks)
+
+
+HOTSPOT_SCREEN = ('hs_start', 'hs_waiting', 'hs_idle', 'hs_rx_call', 'hs_tx_call', 'hs_keys_mmdvm', 'hs_bluedv_back',
+                  'hs_ended')
+HOTSPOT_SCREEN_BUGS = (
+    fault('hs_settings_power', "hotspot_screen.c draw(): with MMDVMHost's RF level at 100 % (255, hotspot.h "
+          "power_level -1) the hotspot transmits at the settings' power (hotspot.c), and the screen shows no power",
+          "the settings' power: 5W"),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(HOTSPOT_SCREEN) + list(HOTSPOT_SCREEN_BUGS))
+def test_hotspot_screen(check_c, scenario, checks):
+    run_known(check_c, SCREENS, scenario, checks)
+
+
+RSSI_SCREEN = ('rssi_shown', 'rssi_dmr', 'rssi_no_channel', 'rssi_refresh', 'rssi_raw', 'rssi_back')
+RSSI_SCREEN_BUGS = (
+    fault('rssi_mode_m17', 'rssi_screen.c draw(): the mode is DMR (radio_channel_is_dmr()) or else FM: on an M17 '
+          "channel the mode's box says FM", "an M17 channel: M17 on the mode's box, not FM"),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(RSSI_SCREEN) + list(RSSI_SCREEN_BUGS))
+def test_rssi_screen(check_c, scenario, checks):
+    run_known(check_c, SCREENS, scenario, checks)
+
+
+BOOT_SCREEN = ('boot_when', 'boot_image', 'boot_timing', 'boot_key')
+
+
+@pytest.mark.parametrize('scenario', BOOT_SCREEN)
+def test_boot_screen(check_c, scenario):
+    check_c(SCREENS, args=(scenario,))

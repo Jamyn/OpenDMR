@@ -47,6 +47,7 @@ text_id_t ui_unit_notice_says(void); // the notice's second line, a text id (TEX
 int ui_unit_depth(void);
 bool ui_unit_redraw_asked(void); // a screen asked to be drawn again since the last call (then cleared)
 int ui_unit_draw_passes(void);   // the last ui_unit_draw(): the screen drawn to hash it, then once per window sent
+uint16_t ui_unit_data_posted(void); // the UI_DATA_x ui_post() queued since (then taken, as the UI task does); 0: none
 
 /* ---- checks (harness.c) ---- */
 extern int failures;
@@ -133,6 +134,8 @@ extern bool fake_clock_held;        // set while ui_unit_draw() draws: systime_g
 extern int fake_windows_sent;       // fb_flush() calls: the windows sent to the LCD
 uint32_t fake_now_ms(void);         // the clock, not moved
 extern uint32_t fake_keps_address;  // custom_data_find() of the satellites' keps: there in the flash; 0: none
+extern uint32_t fake_boot_image_address; // custom_data_find() of the boot image: there in the flash; 0: none
+extern uint32_t fake_boot_image_length;
 void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
@@ -154,5 +157,9 @@ extern const scenario_t satellite_screen_scenarios[];
 extern const scenario_t fm_radio_scenarios[];
 extern const scenario_t gps_screen_scenarios[];
 extern const scenario_t radio_info_scenarios[];
+extern const scenario_t cps_screen_scenarios[];
+extern const scenario_t hotspot_screen_scenarios[];
+extern const scenario_t rssi_screen_scenarios[];
+extern const scenario_t boot_screen_scenarios[];
 
 #endif

@@ -25,7 +25,7 @@ HOME = CProgram(
     'home_screens',
     sources=('tests/home_screens/home_screens_test.c', 'tests/home_screens/fakes.c', 'tests/home_screens/flash_sim.c',
              'tests/home_screens/ui_unit.c', 'tests/home_screens/font_unit.c', 'tests/lib/c/lcd_fake.c', 'src/app/frame_values.c',
-             'src/app/channel_screen.c', 'src/app/vfo_screen.c', 'src/app/keymap.c', 'src/app/tx_target.c',
+             'src/app/channel_screen.c', 'src/app/vfo_screen.c', 'src/app/zone_list.c', 'src/app/keymap.c', 'src/app/tx_target.c',
              'src/app/scan.c', 'src/app/ysf_hash.c', 'src/app/last_heard_format.c', 'src/ui/list.c',
              'src/ui/notice.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
              'src/drivers/framebuffer.c', 'src/services/codeplug.c', 'src/services/settings.c',
@@ -92,4 +92,13 @@ SCENARIOS = (
 
 @pytest.mark.parametrize('scenario', SCENARIOS)
 def test_home_screens(check_c, scenario):
+    check_c(HOME, args=(scenario,))
+
+
+# The zone list (src/app/zone_list.c) over the real channel screen: main menu -> Zone and Quick Menu -> Add to zone
+ZONE_LIST = ('zone_list_rows', 'zone_list_pick', 'zone_list_talk_group', 'zone_list_add')
+
+
+@pytest.mark.parametrize('scenario', ZONE_LIST)
+def test_zone_list(check_c, scenario):
     check_c(HOME, args=(scenario,))

@@ -78,6 +78,16 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
     return played;
 }
 
+// What ui_post() queued as a data event (its UI_DATA_x merged), taken as the UI task takes it; 0: none queued
+uint16_t ui_unit_data_posted(void)
+{
+    uint16_t what = data_queued ? data_what : 0;
+
+    data_what = 0;
+    data_queued = false;
+    return what;
+}
+
 bool ui_unit_timer_running(void)
 {
     return timer_running;

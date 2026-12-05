@@ -1,0 +1,243 @@
+// The DMR hotspot screen (src/app/hotspot_screen.c, docs/manual.en.md 13 "DMR hotspot (MMDVM)"): when the computer
+// starts talking MMDVM the radio shows it and starts the hotspot; it shows the calls in and out or the host's IP
+// address, the frequency and the power; it goes when the hotspot ends (MMDVMHost silent for 20 s; with BlueDV, the
+// back key). The hotspot service is faked (screens_fakes.c): wanted, running, its status, its starts and stops.
+#include "harness.h"
+#include "screens_fakes.h"
+
+#include "hotspot_screen.h"
+#include "list_screen.h"
+#include "menus.h"
+#include "settings.h"
+
+// As main.c screen_hooks() (not secured): the hotspot's screen over all others
+static bool app_hooks(const ui_event_t *ev)
+{
+    return hotspot_screen_hook(ev);
+}
+
+static void start(void)
+{
+    screens_fakes_reset();
+    ui_set_event_hook(app_hooks);
+}
+
+// What hotspot.c posts: a host wants it, it ended, or what it shows changed
+static void hotspot_event(void)
+{
+    ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_HOTSPOT};
+
+    beep = ui_unit_event(&ev);
+}
+
+static bool on_hotspot(void) { return ui_top_screen() == &hotspot_screen; }
+
+// A frequency as drawn: its large digits and the small ones after them, or whole
+static bool freq_shown(const char *want)
+{
+    char joined[64];
+
+    for (int i = 0; i < shown_count; i++) {
+        if (strcmp(shown[i].text, want) == 0) {
+            return true;
+        }
+        if (i + 1 < shown_count) {
+            snprintf(joined, sizeof(joined), "%s%s", shown[i].text, shown[i + 1].text);
+            if (strcmp(joined, want) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The host talking MMDVM on 438.800 MHz RX, 431.200 MHz TX, colour code 1, 3W (the radio's level 4: manual 11 "Power
+// levels: 50mW, 500mW, 1W, 2W, 3W ...")
+static void host_set_up(void)
+{
+    fake_hotspot.show = HOTSPOT_SHOW_IDLE;
+    fake_hotspot.rx_freq = 43880000;
+    fake_hotspot.tx_freq = 43120000;
+    fake_hotspot.colour_code = 1;
+    fake_hotspot.power_level = 4;
+}
+
+static void open_hotspot(void)
+{
+    start();
+    fake_hotspot_wanted = true;
+    hotspot_event();
+}
+
+// No host: nothing; a host talking MMDVM: the screen, over any other, and the hotspot started once
+static void hs_start(void)
+{
+    start();
+    hotspot_event();
+    check("not wanted: no screen", !on_hotspot() && (ui_unit_depth() == 1));
+    check("not wanted: not started", fake_hotspot_starts == 0);
+
+    ui_push(&list_screen, (void *)&main_menu);
+    fake_hotspot_wanted = true;
+    hotspot_event();
+    check("wanted: the hotspot screen over the main menu", on_hotspot() && (ui_unit_depth() == 3));
+    check("wanted: the hotspot started", fake_hotspot_starts == 1);
+    hotspot_event();
+    hotspot_event();
+    check("more events: the hotspot not started again", fake_hotspot_starts == 1);
+    check("more events: one hotspot screen", ui_unit_depth() == 3);
+}
+
+// Waiting for the host: the title, "Waiting", no power, no frequency
+static void hs_waiting(void)
+{
+    open_hotspot();
+    fake_hotspot.show = HOTSPOT_SHOW_WAITING;
+    fake_hotspot.colour_code = 1;
+    fake_hotspot.power_level = 4;
+    screen();
+    check("the title: Hotspot", screen_has("Hotspot"));
+    check("waiting for the host", screen_has("Waiting for Pi-Star"));
+    check("DMR in the status bar", screen_has("DMR") && screen_has("CC1"));
+    check("waiting: no power", !screen_has("3W"));
+    check("waiting: no frequency", !screen_has("MHz"));
+}
+
+// Set up, no call: the host's IP address, the RX frequency, the power, the colour code
+static void hs_idle(void)
+{
+    open_hotspot();
+    host_set_up();
+    fake_hotspot.colour_code = 7;
+    snprintf(fake_hotspot.ip, sizeof(fake_hotspot.ip), "192.168.1.20");
+    screen();
+    check("the host's IP address", screen_has("192.168.1.20"));
+    check("the power: 3W", screen_has("3W"));
+    check("the colour code: CC7", screen_has("CC7"));
+    check("the RX frequency", freq_shown("438.80000") && screen_has("RX") && screen_has("MHz"));
+    check("not the TX frequency", !freq_shown("431.20000"));
+
+    fake_hotspot.power_level = 8;
+    screen();
+    check("the power the host set: 10W", screen_has("10W"));
+    fake_hotspot.pocsag = true;
+    screen();
+    check("POCSAG", screen_has("<POCSAG>"));
+}
+
+// A call received, sent to the network: RX, the caller's ID, the talk group, the RX frequency
+static void hs_rx_call(void)
+{
+    open_hotspot();
+    host_set_up();
+    fake_hotspot.show = HOTSPOT_SHOW_RX;
+    fake_hotspot.source = 2345678;
+    fake_hotspot.destination = 91;
+    screen();
+    check("the caller's ID", screen_has("ID 2345678"));
+    check("the talk group", screen_has("TG 91"));
+    check("the RX frequency", freq_shown("438.80000") && !freq_shown("431.20000"));
+    check("the power", screen_has("3W"));
+
+    fake_hotspot.destination = 0; // no destination: no chip
+    screen();
+    check("no destination: no TG", !screen_has("TG 0"));
+}
+
+// A call of the network, transmitted: TX, the ID, the private call, the TX frequency
+static void hs_tx_call(void)
+{
+    open_hotspot();
+    host_set_up();
+    fake_hotspot.show = HOTSPOT_SHOW_TX;
+    fake_hotspot.source = 3021234;
+    fake_hotspot.destination = 1234567;
+    fake_hotspot.private_call = true;
+    screen();
+    check("the caller's ID", screen_has("ID 3021234"));
+    check("a private call: PC", screen_has("PC 1234567") && !screen_has("TG 1234567"));
+    check("transmitting: the TX frequency", freq_shown("431.20000") && !freq_shown("438.80000"));
+    check("TX", screen_has("TX"));
+
+    fake_hotspot.show = HOTSPOT_SHOW_CW; // MMDVMHost's CW ID, transmitted
+    screen();
+    check("the CW ID", screen_has("<CW ID>"));
+    check("the CW ID: the TX frequency", freq_shown("431.20000"));
+}
+
+// MMDVMHost's RF level left at 100 % (255): the hotspot transmits at the settings' power (hotspot.c, hotspot.h
+// power_level -1); the screen shows the power (manual 13)
+static void hs_settings_power(void)
+{
+    open_hotspot();
+    host_set_up();
+    fake_hotspot.power_level = -1;
+    settings.tx_power_level = 6; // 5W (manual 11: 50mW, 500mW, 1W, 2W, 3W, 4W, 5W ...)
+    screen();
+    check("the settings' power: 5W", screen_has("5W"));
+    check("the frequency", freq_shown("438.80000"));
+}
+
+// With MMDVMHost the keys do nothing: it would not recover from a hotspot that went away
+static void hs_keys_mmdvm(void)
+{
+    static const uint8_t keys[] = {UI_KEY_RED, UI_KEY_GREEN, UI_KEY_UP, UI_KEY_DOWN, UI_KEY_5, UI_KEY_HASH};
+
+    open_hotspot();
+    host_set_up();
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        tap(keys[i]);
+    }
+    hold(UI_KEY_RED);
+    check("MMDVM: keys do nothing", on_hotspot() && (ui_unit_depth() == 2));
+    check("MMDVM: the hotspot not stopped", fake_hotspot_stops == 0);
+}
+
+// BlueDV: the back key ends it; the screen goes when the hotspot has ended
+static void hs_bluedv_back(void)
+{
+    open_hotspot();
+    host_set_up();
+    fake_hotspot.bluedv = true;
+    tap(UI_KEY_GREEN);
+    check("BlueDV: the left key does nothing", fake_hotspot_stops == 0);
+    tap(UI_KEY_RED);
+    check("BlueDV: the back key stops it", fake_hotspot_stops == 1);
+    check("not gone before it ended", on_hotspot());
+    fake_hotspot_running = false;
+    fake_hotspot_wanted = false;
+    hotspot_event();
+    check("ended: home", !on_hotspot() && (ui_unit_depth() == 1));
+}
+
+// MMDVMHost silent for 20 s: the hotspot ends, the screen goes back to what it covered
+static void hs_ended(void)
+{
+    start();
+    ui_push(&list_screen, (void *)&main_menu);
+    fake_hotspot_wanted = true;
+    hotspot_event();
+    host_set_up();
+    ui_event_t battery = {.type = UI_EVENT_DATA, .what = UI_DATA_BATTERY};
+    fake_hotspot_running = false;
+    beep = ui_unit_event(&battery);
+    check("another event: still shown", on_hotspot());
+    fake_hotspot_wanted = false;
+    hotspot_event();
+    check("ended: back on the main menu", (ui_top_screen() == &list_screen) && (ui_unit_depth() == 2));
+    hotspot_event();
+    check("ended: not shown again", ui_top_screen() == &list_screen);
+}
+
+const scenario_t hotspot_screen_scenarios[] = {
+    {"hs_start", hs_start},
+    {"hs_waiting", hs_waiting},
+    {"hs_idle", hs_idle},
+    {"hs_rx_call", hs_rx_call},
+    {"hs_tx_call", hs_tx_call},
+    {"hs_settings_power", hs_settings_power},
+    {"hs_keys_mmdvm", hs_keys_mmdvm},
+    {"hs_bluedv_back", hs_bluedv_back},
+    {"hs_ended", hs_ended},
+    {NULL, NULL},
+};

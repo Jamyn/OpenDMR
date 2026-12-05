@@ -21,11 +21,10 @@ PHY = CProgram('p25_phy', sources=SOURCES, includes=INCLUDES, flags=FLAGS)
 PHY_MODEM = CProgram('p25_phy_modem', sources=SOURCES, includes=INCLUDES, flags=FLAGS + ('-DOPENDMR_DEBUG_MODEM',))
 
 SCENARIOS = ('rx_stream', 'rx_capture', 'tx_test_call', 'tx_loop', 'tx_stream', 'tx_underrun', 'tx_begin_at',
-             'refused', 'afrec', 'afrec_late', 'nxdn_capture', 'tx_frames')
+             'refused', 'afrec', 'afrec_late', 'afrec_late_early', 'nxdn_capture', 'tx_frames')
 BUGS = (
-    fault('tx_test_clamp', "p25_phy.c tx_task_main(): the 20 s test call's end (the TDU, the padding) is put into the "
-          "transmit FIFO with less room left than it takes: the FIFO holds 4608 of its 4096 dibits, and the call on "
-          "the air has its LDUs out of turn and a TDU before its last LDUs",
+    fault('tx_test_clamp', "p25_phy.c tx_task_main(): at the end of the 20 s test call the transmit FIFO holds 4608 "
+          "of its 4096 dibits, and the call on the air has its LDUs out of turn and a TDU before its last LDUs",
           'over 20 s asked: the FIFO within its 4096 dibits', 'over 20 s asked: LDU1 and LDU2 in turn',
           'over 20 s asked: low speed data counts the LDUs',
           'over 20 s asked: every IMBE frame p25_phy_tx_frame(k * 9 + f), in order'),
@@ -33,10 +32,6 @@ BUGS = (
           "p25_phy_tx_pad() at the end puts its zeros beyond the room: the FIFO holds 4176 of its 4096 dibits, and "
           "zeros go on the air in the middle of the pattern",
           '100 dibits: the FIFO within its 4096 dibits', '100 dibits: the pattern of 100 again and again, then zeros'),
-    fault('afrec_late_early', "p25_phy.c afrec_read(): a reader 70 ms late after it read a half's first quarter early "
-          "is given the second quarter of a later half as that half's end: 256 samples from two halves (p25_phy.h: "
-          "a late reader loses whole halves)",
-          'late after an early quarter: whole halves of the AF input'),
 )
 MODEM = ('rx_capture_many', 'afrec_changed', 'rx_capture', 'tx_stream', 'afrec', 'nxdn_capture')
 MODEM_BUGS = ()

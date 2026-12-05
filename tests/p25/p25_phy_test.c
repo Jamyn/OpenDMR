@@ -1184,11 +1184,13 @@ static void afrec_late(void)
     afrec_stop();
 }
 
-// Over a half late after a quarter was read early (p25_phy.h: "a late reader loses whole halves")
+// Over a half late after a quarter was read early: the samples lost a whole number of halves (p25_phy.h), so each
+// sample after keeps its place in a half: the half's first quarter given, the second quarter of a later one after it
 static void afrec_late_early(void)
 {
-    int gaps;
     bool away = false;
+    int jumps = 0, jump_at = -1;
+    uint64_t k = UINT64_MAX, lost = 0;
 
     regs_dmr();
     afrec_reset_reader();
@@ -1202,11 +1204,30 @@ static void afrec_late_early(void)
         }
     }
     check("a quarter read early, then away", away);
-    int halves = halves_from(0, &gaps);
-    check("late after an early quarter: whole halves of the AF input", halves > 20);
-    if (halves >= 0) {
-        check_int("late after an early quarter: one gap", gaps, 1);
+    for (uint64_t j = 0; (j * 256 <= af_k) && (got_n > 1); j++) { // got[0]: a half's first sample
+        if ((af_sample(j * 256) == got[0]) && (af_sample(j * 256 + 1) == got[1])) {
+            k = j * 256;
+            break;
+        }
     }
+    bool same = (k != UINT64_MAX) && (got_n > 256 * 20);
+    for (int i = 0; same && (i < got_n); i++) {
+        if (got[i] == af_sample(k + lost + (uint64_t)i)) {
+            continue;
+        }
+        uint64_t m = 1; // halves lost here
+        while ((m < 8) && (got[i] != af_sample(k + lost + (m * 256) + (uint64_t)i))) {
+            m++;
+        }
+        same = (m < 8);
+        lost += m * 256;
+        jumps++;
+        jump_at = i;
+    }
+    check("late after an early quarter: the AF input with whole halves lost", same);
+    check_int("late after an early quarter: one place samples are lost", jumps, 1);
+    check_int("late after an early quarter: there, a half's second quarter", jump_at % 256, 128);
+    check("late after an early quarter: more than two halves lost (70 ms)", lost >= 512);
     afrec_stop();
 }
 

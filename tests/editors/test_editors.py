@@ -8,6 +8,7 @@ import pytest
 
 from testlib import ROOT
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run as run_known
 
 
 def _sources(pattern):
@@ -96,37 +97,6 @@ def test_contacts(check_c, scenario):
     check_c(EDITORS, args=(scenario,))
 
 
-class KnownFault(Exception):
-    """A scenario failed exactly at the checks its firmware fault breaks (and nowhere else)."""
-
-
-def fault(scenario, reason, *checks):
-    """A strict xfail met only by KnownFault: a crash, a build error or another check failing still fails."""
-    return pytest.param(scenario, checks, id=scenario,
-                        marks=pytest.mark.xfail(strict=True, raises=KnownFault, reason=reason))
-
-
-def plain(names):
-    return [pytest.param(name, (), id=name) for name in names]
-
-
-def run(check_c, scenario, checks=()):
-    if not checks:
-        check_c(EDITORS, args=(scenario,))
-        return
-    try:
-        check_c(EDITORS, args=(scenario, '--no-dump'))
-    except pytest.fail.Exception as e:
-        lines = str(e).splitlines()
-        fails = lines[1:-1]
-        named = lambda line, c: line == 'FAIL ' + c or line.startswith('FAIL ' + c + ':')
-        # all of the output (check_c keeps 60 lines): the run's end, and nothing but the named checks, each failing
-        if (len(lines) < 60) and (lines[0] == 'editors exit 1') and (lines[-1] == 'END %d' % len(fails)) and \
-                fails and all(any(named(line, c) for c in checks) for line in fails) and \
-                all(any(named(line, c) for line in fails) for c in checks):
-            raise KnownFault(str(e)) from None
-        raise
-
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
            'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',
            'op_main_menu_keys', 'op_quick_ids')
@@ -139,7 +109,7 @@ OPTIONS_BUGS = (
 
 @pytest.mark.parametrize('scenario,checks', plain(OPTIONS) + list(OPTIONS_BUGS))
 def test_options(check_c, scenario, checks):
-    run(check_c, scenario, checks)
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 PIN_LOCK = ('pl_set_boot', 'pl_set_cancel', 'pl_set_flash_fails', 'pl_boot_tries', 'pl_boot_wait_again',
@@ -160,7 +130,7 @@ PIN_LOCK_BUGS = (
 
 @pytest.mark.parametrize('scenario,checks', plain(PIN_LOCK) + list(PIN_LOCK_BUGS))
 def test_pin_lock(check_c, scenario, checks):
-    run(check_c, scenario, checks)
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 KEYS_HEARD = ('ks_capture', 'ks_refused', 'ks_long_and_side', 'ks_defaults', 'ks_power_off', 'lh_rows',
@@ -177,4 +147,4 @@ KEYS_HEARD_BUGS = (
 
 @pytest.mark.parametrize('scenario,checks', plain(KEYS_HEARD) + list(KEYS_HEARD_BUGS))
 def test_keys_heard(check_c, scenario, checks):
-    run(check_c, scenario, checks)
+    run_known(check_c, EDITORS, scenario, checks)

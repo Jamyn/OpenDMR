@@ -93,6 +93,9 @@ REQUIRED = {
         'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn',
     'tests/position/test_position.py':
         'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone',
+    'tests/radio_glue/test_radio_glue.py':
+        'the NXDN, M17, YSF and D-STAR receivers and transmitters: calls shown and ended, voice decoded in order, what '
+        'goes on the air read back by each core, the PTT, M17 texts and YSF room commands',
 }
 
 

@@ -14,12 +14,8 @@
 #include "dstar_radio.h"
 #include "ui.h"
 
-// flash_sim.c
-void flash_sim_erase(void);
-void flash_sim_put(uint32_t address, const void *data, uint32_t length);
-void flash_sim_get(uint32_t address, void *data, uint32_t length);
-void power_off_save_all(void);
-extern int flash_writes;
+// the flash and the power off savers: tests/lib/c/flash_window.h
+#include "flash_window.h"
 
 // ui_unit.c: the UI task's loop, one step at a time
 void ui_unit_begin(void);              // the UI task's start: the home screen entered, the radio tuned

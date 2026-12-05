@@ -24,7 +24,7 @@ WIDGETS = tuple('src/ui/widgets/%s.c' % w for w in ('bars', 'card', 'channel_pan
 
 HOME = CProgram(
     'home_screens',
-    sources=('tests/home_screens/home_screens_test.c', 'tests/home_screens/fakes.c', 'tests/home_screens/flash_sim.c',
+    sources=('tests/home_screens/home_screens_test.c', 'tests/home_screens/fakes.c', 'tests/lib/c/flash_window.c',
              'tests/home_screens/ui_unit.c', 'tests/home_screens/font_unit.c', 'tests/lib/c/lcd_fake.c', 'src/app/frame_values.c',
              'src/app/channel_screen.c', 'src/app/vfo_screen.c', 'src/app/zone_list.c', 'src/app/keymap.c', 'src/app/tx_target.c',
              'src/app/scan.c', 'src/app/ysf_hash.c', 'src/app/last_heard_format.c', 'src/ui/list.c',

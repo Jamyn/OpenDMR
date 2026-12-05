@@ -122,7 +122,7 @@ static void put_channel(int number, const raw_channel_t *c)
     r.sql = c->sql;
     r.libre_dmr_power = c->power;
     r.unused2 = c->tag;
-    flash_sim_put(ADDR_CHANNELS + ((uint32_t)(number - 1) * 56), &r, 56);
+    fw_put(ADDR_CHANNELS + ((uint32_t)(number - 1) * 56), &r, 56);
 }
 
 static void put_zone(int index, const char *name, int first, int count)
@@ -134,7 +134,7 @@ static void put_zone(int index, const char *name, int first, int count)
     for (int i = 0; i < count; i++) {
         z[16 + (2 * i)] = (uint8_t)(first + i);
     }
-    flash_sim_put(ADDR_ZONES + ((uint32_t)index * 48), z, sizeof(z));
+    fw_put(ADDR_ZONES + ((uint32_t)index * 48), z, sizeof(z));
 }
 
 static void put_contact(int index, const char *name, uint32_t id_bcd, uint8_t type, uint8_t ts_override)
@@ -149,7 +149,7 @@ static void put_contact(int index, const char *name, uint32_t id_bcd, uint8_t ty
     c[19] = (uint8_t)id_bcd;
     c[20] = type;
     c[23] = ts_override;
-    flash_sim_put(ADDR_CONTACTS + ((uint32_t)(index - 1) * 24), c, sizeof(c));
+    fw_put(ADDR_CONTACTS + ((uint32_t)(index - 1) * 24), c, sizeof(c));
 }
 
 static void build_codeplug(void)
@@ -158,17 +158,17 @@ static void build_codeplug(void)
     static const uint8_t zones[32] = {0x03};
     static const uint8_t group_len[1] = {3};
 
-    flash_sim_erase();
+    fw_erase();
     for (int i = 0; i < CHANNELS; i++) {
         put_channel(i + 1, &channels[i]);
     }
-    flash_sim_put(ADDR_CHANNEL_BITMAP, bitmap, sizeof(bitmap));
-    flash_sim_put(ADDR_ZONE_IN_USE, zones, sizeof(zones));
+    fw_put(ADDR_CHANNEL_BITMAP, bitmap, sizeof(bitmap));
+    fw_put(ADDR_ZONE_IN_USE, zones, sizeof(zones));
     put_zone(0, "Local", 1, 5);
     put_zone(1, "Digital", 6, 5);
     put_contact(1, "Local 3100", 0x00003100, 0, 0x01);
     put_contact(2, "Worldwide", 0x00000091, 0, 0x01);
-    flash_sim_put(ADDR_RX_GROUP_LEN, group_len, sizeof(group_len));
+    fw_put(ADDR_RX_GROUP_LEN, group_len, sizeof(group_len));
     {
         uint8_t list[80];
 
@@ -176,7 +176,7 @@ static void build_codeplug(void)
         put_name(list, "Group 1");
         list[16] = 1;
         list[18] = 2;
-        flash_sim_put(ADDR_RX_GROUPS, list, sizeof(list));
+        fw_put(ADDR_RX_GROUPS, list, sizeof(list));
     }
 }
 
@@ -452,7 +452,7 @@ static void channel_zone(void)
     CHECK("SK2 + DOWN twice: Digital, on its channel left", tuned_to(7) && shown_contains("Digital  2/5"));
 
     // The positions are written at power off and read again at the start
-    power_off_save_all();
+    fw_power_off();
     (void)settings_save_if_changed();
     codeplug_init();
     CHECK("Local's position after power off", codeplug_get_last_used_channel(0) == 1);
@@ -551,7 +551,7 @@ static void channel_for_now(void)
     int writes;
 
     start_channel();
-    writes = flash_writes;
+    writes = fw_writes;
     tap(UI_KEY_UP); // Simplex FM, squelch 45 %
     tap(UI_KEY_RIGHT);
     CHECK("RIGHT on FM: squelch up to 50 %", shown_find("50%") && radio_channel.sql == 11);
@@ -590,7 +590,7 @@ static void channel_for_now(void)
     tap(UI_KEY_RED); // the VFO
     tap(UI_KEY_RED); // back
     CHECK("the VFO and back: the channel's TS2", on("channel") && (radio_channel.flag2 & 0x40) != 0);
-    CHECK("nothing was written into the codeplug", flash_writes == writes);
+    CHECK("nothing was written into the codeplug", fw_writes == writes);
 }
 
 // Manual 1 and 4: the back key goes to the VFO, there back to the channel; the home mode is kept in the settings
@@ -1155,7 +1155,7 @@ static void put_vfo(int vfo, uint32_t rx_bcd, uint32_t tx_bcd, uint16_t tone_bcd
     r.rx_tone = tone_bcd;
     r.tx_tone = tone_bcd;
     r.vfo_flag5 = (uint8_t)(step_index << 4);
-    flash_sim_put(ADDR_VFO_A + ((uint32_t)vfo * 56), &r, 56);
+    fw_put(ADDR_VFO_A + ((uint32_t)vfo * 56), &r, 56);
 }
 
 // The monitor keys (#313), none by default: given SK2 + 7 (on / off) and SK2 + 8 (while held)
@@ -1467,27 +1467,27 @@ static void vfo_saved(void)
     int writes;
 
     start_vfo();
-    writes = flash_writes;
+    writes = fw_writes;
     type("43500000");
     tap(UI_KEY_RIGHT);
     hold(UI_KEY_RED);
     tap(UI_KEY_UP);
-    CHECK("nothing written while on the screen", flash_writes == writes);
-    power_off_save_all();
+    CHECK("nothing written while on the screen", fw_writes == writes);
+    fw_power_off();
     (void)settings_save_if_changed();
-    flash_sim_get(ADDR_VFO_A, &raw, 56);
+    fw_get(ADDR_VFO_A, &raw, 56);
     CHECK("VFO A written: 435.00000 in BCD", raw.rx_freq == 0x43500000 && raw.tx_freq == 0x14550000);
     CHECK("its squelch 11 (50 %)", raw.sql == 11);
-    flash_sim_get(ADDR_VFO_A + 56, &raw, 56);
+    fw_get(ADDR_VFO_A + 56, &raw, 56);
     CHECK("VFO B written: one 25 kHz step up", raw.rx_freq == 0x43302500 && raw.rx_tone == 0x1000);
     CHECK("read back by the codeplug", codeplug_read_vfo(0, &read) && read.rx_freq == 43500000);
     settings.current_vfo_number = 0;
     CHECK("VFO B in use, in the saved settings", settings_load() && settings.current_vfo_number == 1);
-    writes = flash_writes;
-    power_off_save_all();
-    CHECK("nothing changed since: nothing written", flash_writes == writes);
+    writes = fw_writes;
+    fw_power_off();
+    CHECK("nothing changed since: nothing written", fw_writes == writes);
     vfo_screen_save(0);
-    CHECK("vfo_screen_save(): written at once", flash_writes == writes + 1);
+    CHECK("vfo_screen_save(): written at once", fw_writes == writes + 1);
 }
 
 // The keys of manual 1 on the VFO: what they change is kept (manual 1, last paragraph)
@@ -1903,12 +1903,12 @@ static void zone_list_pick(void)
 
     open_zones();
     tap(UI_KEY_UP); // Local
-    int writes = flash_writes;
+    int writes = fw_writes;
     tap(UI_KEY_GREEN);
     CHECK("Local picked: the channel screen", on("channel"));
     CHECK("Local, on the channel it was left on", tuned_to(2) && shown_contains("Local  2/5"));
     CHECK("the left key's release: not the channel's menu", quick_menu_channel_opens == 0);
-    CHECK("the zone saved", flash_writes > writes);
+    CHECK("the zone saved", fw_writes > writes);
     settings.current_zone = 1;
     CHECK("the zone in the settings stored", settings_load() && settings.current_zone == 0);
 
@@ -1952,12 +1952,12 @@ static void zone_list_add(void)
     CHECK("Add to zone", on_pick_list() && shown_find("Add to zone"));
     CHECK("the zones, not All Channels", shown_find("Local") && shown_find("Digital") &&
                                              !shown_find("All Channels") && shown_find("1/2"));
-    int writes = flash_writes;
+    int writes = fw_writes;
     tap(UI_KEY_DOWN);
     tap(UI_KEY_GREEN);
     CHECK("added: the confirmation", beeped(SOUND_ACK));
     CHECK("home", on("channel") && tuned_to(3));
-    CHECK("written", flash_writes > writes);
+    CHECK("written", fw_writes > writes);
     CHECK("Digital: channel 3 at its end", codeplug_get_zone(1, &zone) && zone.channel_count == 6 &&
                                                zone.channels[5] == 3);
     codeplug_init(); // as after a power off
@@ -1968,11 +1968,11 @@ static void zone_list_add(void)
     // A channel already in the zone: not twice, the error beep, home
     zone_list_add_to(3);
     ui_unit_run();
-    writes = flash_writes;
+    writes = fw_writes;
     tap(UI_KEY_GREEN); // Local, which has channel 3
     CHECK("already there: the error beep", beeped(SOUND_ERROR) && !beeped(SOUND_ACK));
     CHECK("already there: home", on("channel"));
-    CHECK("Local unchanged", codeplug_get_zone(0, &zone) && zone.channel_count == 5 && flash_writes == writes);
+    CHECK("Local unchanged", codeplug_get_zone(0, &zone) && zone.channel_count == 5 && fw_writes == writes);
 
     zone_list_add_to(3);
     ui_unit_run();

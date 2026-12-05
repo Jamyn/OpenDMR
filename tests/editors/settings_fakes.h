@@ -1,0 +1,26 @@
+// The settings screens' fakes (settings_fakes.c): what each records.
+#ifndef EDITORS_SETTINGS_FAKES_H
+#define EDITORS_SETTINGS_FAKES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+extern uint8_t fake_theme;
+extern int fake_brightness_applied;
+extern uint8_t fake_language;
+extern int fake_tx_tones_changed;
+extern int fake_tx_tones_saves;
+extern int fake_tone_tries;
+extern int fake_gps_enables;
+extern bool fake_gps_on;
+extern uint32_t fake_utc;
+extern bool fake_cable_recent;
+extern int fake_aprs_sends;
+extern int fake_target_forgets;
+extern int fake_vfo_power;
+extern int fake_channel_power_forgets;
+extern uint32_t fake_extra_bits;
+extern uint8_t fake_aprs_via;
+extern int fake_extra_saves;
+
+#endif

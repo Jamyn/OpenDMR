@@ -19,9 +19,17 @@ EDITORS = CProgram(
     sources=('tests/editors/harness.c', 'tests/editors/fakes.c', 'tests/editors/flash_stub.c',
              'tests/editors/ui_unit.c', 'tests/editors/font_unit.c',
              'tests/editors/channel_details_test.c', 'tests/editors/quick_menu_test.c',
-             'tests/editors/number_entry_test.c', 'tests/editors/contacts_test.c',
+             'tests/editors/number_entry_test.c', 'tests/editors/contacts_test.c', 'tests/editors/options_test.c',
+             'tests/editors/pin_lock_test.c', 'tests/editors/keys_heard_test.c',
              # the screens under test, each its own unit
              'src/app/channel_details.c', 'src/app/quick_menu.c', 'src/app/number_entry.c', 'src/app/contacts.c',
+             'src/app/sound_options.c', 'src/app/general_options.c', 'src/app/aprs_options.c',
+             'src/app/radio_options.c', 'src/app/key_settings.c', 'src/app/pin_screen.c', 'src/app/lock_screen.c',
+             'src/app/config_snapshot.c', 'src/app/menus.c', 'src/app/last_heard_screen.c',
+             # below the settings screens, the firmware's own (the rest in settings_fakes.c)
+             'src/app/keymap.c', 'src/services/security.c',
+             'src/services/last_heard.c', 'src/app/last_heard_format.c', 'src/services/position.c',
+             'tests/editors/settings_fakes.c',
              # the real UI stack below them; only the panel and the services are faked (fakes.c)
              'src/ui/list.c', 'src/ui/message_box.c', 'src/ui/notice.c', 'src/ui/codeplug_text.c',
              'src/ui/text/text.c', 'src/ui/text/text_en.c', 'src/ui/text/text_keys.c', 'src/app/text_entry.c',
@@ -35,7 +43,8 @@ EDITORS = CProgram(
               'src/freertos/include', 'src/freertos/portable/CK803'),
     # unused parameters: channel_details.c change() and quick_menu.c row_empty() keep theirs;
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
-    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths'),
+    # aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* enum (unsigned to gcc)
+    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-Wno-sign-compare', '-Wno-type-limits'),
 )
 
 CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_ok_unchanged', 'cd_colour_code', 'cd_squelch',
@@ -84,4 +93,47 @@ CONTACTS = ('ct_list', 'ct_select_tx', 'ct_delete', 'ct_delete_clamps', 'ct_quic
 
 @pytest.mark.parametrize('scenario', CONTACTS)
 def test_contacts(check_c, scenario):
+    check_c(EDITORS, args=(scenario,))
+
+
+OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
+           'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',
+           'op_main_menu_keys', 'op_quick_ids')
+
+
+@pytest.mark.parametrize('scenario', OPTIONS)
+def test_options(check_c, scenario):
+    check_c(EDITORS, args=(scenario,))
+
+
+PIN_LOCK = ('pl_set_boot', 'pl_set_cancel', 'pl_set_flash_fails', 'pl_boot_tries', 'pl_boot_wait_again',
+            'pl_lock_plain', 'pl_lock_with_pin', 'pl_lock_at_start')
+PIN_LOCK_BUGS = (
+    pytest.param('pl_set_back', marks=pytest.mark.xfail(
+        strict=True, reason='pin_screen.c handle(): Back closes the page on the key press, so its release reaches the '
+                            'screen under it: the options list goes back too (or cancels its changes)')),
+    pytest.param('pl_boot_wrong_wraps', marks=pytest.mark.xfail(
+        strict=True, reason='pin_screen.c: the wrong PIN count is a uint8_t; after 255 wrong tries (about 2 h of '
+                            '30 s waits) it wraps to 0 and the next 4 go through without a wait')),
+)
+
+
+@pytest.mark.parametrize('scenario', PIN_LOCK + PIN_LOCK_BUGS)
+def test_pin_lock(check_c, scenario):
+    check_c(EDITORS, args=(scenario,))
+
+
+KEYS_HEARD = ('ks_capture', 'ks_refused', 'ks_long_and_side', 'ks_defaults', 'ks_power_off', 'lh_rows',
+              'lh_moves_and_tx', 'lh_clear')
+
+
+KEYS_HEARD_BUGS = (
+    pytest.param('ks_refused_beeps', marks=pytest.mark.xfail(
+        strict=True, reason='key_settings.c: the error for a refused PTT or a side key held alone is set with '
+                            'ui_key_beep(), which ui.c plays on a short release only: it is heard on the next key')),
+)
+
+
+@pytest.mark.parametrize('scenario', KEYS_HEARD + KEYS_HEARD_BUGS)
+def test_keys_heard(check_c, scenario):
     check_c(EDITORS, args=(scenario,))

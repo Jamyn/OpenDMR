@@ -1,0 +1,817 @@
+// The Options lists (src/app/sound_options.c, general_options.c, radio_options.c, aprs_options.c, and the display
+// options and main menu of menus.c) on the real list screen, with OK / Cancel through the firmware's own copy
+// (config_snapshot.c). Every value the lists can reach is checked against the ranges settings.c keeps at power on
+// (check_ranges(): a value outside them is put back to its default, so the menu's setting would be lost at the next
+// start). The APRS fields are read back with aprs.c read_settings()'s layout, written out here.
+#include <stddef.h>
+#include <stdlib.h>
+
+#include "harness.h"
+#include "settings_fakes.h"
+
+#include "config_snapshot.h"
+#include "extra_options.h"
+#include "gps.h"
+#include "list_screen.h"
+#include "lock_screen.h"
+#include "menus.h"
+#include "message_box.h"
+#include "number_entry.h"
+#include "options.h"
+#include "security.h"
+#include "settings.h"
+#include "theme.h"
+
+/* ---- the list on top ---- */
+
+static char described[256];
+
+static const char *field(const char *key)
+{
+    static char out[96];
+    size_t n = strlen(key);
+
+    out[0] = '\0';
+    if (!ui_list_describe(described, sizeof(described))) {
+        return out;
+    }
+    for (const char *line = described; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t length = end ? (size_t)(end - line) : strlen(line);
+
+        if ((length > n) && (strncmp(line, key, n) == 0) && (line[n] == '=')) {
+            snprintf(out, sizeof(out), "%.*s", (int)(length - n - 1), line + n + 1);
+            break;
+        }
+        line += length + (end ? 1 : 0);
+    }
+    return out;
+}
+
+static const char *row(void) { return field("row"); }
+static const char *value(void) { return field("value"); }
+
+static void open_list(const ui_list_t *l)
+{
+    ui_push(&list_screen, (void *)l);
+}
+
+// DOWN until the row named label is selected; false (and a failure) when the list has none
+static bool go(text_id_t label)
+{
+    int count = atoi(field("count"));
+
+    for (int i = 0; i <= count; i++) {
+        if (strcmp(row(), text(label)) == 0) {
+            return true;
+        }
+        tap(UI_KEY_DOWN);
+    }
+    printf("FAIL no row \"%s\" in %s\n", text(label), field("title"));
+    failures++;
+    return false;
+}
+
+static void right(int n)
+{
+    for (int i = 0; i < n; i++) {
+        tap(UI_KEY_RIGHT);
+    }
+}
+
+static void left(int n)
+{
+    for (int i = 0; i < n; i++) {
+        tap(UI_KEY_LEFT);
+    }
+}
+
+static void check_value(text_id_t label, const char *want)
+{
+    char what[96];
+
+    if (go(label)) {
+        snprintf(what, sizeof(what), "%s shown", text(label));
+        check_str(what, value(), want);
+    }
+}
+
+/* ---- settings.c check_ranges(), the fields these lists change ---- */
+
+#define IN(v, lo, hi) (((v) >= (lo)) && ((v) <= (hi)))
+
+static const char *out_of_range(void)
+{
+    const settings_t *s = &settings;
+    uint32_t p0 = s->aprs_beaconing_settings_part1[0], p1 = s->aprs_beaconing_settings_part1[1];
+    uint16_t p2 = s->aprs_beaconing_settings_part2;
+    static const struct {
+        const char *name;
+        long low, high;
+        int offset, size;
+    } fields[] = {
+#define F(f, lo, hi) {#f, lo, hi, (int)offsetof(settings_t, f), (int)sizeof(((settings_t *)0)->f)}
+        F(user_power, 0, 4100),         F(tx_power_level, 0, 9),       F(tx_timeout_beep_x5_secs, 0, 4),
+        F(beep_volume_divider, 0, 10),  F(mic_gain_dmr, 0, 20),        F(mic_gain_fm, 0, 31),
+        F(backlight_mode, 0, 3),        F(backlight_timeout, 0, 30),   F(display_backlight_percentage_off, 0, 100),
+        F(tx_freq_limited, 0, 2),       F(scan_mode_pause, 0, 2),      F(scan_delay, 0, 30),
+        F(dmr_rx_agc, 0, 8),            F(hotspot_type, 0, 2),         F(scan_step_time, 0, 15),
+        F(dmr_capture_timeout, 2, 90),  F(private_calls, 0, 2),        F(vox_threshold, 0, 13),
+        F(vox_tail_units, 1, 10),       F(audio_prompt_mode, 0, 2),    F(eco_level, 0, 5),
+        F(apo, 0, 6),                   F(keypad_timer_long, 1, 90),   F(keypad_timer_repeat, 1, 90),
+        F(autolock_timer, 0, 30),       F(gps, 0, 3),                  F(beep_options, 0, 0x1F),
+#undef F
+    };
+
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        const uint8_t *at = (const uint8_t *)s + fields[i].offset;
+        long v = (fields[i].size == 1) ? (long)*at : (long)*(const uint16_t *)at;
+
+        if ((fields[i].size == 1) && (fields[i].offset == (int)offsetof(settings_t, display_backlight_percentage_off))) {
+            v = (int8_t)*at;
+        }
+        if (!IN(v, fields[i].low, fields[i].high)) {
+            static char why[64];
+            snprintf(why, sizeof(why), "%s = %ld", fields[i].name, v);
+            return why;
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        if (!IN(s->display_backlight_percentage[i], 0, 100)) {
+            return "display_backlight_percentage";
+        }
+    }
+    for (int band = 0; band < SETTINGS_SQUELCH_BANDS; band++) {
+        if (!IN(s->squelch_defaults[band], 1, 21)) {
+            return "squelch_defaults";
+        }
+    }
+    if ((s->battery_calibration & 0x0F) > 10) {
+        return "battery_calibration";
+    }
+    if (!IN(s->timezone & 0x7F, 64 - 48, 64 + 56)) {
+        return "timezone";
+    }
+    if (!(IN((p0 >> 29) & 7, 0, 4) && IN((p0 >> 24) & 0x1F, 0, 30) && IN((p0 >> 16) & 0xFF, 0, 180) &&
+          IN(p0 & 0xFF, 0, 180) && IN((p1 >> 14) & 0x7F, 0, 100) && IN((p1 >> 7) & 0x7F, 0, 90) &&
+          IN(p1 & 0x7F, 0, 90) && IN(p2 & 0x0F, 0, 9))) {
+        return "aprs_beaconing_settings";
+    }
+    if (s->bitfield_options & ~0x07FFFFFFUL) {
+        return "bitfield_options";
+    }
+    return NULL;
+}
+
+/* ---- a radio's settings as settings.c's defaults leave them (the fields these lists show) ---- */
+
+static void baseline(void)
+{
+    settings.audio_prompt_mode = 1; // beep
+    settings.beep_volume_divider = 2;
+    settings.tx_timeout_beep_x5_secs = 2;
+    settings.beep_options = 0;
+    settings.mic_gain_dmr = 16;
+    settings.mic_gain_fm = 26;
+    settings.vox_threshold = 0;
+    settings.vox_tail_units = 2;
+    settings.dmr_rx_agc = 0;
+    settings.keypad_timer_long = 10;
+    settings.keypad_timer_repeat = 3;
+    settings.autolock_timer = 0;
+    settings.battery_calibration = 5;
+    settings.eco_level = 1;
+    settings.apo = 0;
+    settings.gps = GPS_MODE_OFF;
+    settings.tx_freq_limited = 1;
+    settings.dmr_capture_timeout = 10;
+    settings.scan_delay = 5;
+    settings.scan_step_time = 0;
+    settings.scan_mode_pause = 0;
+    for (int band = 0; band < SETTINGS_SQUELCH_BANDS; band++) {
+        settings.squelch_defaults[band] = 11;
+    }
+    settings.private_calls = 1;
+    settings.tx_power_level = 4;
+    settings.user_power = 4100;
+    settings.display_backlight_percentage[0] = 100;
+    settings.display_backlight_percentage[1] = 50;
+    settings.display_backlight_percentage_off = 10;
+    settings.backlight_timeout = 5;
+    settings.timezone = 64;
+    settings.aprs_beaconing_settings_part1[0] = (3u << 29) | (5u << 24) | (60u << 16) | (28u << 8) | 30u;
+    settings.aprs_beaconing_settings_part1[1] = (30u << 14) | (90u << 7) | 28u;
+    settings.aprs_beaconing_settings_part2 = (uint16_t)((0x02u << 4) | 4u);
+    config_snapshot_init();
+    security_load();
+}
+
+/* ---- scenarios ---- */
+
+// The rows in order, each value as it reads with the defaults
+static void sound_rows(void)
+{
+    static const struct {
+        text_id_t label;
+        const char *value;
+    } rows[] = {
+        {TEXT_TIMEOUT_BEEP, "10s"}, {TEXT_BEEP_VOLUME, "0dB"},     {TEXT_DMR_BEEP, NULL},
+        {TEXT_RX_BEEP, NULL},       {TEXT_FM_TX_TONES, NULL},      {TEXT_DMR_MIC_GAIN, "16dB"},
+        {TEXT_FM_MIC_GAIN, "26"},   {TEXT_VOX_THRESHOLD, "0"},     {TEXT_VOX_TAIL, NULL},
+        {TEXT_AUDIO_PROMPT, NULL},  {TEXT_DMR_RX_AGC, NULL},
+    };
+
+    baseline();
+    open_list(&sound_options);
+    check_int("sound options: rows", atoi(field("count")), (int)(sizeof(rows) / sizeof(rows[0])));
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        char what[64];
+
+        snprintf(what, sizeof(what), "sound row %u", (unsigned)i);
+        check_str(what, row(), text(rows[i].label));
+        if (rows[i].value) {
+            check_str(text(rows[i].label), value(), rows[i].value);
+        }
+        tap(UI_KEY_DOWN);
+    }
+    check_value(TEXT_DMR_BEEP, text(TEXT_NONE));
+    check_value(TEXT_VOX_TAIL, text(TEXT_N_A));
+    check_value(TEXT_AUDIO_PROMPT, text(TEXT_BEEP));
+    check_value(TEXT_DMR_RX_AGC, text(TEXT_OFF));
+    check_int("nothing saved by looking", fake_settings_saves, 0);
+}
+
+// Silent: the beep rows show N/A and do not change
+static void sound_silent(void)
+{
+    static const text_id_t beeps[] = {TEXT_TIMEOUT_BEEP, TEXT_BEEP_VOLUME, TEXT_DMR_BEEP, TEXT_RX_BEEP};
+    settings_t before;
+
+    baseline();
+    settings.audio_prompt_mode = 0;
+    before = settings;
+    open_list(&sound_options);
+    for (size_t i = 0; i < sizeof(beeps) / sizeof(beeps[0]); i++) {
+        check_value(beeps[i], text(TEXT_N_A));
+        right(2);
+        left(1);
+    }
+    check("silent: the beep settings unchanged",
+          (settings.tx_timeout_beep_x5_secs == before.tx_timeout_beep_x5_secs) &&
+              (settings.beep_volume_divider == before.beep_volume_divider) &&
+              (settings.beep_options == before.beep_options));
+}
+
+// The six receive beeps (#165) and their bits: carrier 0x04, talker 0x08, talker at its start too 0x10; the transmit
+// beep's two bits kept
+static void rx_beep(void)
+{
+    static const struct {
+        text_id_t name;
+        uint8_t bits;
+    } beeps[] = {{TEXT_NONE, 0x00}, {TEXT_CARRIER, 0x04}, {TEXT_TALKER, 0x08}, {TEXT_TALKER_BOTH_ENDS, 0x18},
+                 {TEXT_BOTH, 0x0C}, {TEXT_ALL, 0x1C}};
+
+    baseline();
+    settings.beep_options = 0x03; // the transmit beep: both
+    open_list(&sound_options);
+    go(TEXT_RX_BEEP);
+    for (size_t i = 0; i < 6; i++) {
+        char what[64];
+
+        snprintf(what, sizeof(what), "receive beep %u", (unsigned)i);
+        check_str(what, value(), text(beeps[i].name));
+        check_int(what, settings.beep_options, beeps[i].bits | 0x03);
+        tap(UI_KEY_RIGHT);
+    }
+    check_str("past the last: all", value(), text(TEXT_ALL));
+    left(6);
+    check_int("back to none", settings.beep_options, 0x03);
+    // carrier with the talker-start bit left over (a radio set by hand): carrier, and the bit dropped by a change
+    settings.beep_options = 0x14;
+    check_str("carrier + stray start bit", value(), text(TEXT_CARRIER));
+    tap(UI_KEY_RIGHT);
+    check_int("talker, the stray bit gone", settings.beep_options, 0x08);
+    go(TEXT_DMR_BEEP);
+    check_str("transmit beep untouched by the receive beep", value(), text(TEXT_NONE));
+}
+
+// The VOX: from off up to 13, down to 1 (off only as the default); the tail 0.5 - 5 s, N/A while off
+static void vox(void)
+{
+    baseline();
+    open_list(&sound_options);
+    check_value(TEXT_VOX_TAIL, text(TEXT_N_A));
+    go(TEXT_VOX_THRESHOLD);
+    tap(UI_KEY_LEFT);
+    check_int("off: LEFT keeps it off", settings.vox_threshold, 0);
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT from off: 1", value(), "1");
+    right(20);
+    check_int("up to 13", settings.vox_threshold, 13);
+    left(20);
+    check_int("down to 1, never off", settings.vox_threshold, 1);
+    check_value(TEXT_VOX_TAIL, "1.0s");
+    left(5);
+    check_str("tail at least 0.5 s", value(), "0.5s");
+    right(20);
+    check_str("tail at most 5 s", value(), "5.0s");
+    check_int("tail units", settings.vox_tail_units, 10);
+}
+
+// The audio prompt: up to "no keys" (the voice levels need data not loaded); a voice level stored by the main firmware
+// stays shown and goes down from where it is
+static void prompt(void)
+{
+    baseline();
+    settings.audio_prompt_mode = 0;
+    open_list(&sound_options);
+    go(TEXT_AUDIO_PROMPT);
+    check_str("silent", value(), text(TEXT_SILENT));
+    right(5);
+    check_str("up to no keys", value(), text(TEXT_NO_KEYS));
+    check_int("mode 2", settings.audio_prompt_mode, 2);
+    settings.audio_prompt_mode = 4;
+    check_str("a voice level stored: shown", value(), text(TEXT_VOICE_PROMPT_LEVEL_2));
+    tap(UI_KEY_RIGHT);
+    check_int("not up from it", settings.audio_prompt_mode, 4);
+    tap(UI_KEY_LEFT);
+    check_int("down from it", settings.audio_prompt_mode, 3);
+    settings.audio_prompt_mode = 9;
+    check_str("out of range: ?", value(), "?");
+    tap(UI_KEY_LEFT);
+    check_int("down from out of range: the last voice level", settings.audio_prompt_mode, 5);
+}
+
+// The FM transmit tones: each pattern heard as it is chosen, saved when the list is left, put back by Cancel
+static void tx_tones(void)
+{
+    baseline();
+    open_list(&sound_options);
+    go(TEXT_FM_TX_TONES);
+    tap(UI_KEY_GREEN);
+    check_str("the FM TX tones list", field("title"), text(TEXT_FM_TX_TONES));
+    check_str("air start off", value(), text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check_str("air start: beep", value(), text(TEXT_TONE_BEEP));
+    check("the beep heard", (fake_tone_tries == 1) && (fake_tx_tones_changed == 1));
+    right(10);
+    check_str("the last pattern: K", value(), text(TEXT_TONE_MORSE_K));
+    go(TEXT_AIR_LEVEL);
+    right(30);
+    check_int("air level at most its maximum", sound_tx_tones.air_level, SOUND_TX_TONE_LEVEL_MAX);
+    left(30);
+    check_int("air level at least 1", sound_tx_tones.air_level, 1);
+    go(TEXT_LOCAL_VOLUME);
+    tap(UI_KEY_RIGHT);
+    check_str("local volume up: +3 dB", value(), "3dB");
+    go(TEXT_MDC1200);
+    right(5);
+    check_str("MDC1200 both", value(), text(TEXT_BOTH));
+    go(TEXT_TAIL);
+    right(5);
+    check_str("tail 55 Hz", value(), text(TEXT_TAIL_55HZ));
+    int saves = fake_tx_tones_saves;
+    tap(UI_KEY_GREEN); // OK
+    check("OK: saved when left", fake_tx_tones_saves > saves);
+    check("OK: kept", (sound_tx_tones.air_start == SOUND_TX_TONE_PATTERNS - 1) &&
+                          (sound_tx_tones.mdc1200 == SOUND_MDC1200_MODES - 1));
+
+    // again, then Cancel: all as before
+    sound_tx_tones_t before = sound_tx_tones;
+    go(TEXT_FM_TX_TONES);
+    tap(UI_KEY_GREEN);
+    go(TEXT_AIR_START);
+    left(10);
+    go(TEXT_TAIL);
+    left(5);
+    tap(UI_KEY_RED); // Cancel
+    check("Cancel: the tones put back", memcmp(&before, &sound_tx_tones, sizeof(before)) == 0);
+    check_str("Cancel: back in the sound options", field("title"), text(TEXT_SOUND_OPTIONS));
+}
+
+// OK keeps and saves; Cancel puts every change back, the extra options and the PIN flags too; held: home as well
+static void cancel_and_ok(void)
+{
+    baseline();
+    settings_t before = settings;
+    uint32_t extra_before = fake_extra_bits;
+
+    open_list(&sound_options);
+    go(TEXT_BEEP_VOLUME);
+    check_str("the soft keys before a change: Back", soft_right(), (screen(), text(TEXT_UI_BACK)));
+    right(2);
+    screen();
+    check_str("after a change: OK", soft_left(), text(TEXT_UI_OK));
+    check_str("after a change: Cancel", soft_right(), text(TEXT_UI_CANCEL));
+    go(TEXT_DMR_MIC_GAIN);
+    left(3);
+    tap(UI_KEY_RED);
+    check("Cancel: the settings as before", memcmp(&before, &settings, sizeof(settings)) == 0);
+    check("Cancel: back to the screen under", ui_top_screen() == &fake_home);
+
+    open_list(menus_quick_item(9)->target);
+    check_str("quick menu 9: the display options", field("title"), text(TEXT_DISPLAY_OPTIONS));
+    go(TEXT_CALLER_PLACE);
+    tap(UI_KEY_LEFT);
+    check("caller place off: the extra bit", fake_extra_bits & EXTRA_OPTION_HIDE_CALLER_PLACE);
+    hold(UI_KEY_RED);
+    check("Cancel held: home", ui_top_screen() == &fake_home);
+    check_int("Cancel: the extra options put back", fake_extra_bits, extra_before);
+
+    open_list(&general_options);
+    go(TEXT_KEY_LONG);
+    right(5);
+    int saves = fake_settings_saves;
+    tap(UI_KEY_GREEN);
+    check_int("OK: key long kept", settings.keypad_timer_long, 15);
+    check("OK: saved", fake_settings_saves > saves);
+    check("OK: back", ui_top_screen() == &fake_home);
+}
+
+static void general_values(void)
+{
+    baseline();
+    open_list(&general_options);
+    check_value(TEXT_KEY_LONG, "1.0s");
+    left(20);
+    check_str("key long at least 0.1 s (never 0)", value(), "0.1s");
+    right(200);
+    check_str("key long at most 9 s", value(), "9.0s");
+    check_value(TEXT_AUTO_LOCK, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check_str("auto lock 30 s", value(), "0.5min");
+    right(100);
+    check_str("auto lock 15 min", value(), "15min");
+    check_value(TEXT_HOTSPOT_MODE, text(TEXT_OFF));
+    right(1);
+    check_str("hotspot MMDVM", value(), "MMDVM");
+    right(5);
+    check_str("hotspot BlueDV", value(), "BlueDV");
+    check_value(TEXT_BATTERY_CALIBRATION, " 0.0V");
+    settings.battery_calibration = 0xA5; // the upper bits are another setting's
+    left(10);
+    check_str("battery -0.5 V", value(), "-0.5V");
+    check_int("upper 4 bits kept", settings.battery_calibration & 0xF0, 0xA0);
+    right(20);
+    check_str("battery +0.5 V", value(), "+0.5V");
+    check_value(TEXT_SATELLITE_SHORT, text(TEXT_MANUAL));
+    tap(UI_KEY_RIGHT);
+    check("satellite auto", settings.bitfield_options & SETTINGS_BIT_SATELLITE_AUTO);
+    check_value(TEXT_SAFE_POWER_ON, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check("safe power on", settings.bitfield_options & SETTINGS_BIT_SAFE_POWER_ON);
+    check_value(TEXT_MENU_PLACES, text(TEXT_OFF));
+    check_value(TEXT_CHANGE_PIN, text(TEXT_NONE));
+    go(TEXT_USER_DMR_ID);
+    tap(UI_KEY_GREEN);
+    check("with changes waiting the left key is OK, not the number entry", ui_top_screen() == &fake_home);
+    open_list(&general_options);
+    go(TEXT_USER_DMR_ID);
+    tap(UI_KEY_GREEN);
+    check("own DMR ID: the number entry", ui_top_screen() == &number_entry_screen);
+}
+
+// Auto power off: 0, 30, 60, 90, 120, 180 min (150 skipped both ways); with RF only when on
+static void apo(void)
+{
+    static const char *const up[] = {"30", "60", "90", "120", "180", "180"};
+
+    baseline();
+    open_list(&general_options);
+    check_value(TEXT_APO_WITH_RF, text(TEXT_N_A));
+    tap(UI_KEY_RIGHT);
+    check("with RF not set while off", !(settings.bitfield_options & SETTINGS_BIT_APO_WITH_RF));
+    check_value(TEXT_AUTO_POWER_OFF, text(TEXT_NO));
+    for (int i = 0; i < 6; i++) {
+        char what[32];
+
+        tap(UI_KEY_RIGHT);
+        snprintf(what, sizeof(what), "auto power off step %d", i + 1);
+        check_str(what, value(), up[i]);
+    }
+    tap(UI_KEY_LEFT);
+    check_str("down from 180: 120", value(), "120");
+    check_value(TEXT_APO_WITH_RF, text(TEXT_NO));
+    tap(UI_KEY_RIGHT);
+    check_str("with RF yes", value(), text(TEXT_YES));
+}
+
+// GPS: off / on / NMEA, the module powered with it; not detected counts as off; a value past NMEA is not changed
+static void gps_modes(void)
+{
+    baseline();
+    settings.gps = GPS_MODE_NOT_DETECTED;
+    open_list(&general_options);
+    check_value(TEXT_GPS, text(TEXT_NONE));
+    tap(UI_KEY_RIGHT);
+    check_str("not detected, RIGHT: on", value(), text(TEXT_ON));
+    check("powered", fake_gps_on && (fake_gps_enables == 1));
+    tap(UI_KEY_RIGHT);
+    check_str("NMEA", value(), "NMEA");
+    left(5);
+    check_str("down to off", value(), text(TEXT_OFF));
+    check("unpowered", !fake_gps_on);
+    settings.gps = 7;
+    int enables = fake_gps_enables;
+    tap(UI_KEY_LEFT);
+    check("a value past NMEA: not changed", (settings.gps == 7) && (fake_gps_enables == enables));
+    settings.gps = GPS_MODE_OFF;
+    tap(UI_KEY_RED); // Cancel: as at the first change
+    check_int("Cancel: not detected again", settings.gps, GPS_MODE_NOT_DETECTED);
+}
+
+static void radio_values(void)
+{
+    baseline();
+    open_list(&radio_options);
+    check_value(TEXT_BAND_LIMITS, text(TEXT_ON));
+    tap(UI_KEY_RIGHT);
+    check_str("band limits CPS", value(), "CPS");
+    check_value(TEXT_SCAN_DWELL_TIME, "30ms");
+    right(30);
+    check_str("dwell 16 timeslots", value(), "480ms");
+    check_value(TEXT_SQUELCH_220, "50%");
+    left(30);
+    check_str("squelch 0 %", value(), "0%");
+    right(30);
+    check_str("squelch 100 %", value(), "100%");
+    check("the other bands untouched", (settings.squelch_defaults[0] == 11) && (settings.squelch_defaults[2] == 11));
+    check_value(TEXT_USER_POWER, "4100");
+    tap(UI_KEY_RIGHT);
+    check_str("user power at most 4100", value(), "4100");
+    tap(UI_KEY_LEFT);
+    check_str("user power -100", value(), "4000");
+    sk2_tap(UI_KEY_LEFT);
+    check_str("SK2: -10", value(), "3990");
+    left(60);
+    check_str("user power at least 0", value(), "0");
+    check_value(TEXT_DMR_CRC, text(TEXT_ON));
+    tap(UI_KEY_LEFT);
+    check("DMR CRC off: the ignore bit set", settings.bitfield_options & SETTINGS_BIT_DMR_CRC_IGNORED);
+    check_value(TEXT_PRIVATE_CALL_HANDLING, text(TEXT_ON));
+    right(5);
+    check_str("private calls PTT", value(), text(TEXT_PTT));
+    go(TEXT_DEFAULT_POWER);
+    right(20);
+    check_int("default power at most the user level", settings.tx_power_level, 9);
+}
+
+// Power to all: asked first; No changes nothing; Yes writes the default power + 1 into the channels and the VFOs
+static void power_to_all(void)
+{
+    baseline();
+    settings.tx_power_level = 2;
+    open_list(&radio_options);
+    go(TEXT_POWER_TO_ALL);
+    flash_snapshot();
+    tap(UI_KEY_GREEN);
+    screen();
+    check("asked", screen_has(text(TEXT_POWER_TO_ALL_ASK)));
+    tap(UI_KEY_RED); // No
+    int count = 0;
+    check("No: the flash unchanged", flash_changed_only(0, 0, &count) && (count == 0));
+    check_int("No: the VFOs untouched", fake_vfo_power, -1);
+    go(TEXT_POWER_TO_ALL);
+    tap(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN); // Yes
+    check_int("Yes: the VFOs take level 3", fake_vfo_power, 3);
+    check_int("Yes: the channel screen's own power forgotten", fake_channel_power_forgets, 1);
+    codeplug_channel_t c;
+    codeplug_get_channel(1, &c);
+    check_int("Yes: channel 1 at level 3", c.libre_dmr_power, 3);
+    char done[48];
+    snprintf(done, sizeof(done), "%s %d", text(TEXT_POWER_TO_ALL_DONE), 3); // the fixture's 3 channels
+    screen();
+    check("the count shown", screen_has(done));
+}
+
+// The APRS fields where aprs.c reads them (p0: mode 31..29, low speed 28..24, fast rate 23..16, turn slope 15..8,
+// turn time 7..0; p1: slow rate 20..14, high speed 13..7, turn angle 6..0; p2: state 11..4, interval 3..0)
+static void aprs_fields(void)
+{
+    baseline();
+    open_list(&aprs_options);
+    check_value(TEXT_MODE, text(TEXT_AUTO));
+    right(5);
+    check_int("mode smart (4) at p0 bits 31..29", settings.aprs_beaconing_settings_part1[0] >> 29, 4);
+    check_value(TEXT_LOCATION, text(TEXT_APRS_CHANNEL));
+    tap(UI_KEY_RIGHT);
+    check_str("location GPS", value(), text(TEXT_GPS));
+    check_int("state: GPS bit, not the channel's", (settings.aprs_beaconing_settings_part2 >> 4) & 0x06, 0x04);
+    check_value(TEXT_APRS_INTERVAL, "3min");
+    left(10);
+    check_str("interval 12 s", value(), "0.2min");
+    right(20);
+    check_str("interval 60 min", value(), "60min");
+    check_int("interval index 9 at p2 bits 3..0", settings.aprs_beaconing_settings_part2 & 0x0F, 9);
+    check_value(TEXT_APRS_DECAY, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check_int("decay bit 0x08 of the state", (settings.aprs_beaconing_settings_part2 >> 4) & 0x08, 0x08);
+    check_value(TEXT_APRS_COMPRESS, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check_int("compressed bit 0x10 of the state", (settings.aprs_beaconing_settings_part2 >> 4) & 0x10, 0x10);
+    check_value(TEXT_APRS_SLOW_RATE, "30min");
+    sk2_tap(UI_KEY_RIGHT);
+    check_int("slow rate +10 with SK2, p1 bits 20..14", (settings.aprs_beaconing_settings_part1[1] >> 14) & 0x7F, 40);
+    right(100);
+    check_str("slow rate 100 min", value(), "100min");
+    check_value(TEXT_APRS_FAST_RATE, "60s");
+    left(100);
+    check_int("fast rate 10 s, p0 bits 23..16", (settings.aprs_beaconing_settings_part1[0] >> 16) & 0xFF, 10);
+    check_value(TEXT_APRS_LOW_SPEED, "5km/h");
+    right(40);
+    check_int("low speed 30, p0 bits 28..24", (settings.aprs_beaconing_settings_part1[0] >> 24) & 0x1F, 30);
+    check_value(TEXT_APRS_HIGH_SPEED, "90km/h");
+    left(100);
+    check_int("high speed 2, p1 bits 13..7", (settings.aprs_beaconing_settings_part1[1] >> 7) & 0x7F, 2);
+    check_value(TEXT_APRS_TURN_ANGLE, "28\xC2\xB0");
+    right(100);
+    check_int("turn angle 90, p1 bits 6..0", settings.aprs_beaconing_settings_part1[1] & 0x7F, 90);
+    check_value(TEXT_APRS_TURN_SLOPE, "280\xC2\xB0/v");
+    right(300);
+    check_int("turn slope 255, p0 bits 15..8", (settings.aprs_beaconing_settings_part1[0] >> 8) & 0xFF, 255);
+    check_value(TEXT_APRS_TURN_TIME, "30s");
+    right(300);
+    check_int("turn time 180, p0 bits 7..0", settings.aprs_beaconing_settings_part1[0] & 0xFF, 180);
+    check("mode still smart after the other fields", (settings.aprs_beaconing_settings_part1[0] >> 29) == 4);
+    check_value(TEXT_APRS_SEND_VIA, "AFSK");
+    right(5);
+    check_str("send via both", value(), text(TEXT_BOTH));
+    check("send via in our block", (fake_aprs_via == APRS_VIA_BOTH) && (fake_extra_saves > 0));
+    check_value(TEXT_APRS_GATEWAY, "222999");
+    tap(UI_KEY_GREEN); // OK (the left key is OK while changes wait), back
+    open_list(&aprs_options);
+    go(TEXT_APRS_SEND_NOW);
+    check_str("send now: OK", value(), text(TEXT_UI_OK));
+    tap(UI_KEY_GREEN);
+    check_int("send now: a beacon asked for", fake_aprs_sends, 1);
+}
+
+// The display options: the "off" brightness under the day and night ones; the time zone in hours, quarters with SK2,
+// -12 to +14; the frequencies hidden off / dual watch / all in one write; the theme and the language around
+static void display(void)
+{
+    baseline();
+    open_list(menus_quick_item(9)->target);
+    go(TEXT_BRIGHTNESS_NIGHT);
+    left(30); // 10 % steps down to 10 %, then 1 %
+    check_str("night 1 %", value(), "1%");
+    check_int("off under it: 0", settings.display_backlight_percentage_off, 0);
+    check("the brightness applied", fake_brightness_applied > 0);
+    check_value(TEXT_BRIGHTNESS_OFF, "0%");
+    right(3);
+    check_int("off stays under night", settings.display_backlight_percentage_off, 0);
+    check_value(TEXT_TIMEZONE, "+0:00");
+    tap(UI_KEY_RIGHT);
+    check_str("+1 h", value(), "+1:00");
+    sk2_tap(UI_KEY_RIGHT);
+    check_str("+1:15 with SK2", value(), "+1:15");
+    right(30);
+    check_str("+14 h at most", value(), "+14:00");
+    left(60);
+    check_str("-12 h at least", value(), "-12:00");
+    check_value(TEXT_TIME, text(TEXT_UTC));
+    tap(UI_KEY_RIGHT);
+    check("local time bit", settings.timezone & 0x80);
+    check_value(TEXT_TIMEZONE, "-12:00");
+    tap(UI_KEY_RIGHT);
+    check("the zone keeps the local bit", (settings.timezone & 0x80) && ((settings.timezone & 0x7F) == 64 - 44));
+    check_value(TEXT_HIDE_FREQUENCY, text(TEXT_OFF));
+    int saves = fake_extra_saves;
+    tap(UI_KEY_RIGHT);
+    check_str("hide in dual watch", value(), text(TEXT_DUAL_WATCH));
+    tap(UI_KEY_RIGHT);
+    check_str("hide all", value(), text(TEXT_ALL));
+    check("all: bit 4 alone", (fake_extra_bits & (EXTRA_OPTION_HIDE_FREQUENCY | EXTRA_OPTION_HIDE_FREQUENCY_DW)) ==
+                                  EXTRA_OPTION_HIDE_FREQUENCY);
+    check_int("one write a step", fake_extra_saves - saves, 2);
+    check_value(TEXT_AUTO_TIMEZONE, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check("auto time zone bit", fake_extra_bits & EXTRA_OPTION_AUTO_TIMEZONE);
+    check_value(TEXT_THEME, text(TEXT_AUTO));
+    tap(UI_KEY_RIGHT);
+    check("a theme chosen", fake_theme != THEME_ID_AUTO);
+    tap(UI_KEY_RED); // Cancel: the theme back
+    check("Cancel: auto theme again", fake_theme == THEME_ID_AUTO);
+    open_list(menus_quick_item(6)->target);
+    check_str("quick menu 6: the options", field("title"), text(TEXT_OPTIONS));
+    go(TEXT_LANGUAGE_MENU);
+    check_str("English", value(), "English");
+    tap(UI_KEY_LEFT);
+    check_str("LEFT from the first: the last", value(), "Deutsch");
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT from the last: the first", value(), "English");
+}
+
+// Every row of the five lists to its highest and lowest: nothing settings.c would put back at the next power on
+static void ranges(void)
+{
+    const ui_list_t *lists[] = {&sound_options, &general_options, &radio_options, &aprs_options,
+                                menus_quick_item(9)->target};
+
+    baseline();
+    for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); l++) {
+        open_list(lists[l]);
+        int count = atoi(field("count"));
+        for (int i = 0; i < count; i++) {
+            const ui_item_t *item = &lists[l]->items[i];
+            bool pin = (item->label == TEXT_LOCK_PIN) || (item->label == TEXT_BOOT_PIN); // they ask for a PIN
+
+            if (!pin && (item->type != UI_ITEM_LIST) && (item->type != UI_ITEM_SCREEN)) {
+                for (int dir = 0; dir < 2; dir++) {
+                    for (int n = 0; n < 300; n++) {
+                        tap(dir ? UI_KEY_LEFT : UI_KEY_RIGHT);
+                        sk2_tap(dir ? UI_KEY_LEFT : UI_KEY_RIGHT);
+                    }
+                    const char *bad = out_of_range();
+                    if (bad) {
+                        printf("FAIL %s, %s at its %s: %s, out of settings.c's range\n", text(lists[l]->title),
+                               text(item->label), dir ? "lowest" : "highest", bad);
+                        failures++;
+                    }
+                }
+            }
+            tap(UI_KEY_DOWN);
+        }
+        tap(UI_KEY_GREEN); // OK
+        check("each list left after its OK", ui_top_screen() == &fake_home);
+    }
+}
+
+// The main menu: * locks the keypad, # switches the PTT lock
+static void main_menu_keys(void)
+{
+    text_id_t line1 = TEXT_COUNT;
+    const char *line2;
+
+    baseline();
+    open_list(&main_menu);
+    tap(UI_KEY_HASH);
+    check("#: the PTT locked", lock_screen_is_ptt_locked() && !lock_screen_is_keypad_locked());
+    check("#: home, \"Locked\" a moment", (ui_top_screen() == &fake_home) && ui_unit_notice(&line1, &line2) &&
+                                               (line1 == TEXT_LOCKED));
+    tap(UI_KEY_RIGHT); // the bubble goes
+    open_list(&main_menu);
+    tap(UI_KEY_HASH);
+    check("# again: unlocked", !lock_screen_is_ptt_locked());
+    open_list(&main_menu);
+    tap(UI_KEY_RIGHT);
+    tap(UI_KEY_STAR);
+    check("*: the keypad locked", lock_screen_is_keypad_locked());
+    check("home", ui_top_screen() == &fake_home);
+    lock_screen_unlock();
+    tap(UI_KEY_RIGHT);
+    fake_cable_recent = true;
+    open_list(&main_menu);
+    tap(UI_KEY_STAR);
+    check("*: not while the CPS is on the cable", !lock_screen_is_keypad_locked());
+}
+
+// A quick key keeps the main firmware's menu number (menuSystem.h, in the codeplug): each opens the same item, and back
+static void quick_ids(void)
+{
+    static const struct {
+        int menu;
+        text_id_t label;
+    } ids[] = {{1, TEXT_CONTACTS},        {2, TEXT_ZONE},           {3, TEXT_RADIO_INFO},     {4, TEXT_RSSI},
+               {5, TEXT_LAST_HEARD},      {6, TEXT_OPTIONS},        {7, TEXT_GENERAL_OPTIONS}, {8, TEXT_RADIO_OPTIONS},
+               {9, TEXT_DISPLAY_OPTIONS}, {10, TEXT_SOUND_OPTIONS}, {11, TEXT_SATELLITE},     {12, TEXT_GPS},
+               {19, TEXT_CALIBRATION},    {23, TEXT_CHANNEL_DETAILS}, {24, TEXT_FIRMWARE_INFO}, {25, TEXT_APRS_OPTIONS},
+               {26, TEXT_FM_RADIO}};
+    int known = 0;
+
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        const ui_item_t *item = menus_quick_item(ids[i].menu);
+        char what[48];
+
+        snprintf(what, sizeof(what), "quick menu %d", ids[i].menu);
+        check(what, item && (item->label == ids[i].label) && (menus_quick_id(item) == ids[i].menu));
+    }
+    for (int menu = -1; menu < 64; menu++) {
+        known += menus_quick_item(menu) != NULL;
+    }
+    check_int("no other menu number known", known, (int)(sizeof(ids) / sizeof(ids[0])));
+    check_int("an item that is no quick menu", menus_quick_id(&general_options.items[0]), -1);
+}
+
+const scenario_t options_scenarios[] = {
+    {"op_sound_rows", sound_rows},
+    {"op_sound_silent", sound_silent},
+    {"op_rx_beep", rx_beep},
+    {"op_vox", vox},
+    {"op_prompt", prompt},
+    {"op_tx_tones", tx_tones},
+    {"op_cancel_ok", cancel_and_ok},
+    {"op_general", general_values},
+    {"op_apo", apo},
+    {"op_gps", gps_modes},
+    {"op_radio", radio_values},
+    {"op_power_to_all", power_to_all},
+    {"op_aprs_fields", aprs_fields},
+    {"op_display", display},
+    {"op_ranges", ranges},
+    {"op_main_menu_keys", main_menu_keys},
+    {"op_quick_ids", quick_ids},
+    {NULL, NULL},
+};

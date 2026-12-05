@@ -221,6 +221,7 @@ void sound_play(const int16_t *melody) { fake_sound = melody; }
 void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
 static uint32_t now_ms;
 uint32_t systime_get_ms(void) { return now_ms += 10; }
+void fake_advance_ms(uint32_t ms) { now_ms += ms; }
 int battery_percent(void) { return 80; }
 bool battery_is_low(void) { return false; }
 bool datetime_format_local_time(char *buffer, size_t size)
@@ -252,29 +253,56 @@ uint16_t panel_rgb888_to_native(uint32_t rgb888)
 
     return (uint16_t)((c << 8) | (c >> 8));
 }
+// Our own data blocks in RAM (custom_data.c on the flash): a key map saved reads back after a "restart"
+static struct {
+    uint32_t type, length;
+    uint8_t data[512];
+} custom[4];
+int fake_custom_writes;
 uint32_t custom_data_find(uint32_t type, uint32_t *length)
 {
-    (void)type;
+    for (int i = 0; i < 4; i++) {
+        if (custom[i].length && (custom[i].type == type)) {
+            *length = custom[i].length;
+            return 0x1000u + (uint32_t)i;
+        }
+    }
     *length = 0;
     return 0;
 }
 bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
 {
-    (void)type;
-    (void)data;
-    (void)length;
+    for (int i = 0; i < 4; i++) {
+        if (custom[i].length && (custom[i].type == type)) {
+            memcpy(data, custom[i].data, (length < custom[i].length) ? length : custom[i].length);
+            return length <= custom[i].length;
+        }
+    }
     return false;
 }
 bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
 {
-    (void)type;
-    (void)data;
-    (void)length;
+    int slot = -1;
+
+    for (int i = 0; (i < 4) && (slot < 0); i++) {
+        if (!custom[i].length || (custom[i].type == type)) {
+            slot = i;
+        }
+    }
+    if ((slot < 0) || (length == 0) || (length > sizeof(custom[0].data)) || flash_stub_fails) {
+        return false;
+    }
+    custom[slot].type = type;
+    custom[slot].length = length;
+    memcpy(custom[slot].data, data, length);
+    fake_custom_writes++;
     return true;
 }
 
 void fakes_reset(void)
 {
+    memset(custom, 0, sizeof(custom));
+    fake_custom_writes = 0;
     channel_screen_channel = 0;
     vfo_home = false;
     vfo_current = 0;

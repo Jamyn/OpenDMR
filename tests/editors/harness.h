@@ -120,6 +120,8 @@ extern uint8_t fake_ysf_code[CODEPLUG_DTMF_CODE_LENGTH];
 extern char fake_dstar_repeater[16];
 extern int fake_quick_key_contact;
 extern const int16_t *fake_sound; // sound_play() outside the key beeps
+extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
+void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call)
 void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
@@ -131,5 +133,8 @@ extern const scenario_t channel_details_scenarios[];
 extern const scenario_t quick_menu_scenarios[];
 extern const scenario_t number_entry_scenarios[];
 extern const scenario_t contacts_scenarios[];
+extern const scenario_t options_scenarios[];
+extern const scenario_t pin_lock_scenarios[];
+extern const scenario_t keys_heard_scenarios[];
 
 #endif

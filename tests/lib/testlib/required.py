@@ -87,7 +87,8 @@ REQUIRED = {
     'tests/m17/test_m17_rx.py':
         'M17 stream receiver: late entry, damaged LSF, cut-off calls, noise, false syncs, erasures',
     'tests/editors/test_editors.py':
-        'channel details, quick menus, number entry and contacts: what they show and what each save writes',
+        'channel details, quick menus, number entry and contacts: what they show and what each save writes; the Options '
+        'lists, the PIN and lock screens, key settings and last heard',
     'tests/home_screens/test_home_screens.py':
         'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn',
     'tests/position/test_position.py':

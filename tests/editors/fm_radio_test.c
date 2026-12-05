@@ -74,9 +74,20 @@ static void fm_keys(void)
 
     type("1071");
     freq_is("1071: 107.1", 1071);
+    int32_t freq_x = -1, freq_y = -1; // the frequency's place: the digits typed go there (the band's scale has an 88)
+    for (int i = 0; i < shown_count; i++) {
+        if (strcmp(shown[i].text, "107.1") == 0) {
+            freq_x = shown[i].x;
+            freq_y = shown[i].y;
+        }
+    }
     type("88");
     screen();
-    check("typing: the digits shown", screen_has("88_"));
+    bool typed = false;
+    for (int i = 0; i < shown_count; i++) {
+        typed = typed || ((strcmp(shown[i].text, "88") == 0) && (shown[i].x == freq_x) && (shown[i].y == freq_y));
+    }
+    check("typing: the digits shown in the frequency's place, no MHz", typed && !screen_has("MHz"));
     tap(UI_KEY_5);
     freq_is("885: 88.5", 885);
     tap(UI_KEY_2);
@@ -89,7 +100,7 @@ static void fm_keys(void)
     tap(UI_KEY_RED);
     check("RED with digits typed: cleared, still on the radio", on_radio());
     screen();
-    check("the frequency shown again", screen_has("88.5") && !screen_has("10_"));
+    check("the frequency shown again", screen_has("88.5") && screen_has("MHz") && !screen_has("10"));
 
     tap(UI_KEY_HASH);
     check("#: seek up", fake_fm.seeking && fake_fm.seek_up);
@@ -318,13 +329,13 @@ static void fm_shown(void)
     check("45 dBuV: -62 dBm", screen_has("-62 dBm"));
     int lines = 0;
     char joined[160] = "";
-    int top = -1; // the text's first line, then the lines under it (font_roboto17)
+    int top = -1; // the text's first line, then the lines under it (font_roboto17), between the safe margins
     for (int i = 0; i < shown_count; i++) {
         top = ((top < 0) && (strncmp(shown[i].text, "News", 4) == 0)) ? shown[i].y : top;
     }
-    int bottom = top + 3 * font_roboto17.line_height;
+    int bottom = top + 2 * font_roboto17.line_height;
     for (int i = 0; i < shown_count; i++) {
-        if ((top >= 0) && (shown[i].y >= top) && (shown[i].y < bottom) && (shown[i].x == WIDGET_MARGIN) &&
+        if ((top >= 0) && (shown[i].y >= top) && (shown[i].y < bottom) && (shown[i].x == WIDGET_SAFE) &&
             (strcmp(shown[i].text, text(TEXT_UI_FM_HINT)) != 0)) {
             lines++;
             strcat(joined, shown[i].text); // a line broken at a space keeps it
@@ -334,7 +345,7 @@ static void fm_shown(void)
     check("broken at a space, nothing lost", strcmp(joined, fake_fm.text) == 0);
     bool at_spaces = true;
     for (int i = 0, n = 0; i < shown_count; i++) {
-        if ((top >= 0) && (shown[i].y >= top) && (shown[i].y < bottom) && (shown[i].x == WIDGET_MARGIN) &&
+        if ((top >= 0) && (shown[i].y >= top) && (shown[i].y < bottom) && (shown[i].x == WIDGET_SAFE) &&
             (strcmp(shown[i].text, text(TEXT_UI_FM_HINT)) != 0) && (++n < lines)) {
             at_spaces = at_spaces && (shown[i].text[strlen(shown[i].text) - 1] == ' ');
         }

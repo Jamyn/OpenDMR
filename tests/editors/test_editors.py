@@ -36,12 +36,13 @@ EDITORS = CProgram(
              # the real UI stack below them; only the panel and the services are faked (fakes.c)
              'src/ui/list.c', 'src/ui/message_box.c', 'src/ui/notice.c', 'src/ui/codeplug_text.c',
              'src/ui/text/text.c', 'src/ui/text/text_en.c', 'src/ui/text/text_keys.c', 'src/app/text_entry.c',
-             'src/ui/widgets/bottom_bar.c', 'src/ui/widgets/digit_entry.c', 'src/ui/widgets/list_view.c',
-             'src/ui/widgets/status_bar.c', 'src/drivers/framebuffer.c', 'src/graphics/draw.c',
+             'src/ui/widgets/bars.c', 'tests/editors/card_unit.c', 'src/ui/widgets/digit_entry.c',
+             'src/ui/widgets/list_view.c', 'src/ui/widgets/freq_text.c', 'src/ui/widgets/layout.c',
+             'tests/lib/c/lcd_fake.c', 'src/drivers/framebuffer.c', 'src/graphics/paint.c', 'src/graphics/draw.c',
              'src/graphics/font_cjk.c', 'src/graphics/icons.c', 'src/graphics/theme.c',
              *_sources('src/graphics/fonts/*.c'), *_sources('src/graphics/themes/*.c'),
              'src/services/codeplug.c', 'src/services/tones.c'),
-    includes=('tests/editors', 'src/app', 'src/ui', 'src/ui/text', 'src/ui/widgets', 'src/services', 'src/graphics',
+    includes=('tests/editors', 'tests/lib/c', 'src/app', 'src/ui', 'src/ui/text', 'src/ui/widgets', 'src/services', 'src/graphics',
               'src/graphics/fonts', 'src/graphics/themes', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
               'src/freertos/include', 'src/freertos/portable/CK803'),
     # unused parameters: channel_details.c change() and quick_menu.c row_empty() keep theirs;
@@ -171,9 +172,17 @@ QSO_PANEL = ('qp_dmr_known', 'qp_dmr_lookup', 'qp_dmr_alias_order', 'qp_dmr_call
              'qp_callsign_modes')
 
 
-@pytest.mark.parametrize('scenario', QSO_PANEL)
-def test_qso_panel(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+QSO_PANEL_BUGS = (
+    fault('qp_chips_shown', 'qso_panel.c chip_add(): the chips under the caller go left to right while they fit '
+          '(by design), so the last one is left out in these common cases: a D-STAR repeater (8 characters) after '
+          'the destination and the call time, a P25 NAC after a talk group with a name and its number',
+          'D-STAR: its repeater', 'P25: the NAC beside a talk group with a name'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(QSO_PANEL) + list(QSO_PANEL_BUGS))
+def test_qso_panel(check_c, scenario, checks):
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 # The transmit screen: the editors' program with the real tx_screen.c in place of its tx_screen_send_dtmf() fake

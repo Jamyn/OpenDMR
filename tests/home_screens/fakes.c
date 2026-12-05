@@ -7,6 +7,7 @@
 #include "task.h"
 #include "queue.h"
 #include "home_fakes.h"
+#include "cli.h"
 #include "panel.h"
 #include "framebuffer.h"
 #include "radio.h"
@@ -111,71 +112,18 @@ uint32_t systime_get_ms(void)
     return now_ms;
 }
 
-/* The LCD: CASET / RASET / RAMWR decoded into an image of what it shows */
+uint32_t systime_get_us(void) { return now_ms * 1000; } // ui.c's frame time
+void vTaskDelay(TickType_t ticks) { (void)ticks; }      // ui.c's screenshot hold: never asked for here
 
-static uint16_t lcd[FB_HEIGHT][FB_WIDTH];
-static uint8_t lcd_cmd;
-static int lcd_x0, lcd_x1, lcd_y0, lcd_y1, lcd_x, lcd_y;
-static int lcd_byte;
-static uint8_t lcd_low;
-int lcd_pixels;
+/* The LCD (tests/lib/c/lcd_fake.c): each strip's flush */
 
 void panel_bus_take(void) {}
 
 void panel_bus_give(void)
 {
-    shown_frame_done(); // the end of fb_flush()
-}
-
-void panel_write_cmd(uint8_t cmd)
-{
-    lcd_cmd = cmd;
-    lcd_x = lcd_x0;
-    lcd_y = lcd_y0;
-    lcd_byte = 0;
-}
-
-void panel_write_cmd_data(uint8_t cmd, const uint8_t *data, int len)
-{
-    lcd_cmd = cmd;
-    if ((len == 4) && (cmd == PANEL_CMD_CASET)) {
-        lcd_x0 = (data[0] << 8) | data[1];
-        lcd_x1 = (data[2] << 8) | data[3];
-    } else if ((len == 4) && (cmd == PANEL_CMD_RASET)) {
-        lcd_y0 = (data[0] << 8) | data[1];
-        lcd_y1 = (data[2] << 8) | data[3];
+    if (fb_strip_bottom() >= FB_HEIGHT) {
+        shown_frame_done(); // the end of the last strip's fb_flush(): the frame's
     }
-}
-
-void panel_write_data(uint8_t data)
-{
-    if (lcd_cmd != PANEL_CMD_RAMWR) {
-        return;
-    }
-    if (lcd_byte++ % 2 == 0) {
-        lcd_low = data;
-        return;
-    }
-    if ((lcd_y <= lcd_y1) && (lcd_y < FB_HEIGHT) && (lcd_x < FB_WIDTH)) {
-        lcd[lcd_y][lcd_x] = (uint16_t)(lcd_low | (data << 8));
-        lcd_pixels++;
-    }
-    if (++lcd_x > lcd_x1) {
-        lcd_x = lcd_x0;
-        lcd_y++;
-    }
-}
-
-uint16_t panel_rgb888_to_native(uint32_t rgb)
-{
-    uint16_t c = (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
-
-    return (uint16_t)((c >> 8) | (c << 8));
-}
-
-uint16_t lcd_pixel(int32_t x, int32_t y)
-{
-    return lcd[y][x];
 }
 
 /* Custom data (the key map, the scan's skip list): blocks in RAM */
@@ -250,6 +198,11 @@ int radio_band_of(uint32_t frequency) // the settings' squelch defaults: 0 VHF, 
 
 int radio_signal_dbm(void) { return radio_receiving ? -73 : -130; }
 bool radio_is_receiving(void) { return radio_receiving; }
+bool cli_apply_set(codeplug_channel_t *c) // no cable "set" command waiting
+{
+    (void)c;
+    return false;
+}
 bool radio_audio_heard(void) { return radio_audio; }
 bool radio_has_carrier(void) { return radio_carrier; }
 void radio_set_scanning(bool on) { radio_scanning = on; }
@@ -383,14 +336,19 @@ int dstar_via_repeater = -1; // dstar_radio_set_channel(): -1 not called
 void dstar_radio_set_channel(bool via_repeater) { dstar_via_repeater = via_repeater; }
 uint16_t nxdn_id_get(void) { return 1234; }
 
-// The caller panel: who it shows
+// The caller panel: who it shows, in how many frames (drawn once per strip: ui.c)
 char qso_name[48];
 int qso_draws;
 
 static void qso(const char *name)
 {
+    static uint32_t frame;
+
     snprintf(qso_name, sizeof(qso_name), "%s", name);
-    qso_draws++;
+    if (frame != ui_frame()) {
+        qso_draws++;
+    }
+    frame = ui_frame();
 }
 
 void qso_panel_draw(const dmr_call_t *call, const char *name, uint8_t cc, const char *power)

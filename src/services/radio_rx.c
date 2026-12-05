@@ -34,6 +34,7 @@
  * from RAM, from when the FM audio went through the baseband (audio switch low) and bus activity was heard in it.
  */
 
+#include <stdlib.h>
 #include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
@@ -72,6 +73,7 @@
 #define SQUELCH_HOLD_SSB_MS 500
 #define SIGNAL_SAMPLES     10
 #define SIGNAL_MOVE        2 // the shown signal follows the average when it moved this much
+#define SIGNAL_REDRAW_MS   500 // receiving: a UI_DATA_SIGNAL at least this often, the signal moved or not (#344)
 #define RX_END_BEEP_MS     150 // the carrier end beep waits this long, a new carrier in it cancels both
 #define BEEP_RX_CARRIER    0x04 // settings.beep_options
 
@@ -89,6 +91,7 @@ static volatile uint8_t signal_raw = 0;
 static volatile uint8_t noise_raw = 255;
 static uint8_t samples[SIGNAL_SAMPLES];
 static uint8_t sample_index = 0;
+static bool samples_empty = true; // tuned: the next reading fills them all
 static volatile uint8_t signal_shown = 0;
 
 /* Channel facts */
@@ -361,7 +364,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
     // does: switched at each DMR transmission, it put a DC step and a click (to -32000) into the first 100 ms of the
     // capture, sent as a pop at the start of every transmission
     gpio_output(PIN_MIC_MUT, is_analog());
-    memset(samples, 0, sizeof(samples));
+    samples_empty = true;
     signal_shown = 0;
     if (rs.dmr_running && (!rs.has_channel || is_analog())) {
         dmr_leave();
@@ -438,10 +441,21 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
 
 // The shown signal: the average of the last readings, moved only by SIGNAL_MOVE or more (the stock firmware averages
 // too; the raw reading jumps a step or two all the time)
+static TickType_t signal_posted; // the last UI_DATA_SIGNAL of add_sample()
+
 static void RAM_CODE add_sample(uint8_t signal)
 {
     uint32_t sum = 0;
 
+    // after a change of channel: the average from the first reading, not climbing from 0 (a dual watch's path, 135 ms,
+    // never got to half its signal, and each step of the climb was a UI_DATA_SIGNAL: 70 a second)
+    if (samples_empty) {
+        if ((int32_t)(xTaskGetTickCount() - settled_at) < 0) {
+            return; // the reading not settled yet (rx_settle())
+        }
+        samples_empty = false;
+        memset(samples, signal, sizeof(samples));
+    }
     samples[sample_index] = signal;
     sample_index = (uint8_t)((sample_index + 1) % SIGNAL_SAMPLES);
     for (int i = 0; i < SIGNAL_SAMPLES; i++) {
@@ -449,11 +463,16 @@ static void RAM_CODE add_sample(uint8_t signal)
     }
 
     int32_t average = (int32_t)(sum / SIGNAL_SAMPLES);
-    int32_t moved = average - signal_shown;
+    bool moved = abs(average - (int32_t)signal_shown) >= SIGNAL_MOVE;
+    TickType_t now = xTaskGetTickCount();
 
-    if ((moved >= SIGNAL_MOVE) || (moved <= -SIGNAL_MOVE)) {
+    if (moved) {
         signal_shown = (uint8_t)average;
+    }
+    // the signal moved, or something heard on a steady one (a weak signal): the screens drawn, a call's timer moves
+    if (moved || (radio_is_receiving() && ((now - signal_posted) >= pdMS_TO_TICKS(SIGNAL_REDRAW_MS)))) {
         post_signal();
+        signal_posted = now;
     }
 }
 

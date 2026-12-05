@@ -12,17 +12,34 @@ int frames;
 static shown_t drawing[SHOWN_MAX];
 static int drawing_count;
 
+// ui.c draws a frame once per strip (framebuffer.h): a text drawn again at the same place is the same text, once
+static bool drawing_has(int32_t x, int32_t y, const char *text)
+{
+    for (int i = 0; i < drawing_count; i++) {
+        if ((drawing[i].x == x) && (drawing[i].y == y) &&
+            (strncmp(drawing[i].text, text, sizeof(drawing[i].text) - 1) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour)
 {
-    if (drawing_count < SHOWN_MAX) {
+    int32_t end = font_draw_text_real(x, y, text, font, align, colour);
+
+    if ((drawing_count < SHOWN_MAX) && !drawing_has(x, y, text)) {
         drawing[drawing_count].x = x;
         drawing[drawing_count].y = y;
+        drawing[drawing_count].end = end;
+        drawing[drawing_count].bottom = y + font->line_height;
         snprintf(drawing[drawing_count].text, sizeof(drawing[drawing_count].text), "%s", text);
         drawing_count++;
     }
-    return font_draw_text_real(x, y, text, font, align, colour);
+    return end;
 }
 
+// the end of a frame (fakes.c panel_bus_give() after the last strip)
 void shown_frame_done(void)
 {
     memcpy(shown, drawing, sizeof(shown));
@@ -70,4 +87,39 @@ void shown_row(int32_t y, char *out, size_t size)
         last = shown[next].x;
         strncat(out, shown[next].text, size - strlen(out) - 1);
     }
+}
+
+// The text drawn on from at's end, on rows of its own
+static const shown_t *shown_next(const shown_t *at)
+{
+    for (int i = 0; i < shown_count; i++) {
+        if ((shown[i].x == at->end) && (shown[i].y < at->bottom) && (shown[i].bottom > at->y) && (&shown[i] != at)) {
+            return &shown[i];
+        }
+    }
+    return NULL;
+}
+
+void shown_run(const shown_t *first, char *out, size_t size)
+{
+    out[0] = '\0';
+    for (const shown_t *at = first; at; at = shown_next(at)) {
+        strncat(out, at->text, size - strlen(out) - 1);
+    }
+}
+
+bool shown_joined(const char *text)
+{
+    for (int i = 0; i < shown_count; i++) {
+        size_t length = 0;
+
+        for (const shown_t *at = &shown[i]; at && (strncmp(&text[length], at->text, strlen(at->text)) == 0);
+             at = shown_next(at)) {
+            length += strlen(at->text);
+            if (text[length] == '\0') {
+                return true;
+            }
+        }
+    }
+    return false;
 }

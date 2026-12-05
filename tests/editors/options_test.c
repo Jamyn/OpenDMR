@@ -499,9 +499,9 @@ static void apo(void)
     }
     tap(UI_KEY_LEFT);
     check_str("down from 180: 120", value(), "120");
-    check_value(TEXT_APO_WITH_RF, text(TEXT_NO));
+    check_value(TEXT_APO_WITH_RF, text(TEXT_OFF));
     tap(UI_KEY_RIGHT);
-    check_str("with RF yes", value(), text(TEXT_YES));
+    check_str("with RF yes", value(), text(TEXT_ON));
 }
 
 // GPS: off / on / NMEA, the module powered with it; not detected counts as off; a value past NMEA is not changed

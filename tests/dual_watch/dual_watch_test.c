@@ -176,7 +176,7 @@ void vfo_screen_show(void)
 }
 codeplug_channel_t *vfo_screen_vfo(int v) { return &vfos[v & 1]; }
 bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *f) { (void)x, (void)y, (void)f; return vfo_entry; }
-void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const font_t *f, unsigned s, bool tx, int r)
+void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const freq_style_t *f, unsigned s, bool tx, int r)
 {
     (void)x, (void)y, (void)fr, (void)f, (void)s, (void)tx, (void)r;
     step_marks++;
@@ -269,6 +269,15 @@ void p25_radio_set_target(uint16_t nac, uint16_t tgid)
 }
 int radio_band_of(uint32_t f) { (void)f; return 1; }
 int radio_signal_dbm(void) { return -90; }
+// frame_values.c: the calls read once a frame; here as the radio has them (only DMR calls are heard)
+bool frame_receiving(void) { return radio_is_receiving(); }
+int frame_signal_dbm(void) { return radio_signal_dbm(); }
+bool frame_dmr_call(dmr_call_t *c);
+bool frame_p25_call(p25_call_t *c) { (void)c; return false; }
+bool frame_nxdn_call(nxdn_call_t *c) { (void)c; return false; }
+bool frame_m17_call(m17_call_t *c) { (void)c; return false; }
+bool frame_ysf_call(ysf_call_t *c) { (void)c; return false; }
+bool frame_dstar_call(dstar_call_t *c) { (void)c; return false; }
 void dmr_set_tx_id(uint32_t id)
 {
     tx_ids++;
@@ -289,6 +298,7 @@ bool dmr_call(dmr_call_t *c)
     }
     return call_on;
 }
+bool frame_dmr_call(dmr_call_t *c) { return dmr_call(c); }
 void dmr_ids_caller_text(uint32_t id, char *t, size_t s)
 {
     (void)id;
@@ -316,12 +326,12 @@ static void log_text(const char *t, int32_t y)
     }
 }
 
-void bottom_bar_draw_soft_keys(const char *l, const char *r)
+void bars_draw_keys(const char *l, const char *r)
 {
     snprintf(soft_left, sizeof(soft_left), "%s", l);
     snprintf(soft_right, sizeof(soft_right), "%s", r);
 }
-const char *bottom_bar_power_label(int level)
+const char *bars_power_label(int level)
 {
     static char b[8];
 
@@ -356,6 +366,46 @@ int32_t icons_draw(int32_t x, int32_t y, icons_id_t i, theme_colour_t c)
     }
     return x;
 }
+// The cards and their parts (card.c): the TX tag logged as the TX icon was, the mode's box and a frequency as text
+void card_draw(int32_t y0, int32_t y1, int32_t r, bool e, uint16_t c) { (void)y0, (void)y1, (void)r, (void)e, (void)c; }
+void card_draw_faded(int32_t y0, int32_t y1, int32_t r, bool e, uint16_t c)
+{
+    (void)y0, (void)y1, (void)r, (void)e, (void)c;
+}
+void card_draw_framed(int32_t y0, int32_t y1, int32_t r, uint16_t c, int32_t t, bool e)
+{
+    (void)y0, (void)y1, (void)r, (void)c, (void)t, (void)e;
+}
+int32_t tag_width(icons_id_t i, const char *t, const font_t *f) { (void)i, (void)t, (void)f; return 20; }
+int32_t tag_draw(int32_t x, int32_t y, int32_t h, icons_id_t i, const char *t, const font_t *f, theme_colour_t c)
+{
+    (void)h, (void)f, (void)c;
+    (void)icons_draw(x, y, i, THEME_COLOUR_WHITE);
+    if (t) {
+        log_text(t, y);
+    }
+    return x + 20;
+}
+int32_t mode_box_width(const font_t *f) { (void)f; return 40; }
+int32_t mode_box_draw(int32_t x, int32_t y, int32_t h, const char *m, const font_t *f)
+{
+    (void)h, (void)f;
+    log_text(m, y);
+    return x + 40;
+}
+const freq_style_t FREQ_STYLE_DUAL_WATCH = {&font_roboto17, NULL, 0};
+int32_t freq_text_draw(int32_t x, int32_t y, const char *t, const freq_style_t *s, theme_colour_t c)
+{
+    (void)s, (void)c;
+    log_text(t, y);
+    return x + 10;
+}
+bool fb_strip_hits(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; } // the screen drawn as one strip
+bool layout_row_drawn(const layout_row_t *r, int32_t over) { (void)over; return !r->removed; }
+void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *d)
+{
+    (void)x, (void)y, (void)w, (void)h, (void)d;
+}
 // As layout.c: the rows from the top, a removed one taking no room; the name's height
 int32_t layout_column(layout_row_t *r, int n, int g, int32_t t)
 {
@@ -370,10 +420,9 @@ void layout_text(const char *t, const font_t *const *f, int n, int32_t x, int32_
     (void)f, (void)n, (void)x, (void)w, (void)h, (void)c;
     log_text(t, y);
 }
-int8_t s_meter_bars(const s_meter_data_t *d) { (void)d; return 0; }
 void s_meter_draw(int32_t y, const s_meter_data_t *d) { (void)y, (void)d; }
 void s_meter_set_signal(s_meter_data_t *d, int dbm) { (void)d, (void)dbm; }
-void status_bar_draw(const status_bar_data_t *d) { (void)d; }
+void bars_draw_status(const bars_status_t *d) { (void)d; }
 const char *text(text_id_t id)
 {
     switch (id) {
@@ -468,9 +517,9 @@ static void draw_now(void)
 static int panel_of(int32_t y)
 {
     for (int i = 0; i < 2; i++) {
-        int32_t top = PANEL_TOP + (i * PANEL_HEIGHT);
+        int32_t top = CARD_TOP + (i * CARD_STEP);
 
-        if ((y >= top) && (y < (top + PANEL_HEIGHT))) {
+        if ((y >= top) && (y < (top + CARD_H))) {
             return i;
         }
     }
@@ -486,6 +535,32 @@ static int drawn_in(const char *t)
         }
     }
     return -1;
+}
+
+// The panel a DMR detail line "TS<ts>  CC<n>  TG <tg>" was drawn in; -1: not drawn
+static int detail_in(int ts, unsigned long tg)
+{
+    for (int i = 0; i < logged; i++) {
+        int t;
+        unsigned cc;
+        unsigned long g;
+
+        if ((sscanf(log_[i].text, "TS%d  CC%u  TG %lu", &t, &cc, &g) == 3) && (t == ts) && (g == tg)) {
+            return panel_of(log_[i].y);
+        }
+    }
+    return -1;
+}
+
+// How many times a text was drawn in a panel
+static int times_in(const char *t, int panel)
+{
+    int n = 0;
+
+    for (int i = 0; i < logged; i++) {
+        n += (strcmp(log_[i].text, t) == 0) && (panel_of(log_[i].y) == panel);
+    }
+    return n;
 }
 
 static int tx_panel(void)
@@ -854,7 +929,7 @@ static void tx_id(void)
     (void)tick(1135);
     CHECK(last_tx_id == 9, "B with no contact: TG 9 (%lu)", (unsigned long)last_tx_id);
     draw_now();
-    CHECK(drawn_in("TS1  TG 9") == 1, "B's panel: TS1 TG 9");
+    CHECK(detail_in(1, 9) == 1, "B's panel: TS1 TG 9");
 
     // the selected DMR path: the home screen's target, not set again by the dual watch
     start(3, 1, 0);
@@ -868,7 +943,7 @@ static void tx_id(void)
     CHECK((listening() == FREQ_A) && (tx_ids == 0), "the selected path: its TX ID is the home screen's (%d set)",
           tx_ids);
     draw_now();
-    CHECK(drawn_in("TS2  TG 777") == 0, "the selected path's panel: TS2 and the home screen's target");
+    CHECK(detail_in(2, 777) == 0, "the selected path's panel: TS2 and the home screen's target");
     target_id = 0;
 }
 
@@ -1090,7 +1165,7 @@ static void panels(void)
     CHECK(drawn_in("Chan1") == 0 && drawn_in("Chan2") == 1, "the names, large");
     CHECK(drawn_in("CT 88.5") == 0, "the same CTCSS both ways: CT 88.5");
     CHECK(drawn_in("T 88.5  R 100.0") == 1, "different tones: T 88.5  R 100.0");
-    CHECK(drawn_in("433.00000") == 0 && drawn_in("RX") == 0, "the frequencies shown");
+    CHECK(times_in("433.00000", 0) == 2, "the frequencies shown: receive and transmit (simplex: the same)");
     CHECK(strcmp(soft_left, "Menu") == 0 && strcmp(soft_right, "VFO") == 0, "soft keys Menu / VFO");
 
     // heard on B: the PTT tag on B
@@ -1131,7 +1206,8 @@ static void panels(void)
     CHECK(tx_panel() == 0, "receiving on A: the PTT tag on A");
     caller_text = "";
     draw_now();
-    CHECK(drawn_in("3021234") == 0 && drawn_in("DMR  P3") == 0, "an unknown caller: the ID large, mode and power");
+    CHECK(drawn_in("3021234") == 0 && drawn_in("DMR") == 0 && drawn_in("P3") == 0,
+          "an unknown caller: the ID large, mode and power");
     call_on = false;
     audio = false;
 }

@@ -13,6 +13,17 @@
 
 static int depth_before;
 
+// Texts drawn one after the other (freq_text_draw(): a frequency's digits in two sizes, "146.520" then "00")
+static bool drawn_then(const char *first, const char *second)
+{
+    for (int i = 0; i + 1 < shown_count; i++) {
+        if ((strcmp(shown[i].text, first) == 0) && (strcmp(shown[i + 1].text, second) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void open_tx(codeplug_channel_t *ch)
 {
     fake_tx_log[0] = '\0';
@@ -97,7 +108,7 @@ static void tx_fm_ptt(void)
     log_is("the first timer: keyed", "on;");
     screen();
     check("the channel's name", screen_has("Ch 1"));
-    check("its frequency", screen_has("146.5200 MHz"));
+    check("its frequency", drawn_then("146.520", "00") && screen_has("MHz"));
     check("no timeout: the time elapsed", screen_has("0:00") && screen_has(text(TEXT_UI_ELAPSED)));
     elapse_to(65500);
     screen();

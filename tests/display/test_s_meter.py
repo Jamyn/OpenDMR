@@ -1,4 +1,4 @@
-"""The S meter's scale: S1 at -121 dBm, 6 dB a unit, S9 at -73 dBm, signal bars from S1 (#42).
+"""The S meter's scale: S1 at -121 dBm, 6 dB a unit, S9 at -73 dBm, its bar lit from S1 (#42).
 The C test is tests/display/s_meter_test.c"""
 from testlib.cc import CProgram
 

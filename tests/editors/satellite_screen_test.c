@@ -135,10 +135,13 @@ static void hhmm(uint32_t utc, char *out, size_t size)
 #define SO50_NAME "SO50    "
 
 // a text drawn beginning with p (screen_has() matches whole texts)
-static bool has_prefix(const char *p)
+// A tone's chip: "67.0 Hz" (a frequency's "MHz" is not one)
+static bool tone_shown(void)
 {
     for (int i = 0; i < shown_count; i++) {
-        if (strncmp(shown[i].text, p, strlen(p)) == 0) {
+        size_t n = strlen(shown[i].text);
+
+        if ((n > 3) && (strcmp(&shown[i].text[n - 3], " Hz") == 0)) {
             return true;
         }
     }
@@ -311,7 +314,7 @@ static void sat_pass(void)
     snprintf(want, sizeof(want), "%lu.%04lu", (unsigned long)(look.rx_hz[0] / 1000000),
              (unsigned long)((look.rx_hz[0] % 1000000) / 100));
     check("the receive frequency shown", screen_has(want));
-    snprintf(want, sizeof(want), "%s 67.0 Hz", text(TEXT_UI_TONE));
+    snprintf(want, sizeof(want), "67.0 Hz"); // its chip
     check("the tone shown", screen_has(want));
     check("not in pass: no azimuth", screen_has("--"));
 
@@ -347,15 +350,15 @@ static void sat_pass(void)
 
     rotary(3);
     screen();
-    snprintf(want, sizeof(want), "%s 60%%", text(TEXT_SQUELCH));
+    snprintf(want, sizeof(want), "60%%"); // the squelch chip
     check("the knob: squelch 13, 60 %", screen_has(want) && (tuned()->sql == 13));
     rotary(20);
     screen();
-    snprintf(want, sizeof(want), "%s 100%%", text(TEXT_SQUELCH));
+    snprintf(want, sizeof(want), "100%%"); // the squelch chip
     check("up to 21, 100 %", screen_has(want) && (tuned()->sql == 21));
     rotary(-30);
     screen();
-    snprintf(want, sizeof(want), "%s 0%%", text(TEXT_SQUELCH));
+    snprintf(want, sizeof(want), "0%%"); // the squelch chip
     check("down to 1, 0 %", screen_has(want) && (tuned()->sql == 1));
     fake_advance_ms(2100);
     timer();
@@ -381,7 +384,7 @@ static void sat_pass_no_tone(void)
     screen();
     check("SO50", screen_has(SO50_NAME));
     check_int("no tone sent", tuned()->tx_tone, CODEPLUG_CSS_NONE);
-    check("no tone shown", !has_prefix(text(TEXT_UI_TONE)));
+    check("no tone shown", !tone_shown());
     tap(UI_KEY_GREEN);
     screen();
     check("GREEN: no APRS on it, CW Rx", screen_has(text(TEXT_CW_RX)) && !screen_has(text(TEXT_APRS)));
@@ -398,7 +401,7 @@ static void sat_pass_no_tone(void)
     open_pass_of(1);
     screen();
     check_int("a DCS code: no tone sent", tuned()->tx_tone, CODEPLUG_CSS_NONE);
-    check("a DCS code: no tone shown", !has_prefix(text(TEXT_UI_TONE)));
+    check("a DCS code: no tone shown", !tone_shown());
     hold(UI_KEY_RED);
 }
 
@@ -440,12 +443,13 @@ static void sat_in_pass(void)
     check("#104: the track worked out on the first draw", fake_sky_points > 2);
     fake_sky_points = 0;
     screen();
-    check_int("#104: the next draw: the satellite's point alone", fake_sky_points, 1);
+    // the screen drawn once per strip (framebuffer.h): the satellite's point placed in each, the track kept
+    check_int("#104: the next draw: the satellite's point alone", fake_sky_points, FB_STRIPS);
     fake_utc += 5;
     timer();
     fake_sky_points = 0;
     screen();
-    check_int("#104: 5 s on, refreshed: still the point alone", fake_sky_points, 1);
+    check_int("#104: 5 s on, refreshed: still the point alone", fake_sky_points, FB_STRIPS);
 
     int retunes = 0;
     uint32_t last = tuned()->rx_freq;

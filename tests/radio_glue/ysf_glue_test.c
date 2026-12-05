@@ -336,7 +336,7 @@ static void check_tx(const char *what, int lead, int frames, uint8_t dgid, int s
     check(line, memcmp(&fake_tx[lead], ref, YSF_FRAME_DIBITS) == 0);
     for (int k = 0; k < frames; k++) {
         f.fn = (uint8_t)(k % 7);
-        ysf_vd2_dch(k % 7, ALL, "VE3OWN", NULL, dch);
+        ysf_vd2_dch(k % 7, ALL, "VE3OWN", YSF_RADIO_ID, dch); // Rem4 and DT1 as DMR2YSF sends them (#319)
         for (int j = 0; j < 5; j++) {
             int e = (5 * k) + j; // the encoding: mic halves 2e, 2e + 1
             if (2 * e >= silent_from) {
@@ -582,7 +582,7 @@ static void dtmf(void)
     bool same = true;
     for (int i = 0; i < 10; i++, k++) {
         f.fn = (uint8_t)(k % 7);
-        ysf_vd2_dch(k % 7, ALL, "VE3OWN", NULL, dch);
+        ysf_vd2_dch(k % 7, ALL, "VE3OWN", YSF_RADIO_ID, dch);
         ysf_tx_vd2(&f, dch, silence, ref);
         same &= memcmp(&fake_tx[192 + ((k + 1) * YSF_FRAME_DIBITS)], ref, YSF_FRAME_DIBITS) == 0;
     }

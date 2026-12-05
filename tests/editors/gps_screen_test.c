@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "widgets.h"
+#include "lcd_fake.h"
 
 static gps_data_t fake_gps;
 static int32_t local_offset = -4 * 3600;
@@ -66,14 +67,16 @@ static const shown_t *find(const char *label)
     return NULL;
 }
 
-// draw_info(): the value right of its label on the same line, the nearest one
+// draw_info(): the value right of its label on the same line, the nearest one (the label a smaller font on the
+// value's baseline: its top a few rows lower)
 static const char *value_of(const char *label)
 {
     const shown_t *l = find(label);
     const shown_t *best = NULL;
 
     for (int j = 0; l && (j < shown_count); j++) {
-        if ((&shown[j] != l) && (shown[j].y == l->y) && (shown[j].x > l->x) && (!best || (shown[j].x < best->x))) {
+        if ((&shown[j] != l) && (abs(shown[j].y - l->y) <= 4) && (shown[j].x > l->x) &&
+            (!best || (shown[j].x < best->x))) {
             best = &shown[j];
         }
     }
@@ -94,14 +97,13 @@ static const char *under(const char *label)
     return best ? best->text : "";
 }
 
-// A pixel's palette entry (framebuffer.c: 4 bits, the even x in the high half)
+// A pixel's colour on the LCD (lcd_fake.c); -1 off the screen
 static int px(int32_t x, int32_t y)
 {
     if ((x < 0) || (x >= FB_WIDTH) || (y < 0) || (y >= FB_HEIGHT)) {
         return -1;
     }
-    uint8_t v = fb_get_buffer()[((y * FB_WIDTH) + x) >> 1];
-    return (x & 1) ? (v & 0x0F) : (v >> 4);
+    return lcd_pixel(x, y);
 }
 
 // A drawn text at (x, y) exactly
@@ -332,34 +334,33 @@ static void gps_sky(void)
     for (int i = 0; even && (i < 11); i++) {
         const gps_satellite_t *sat = (i < 8) ? &fake_gps.gps[i] : &fake_gps.beidou[i - 8];
         int32_t bx = bar_label[i]->x;
-        int32_t yy = bar_label[i]->y - 1;
-        int bg = px(bx, yy);
-        while ((yy > cy) && (px(bx, yy) == bg)) {
-            yy--; // up to the bar's foot
+        int32_t foot = bar_label[i]->y - 1;
+        int bg = px(bx, foot);
+        while ((foot > cy) && (px(bx, foot) == bg)) {
+            foot--; // up to the bar's foot
         }
-        int first = px(bx, yy), filled = 0, empty = 0;
-        while ((yy > 0) && (px(bx, yy) == first)) {
+        int32_t top = foot;
+        while ((top > 0) && (px(bx, top - 1) != bg)) {
+            top--;
+        }
+        // its round ends anti-aliased: the solid colours two rows in from each end; the filled part up from the foot
+        // to the empty colour, its blended end rows with it
+        int height = foot - top + 1, fill = px(bx, foot - 2), empty = px(bx, top + 2), filled = 0;
+        while ((filled < height) && (px(bx, foot - filled) != empty)) {
             filled++;
-            yy--;
         }
-        int second = px(bx, yy);
-        while ((yy > 0) && (second != bg) && (px(bx, yy) == second)) {
-            empty++;
-            yy--;
-        }
-        int height = filled + empty;
         int want = (sat->snr * height) / 50;
         char what[48];
         snprintf(what, sizeof(what), "bar %u: %d of %d dB-Hz", sat->number, sat->snr, 50);
         if (sat->snr > 0) {
-            check(what, (empty > 0) && (filled == want));
+            check(what, (fill != empty) && (filled == want));
             if (i < 8) {
-                fill_gps = first;
+                fill_gps = fill;
             } else {
-                fill_beidou = first;
+                fill_beidou = fill;
             }
         } else {
-            check(what, (height > 20) && (second == bg)); // all of it the empty colour
+            check(what, (height > 20) && (fill == empty)); // all of it the empty colour
         }
     }
     check("GPS and BeiDou in their own colours", (fill_gps >= 0) && (fill_beidou >= 0) && (fill_gps != fill_beidou));

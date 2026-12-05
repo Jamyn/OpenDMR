@@ -306,11 +306,14 @@ static void lh_rows(void)
                                                                      (y_of(want, NULL) < y2));
     snprintf(want, sizeof(want), "%s %s  TS2", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
     check("row 2: a private call to me, TS2", screen_has(want) && (y_of(want, NULL) > y2) && (y_of(want, NULL) < y3));
-    // the place as coordinates: list_view.c fit_text() cuts the line at the row's width, after the latitude here
+    // the place as coordinates: list_view.c fit_text() cuts the line at the row's width, past the latitude here
     const char *line = "";
-    snprintf(want, sizeof(want), "%s 91  TS1  43.65N 79.", text(TEXT_TG));
+    char whole[80];
+    snprintf(want, sizeof(want), "%s 91  TS1  43.65N", text(TEXT_TG));
+    snprintf(whole, sizeof(whole), "%s 79.38W", want);
     check("row 3: the talk group, its timeslot, the place", (y_of(want, &line) > y3) &&
-                                                            (strncmp(line, want, strlen(want)) == 0));
+                                                            (strlen(line) < strlen(whole)) &&
+                                                            (strncmp(line, whole, strlen(line)) == 0));
     // a shorter line: the coordinates whole
     last_heard_add(3104444, 1, LAST_HEARD_TS_UNKNOWN, "VE3DDD");
     last_heard_set_location(3104444, -3460370, -5838160);

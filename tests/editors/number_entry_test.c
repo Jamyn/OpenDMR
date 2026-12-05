@@ -3,9 +3,10 @@
 // NXDN ID, the APRS gateway, the YSF DG-ID and room, and the FM DTMF code are entries of their own.
 // The fixture's contacts: 1 TG 91 "World", 2 TG 3100 "USA", 3 PC 1234567 "Bob" (TS2 override); own ID 2345678.
 #include "harness.h"
+#include "widgets.h"
 #include "number_entry.h"
 
-#define DIGITS_Y 70 // number_entry.c: where the digits are drawn
+#define DIGITS_Y (HEADER_LINE_Y + 16) // number_entry.c DIGITS_Y (FIELD_Y + 10): where the digits are drawn
 #define OWN_ID   0x00E8 // codeplug.c ADDR_USER_DMRID
 
 static void open_entry(void *arg)

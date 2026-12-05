@@ -34,6 +34,7 @@ typedef struct {
 #define SHOWN_MAX 512
 extern shown_t shown[SHOWN_MAX];
 extern int shown_count;
+void shown_add(int32_t x, int32_t y, const char *text, font_align_t align); // a text or a switch drawn
 
 /* ---- the UI framework (ui_unit.c) ---- */
 void ui_unit_reset(const ui_screen_t *home);

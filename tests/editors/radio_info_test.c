@@ -3,6 +3,7 @@
 // set (the clock in the time zone shown, the settings' location in their fixed point); what is refused. Three faults: a
 // day the month doesn't have and a latitude past the pole are taken, and the location typed is never saved.
 #include "harness.h"
+#include "lcd_fake.h"
 #include "settings_fakes.h"
 
 #include "battery.h"
@@ -301,9 +302,10 @@ static void ri_location(void)
 static uint32_t frame_hash(void)
 {
     uint32_t h = 0x811C9DC5;
-    const uint8_t *fb = fb_get_buffer();
-    for (int i = 0; i < FB_BYTES; i++) {
-        h = (h ^ fb[i]) * 0x01000193;
+    for (int32_t y = 0; y < FB_HEIGHT; y++) {
+        for (int32_t x = 0; x < FB_WIDTH; x++) {
+            h = (h ^ lcd_pixel(x, y)) * 0x01000193;
+        }
     }
     return h;
 }

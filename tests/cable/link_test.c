@@ -202,19 +202,21 @@ void serial_update_run(void)
 }
 void radio_set_channel(const codeplug_channel_t *channel) { event(channel ? "channel;" : "off;"); }
 void panel_bus_take(void) { event("panel;"); }
-// debug.c and test_link.c: 'D' and the command, the command's octets after it recorded
+// The command line (app/cli.c) as main.c hooks it: 'D' 't', two length octets, the line; the request recorded
 static uint8_t debug_seen[32];
-uint32_t debug_handle_command(volatile uint8_t *request, volatile uint8_t *reply, uint32_t reply_size)
+static uint32_t fake_cli(volatile uint8_t *request, volatile uint8_t *reply, uint32_t reply_size)
 {
+    (void)reply_size;
     maybe_reenter();
     debug_calls++;
     for (uint32_t i = 0; i < sizeof(debug_seen); i++) {
         debug_seen[i] = request[i];
     }
     reply[0] = 'D';
-    reply[1] = request[1];
+    reply[1] = 't';
     return 2;
 }
+static const uint8_t DT[] = {'D', 't', 0, 1, 'q'}; // a whole command line of one octet (its length in its header)
 
 static int failures;
 static bool dump = true; // --no-dump: the FAIL lines only (tests/lib/testlib/known_fault.py)
@@ -422,6 +424,7 @@ int main(int argc, char **argv)
 
     memset(flash, 0xFF, sizeof(flash));
     cable_link_init();
+    cable_link_cli = fake_cli;
 
     if (strcmp(how, "whole") == 0) { // whole requests: answered as before
         uint8_t info[] = {'R', 9, 0, 0, 0, 0, 0, 64};
@@ -436,11 +439,11 @@ int main(int argc, char **argv)
         send((const uint8_t *)"C\5", 2);
         expect(answered("", 0, 4), "C 5: nothing before 5 ms of silence");
         expect(answered("-", 1, 1), "C 5 answered at 5 ms of silence");
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("Dq", 2, 0) && (debug_calls == 1), "D q answered at once");
-        uint8_t dm[] = {'D', 'm', 0x20, 0, 0, 0, 0, 8};
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0) && (debug_calls == 1), "D t answered at once");
+        uint8_t dm[] = {'D', 'm', 0x20, 0, 0, 0, 0, 8}; // debug.c's memory read, gone: a 'D' of no length known
         send(dm, sizeof(dm));
-        expect(answered("Dm", 2, 6) && (debug_calls == 2), "D m answered after the silence");
+        expect(answered("-", 1, 6) && (debug_calls == 1), "D m refused after the silence, the command line not run");
         uint8_t dk[] = {'D', 'K', 0, 0x02, 0, 0};
         send(dk, sizeof(dk));
         pass(6);
@@ -464,8 +467,8 @@ int main(int argc, char **argv)
         send(cut, sizeof(cut));
         expect(answered("", 0, 199), "nothing before 200 ms of silence");
         expect(answered("-", 1, 1), "refused at 200 ms of silence");
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("Dq", 2, 0), "a whole request right after the refusal: answered");
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0), "a whole request right after the refusal: answered");
         x3();
         expect(all(&written[0x800], 0xFF, 16), "the previous data not copied to 0x800");
         expect(all(&written[0x400], 0xA5, 16), "the sector stays prepared with the earlier data");
@@ -495,23 +498,28 @@ int main(int argc, char **argv)
         expect(answered("-", 1, 300), "X 1 of 4 octets refused");
         send((const uint8_t *)"X\3", 2);
         expect(answered("-", 1, 300) && (writes == 0), "no sector prepared, nothing written");
-    } else if (strcmp(how, "lone_byte") == 0) { // a lost octet: 'D' alone after 'D' 'q' (audit 3c-3)
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("Dq", 2, 0), "D q answered");
+    } else if (strcmp(how, "lone_byte") == 0) { // a lost octet: 'D' alone after 'D' 't' (audit 3c-3)
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0), "D t answered");
         send((const uint8_t *)"D", 1);
-        expect(answered("-", 1, 300) && (debug_calls == 1), "a lone D refused, D q not run again");
+        expect(answered("-", 1, 300) && (debug_calls == 1), "a lone D refused, D t not run again");
         send((const uint8_t *)"X", 1);
         expect(answered("-", 1, 300), "a lone X refused");
-    } else if (strcmp(how, "debug_short") == 0) { // a debug request of a known length cut short: no longer run
-        uint8_t key[] = {'D', 'k', 3};
-        send(key, sizeof(key));
-        expect(answered("-", 1, 300) && (debug_calls == 0), "D k of 3 octets refused, no key pressed");
-        uint8_t dx[] = {'D', 'x', 0, 0, 0x10, 0};
-        send(dx, sizeof(dx));
-        expect(answered("-", 1, 300) && (debug_calls == 0), "D x cut short: no call");
-        uint8_t dw[] = {'D', 'W', 0x20, 0, 0, 0, 0xFF, 0xFF, 1, 2, 3};
-        send(dw, sizeof(dw));
-        expect(answered("-", 1, 300) && (debug_calls == 0), "D W stating more than the buffer: refused");
+    } else if (strcmp(how, "debug_short") == 0) { // a command line request of a known length cut short: not run
+        uint8_t head[] = {'D', 't', 0};
+        send(head, sizeof(head));
+        expect(answered("-", 1, 300) && (debug_calls == 0), "D t with its length cut: refused, no command run");
+        uint8_t line[] = {'D', 't', 0, 5, 's', 't'};
+        send(line, sizeof(line));
+        expect(answered("-", 1, 300) && (debug_calls == 0), "D t of a 5 octet line cut after 2: refused, no command run");
+    } else if (strcmp(how, "cli_oversized") == 0) { // a line longer than the buffer: refused, as an 'X' 2 is (#125)
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0), "D t answered");
+        uint8_t big[] = {'D', 't', 0xFF, 0xFF, 'p', 't', 't'};
+        send(big, sizeof(big));
+        pass(300);
+        expect((debug_calls == 1) && (replied == 1) && (replies[0] == '-'),
+               "D t stating 65535 octets: refused, the buffer not run as a line");
     } else if (strcmp(how, "cps_short") == 0) { // the CPS's short requests with an octet lost
         uint8_t dk[] = {'D', 'K', 0, 0x03, 0};
         send(dk, sizeof(dk));
@@ -531,8 +539,8 @@ int main(int argc, char **argv)
         expect(read_area(1, 0, 64) == 0, "R of the codeplug refused");
         expect((prepared(SECTOR) == REFUSED) && (sector_written() == REFUSED) && (writes == 0),
                "X 1 and X 3 refused, nothing written");
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("-", 1, 6) && (debug_calls == 0), "D q refused, no debug command run");
+        send(DT, sizeof(DT));
+        expect(answered("-", 1, 6) && (debug_calls == 0), "D t refused, no command run");
         task_send((const uint8_t *)"DUUPD!", 6, 1000);
         expect((outcome("-", 1) == DONE) && (updates == 0), "D U refused, no update");
         task_send((const uint8_t *)"C\6\1", 3, 1000);
@@ -637,8 +645,9 @@ int main(int argc, char **argv)
             expect((prepared(ids[i].sector) == DONE) && (sector_written() == DONE) &&
                    ((id_inits - inits) == ids[i].init), what);
         }
-        send((const uint8_t *)"X\4", 2);
-        expect(answered("X\4", 2, 6), "X 4 (the EEPROM on other radios): answered");
+        uint8_t eeprom[] = {'X', 4, 0, 0, 0, 0, 0, 0}; // its whole header, no data (it waits for all 8, #323)
+        send(eeprom, sizeof(eeprom));
+        expect(answered("X\4", 2, 0), "X 4 (the EEPROM on other radios): answered");
         send((const uint8_t *)"W\2", 2);
         expect(answered("W\2", 2, 6), "W (the old write): answered as it came");
     } else if (strcmp(how, "x2_oversized") == 0) { // #125 (#129): a length past the buffer, refused at once, not waited for
@@ -646,8 +655,8 @@ int main(int argc, char **argv)
         uint8_t r[] = {'X', 2, 0, 0x02, 0x00, 0x00, 0x05, 0xF9}; // 1529 octets: one more than a write takes
         send(r, sizeof(r));
         expect(answered("-", 1, 0), "1529 octets: refused as soon as its header came");
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("Dq", 2, 0), "the next request answered: the link not deaf");
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0), "the next request answered: the link not deaf");
         expect((sector_written() == REFUSED) && (writes == 0), "the sector dropped: the CPS starts it again");
         uint8_t most[8 + 1528] = {'X', 2, 0, 0x02, 0x00, 0x00, 0x05, 0xF8}; // 1528: the most a write takes
         expect(prepared(SECTOR) == DONE, "X 1 again");
@@ -717,7 +726,7 @@ int main(int argc, char **argv)
         task_send((const uint8_t *)"DY", 2, 3000);
         expect((replied == 2) && (memcmp(replies, "DY", 2) == 0) && (reply_divisor == 7) && (divisor_changes == 1),
                "D Y answered at 750000 baud, the speed kept");
-        task_send((const uint8_t *)"Dq", 2, 4000);
+        task_send(DT, sizeof(DT), 4000);
         uint32_t last = reply_ms;
         expect((replied == 2) && (divisor_changes == 1), "a request 3 s later answered, the speed kept 4 s after it");
         run_task(3000);
@@ -730,8 +739,8 @@ int main(int argc, char **argv)
                "D Y at 115200 answered, the speed left alone");
     } else if (strcmp(how, "busy") == 0) { // the cable's bytes can read as the jack's PTT: busy for 1 s after a request
         expect(!cable_link_is_busy() && !cable_link_used_within(100000), "nothing yet: not busy, not used");
-        send((const uint8_t *)"Dq", 2);
-        expect(answered("Dq", 2, 0), "D q answered");
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0), "D t answered");
         expect(cable_link_is_busy() && cable_link_used_within(1), "busy and used right after");
         pass(999);
         expect(cable_link_is_busy(), "busy 999 ms later");
@@ -748,21 +757,22 @@ int main(int argc, char **argv)
         for (int at = 0; at < 16; at++) {
             debug_calls = 0;
             replied = 0;
-            rx('D');
-            rx('q');
+            for (size_t i = 0; i < sizeof(DT); i++) {
+                rx(DT[i]);
+            }
             reenter_countdown = at;
             cable_link_handle_pending(false);
             reenter_countdown = -1;
             pass(300);
             if ((debug_calls != 1) || (replied != 2)) {
                 if (dump) {
-                    printf("  the interrupt at the link's call %d: D q run %d times, %u octets answered\n", at,
+                    printf("  the interrupt at the link's call %d: D t run %d times, %u octets answered\n", at,
                            debug_calls, (unsigned)replied);
                 }
                 twice++;
             }
         }
-        expect(twice == 0, "D q run once, whichever call the interrupt came at");
+        expect(twice == 0, "D t run once, whichever call the interrupt came at");
     } else {
         printf("unknown scenario %s\n", how);
         return 2;

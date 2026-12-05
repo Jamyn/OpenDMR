@@ -14,6 +14,11 @@ void ui_unit_begin(void)
 
 static void step(ui_event_t *ev)
 {
+    if (ev->type == UI_EVENT_DATA) { // with those merged into it (ui_post()): the next one queued again
+        ev->what = data_what;
+        data_what = 0;
+        data_queued = false;
+    }
     if (notice_event(ev)) {
         return;
     }

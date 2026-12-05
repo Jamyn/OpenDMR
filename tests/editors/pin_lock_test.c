@@ -5,6 +5,10 @@
 #include <stdlib.h>
 
 #include "harness.h"
+#include "widgets.h"
+#include "lcd_fake.h"
+#include "theme.h"
+#include "framebuffer.h"
 #include "settings_fakes.h"
 
 #include "config_snapshot.h"
@@ -58,6 +62,30 @@ static bool shows(const char *what)
     return screen_has(what);
 }
 
+// The PIN's dots (pin_screen.c: a filled circle a place, the typed ones in the text colour, the rest faint), counted
+// along the row through their centres: the typed ones; -1 unless there are SECURITY_PIN_MAX places in all
+#define DOTS_Y (HEADER_LINE_Y + 6 + 43) // pin_screen.c DOTS_Y (FIELD_Y + 43)
+
+static int dots_typed(void)
+{
+    int filled = 0, places = 0;
+    uint16_t last = 0;
+
+    theme_set(theme_id(0)); // the colours: all 0 without a theme
+    screen();
+    uint16_t typed = theme_colour(THEME_COLOUR_TEXT), faint = theme_colour(THEME_COLOUR_OFF);
+    for (int32_t x = 0; x < FB_WIDTH; x++) {
+        uint16_t c = lcd_pixel(x, DOTS_Y);
+
+        if (((c == typed) || (c == faint)) && (c != last)) { // a dot starts
+            places++;
+            filled += (c == typed);
+        }
+        last = c;
+    }
+    return (places == SECURITY_PIN_MAX) ? filled : -1;
+}
+
 static void enter_pin(const char *digits)
 {
     type(digits);
@@ -104,9 +132,9 @@ static void set_boot(void)
     check("2 digits: refused, said so", on(&pin_screen) && shows(text(TEXT_UI_PIN_DIGITS)));
     check("refused with the error sound", fake_sound == SOUND_ERROR);
     type("1234567");
-    check("at most 6 digits: 6 dots", shows("* * * * * *"));
+    check("at most 6 digits: 6 dots", dots_typed() == 6);
     tap(UI_KEY_LEFT);
-    check("LEFT deletes one", shows("* * * * *"));
+    check("LEFT deletes one", dots_typed() == 5);
     for (int i = 0; i < 6; i++) {
         tap(UI_KEY_LEFT);
     }
@@ -230,7 +258,7 @@ static void boot_tries(void)
     check("no back key on the power-on PIN", strcmp(soft_right(), "") == 0);
     type("24");
     tap(UI_KEY_RED);
-    check("back: cleared, still here", on(&pin_screen) && shows(""));
+    check("back: cleared, still here", on(&pin_screen) && (dots_typed() == 0));
     for (int i = 0; i < 5; i++) {
         enter_pin("1111");
     }
@@ -240,7 +268,7 @@ static void boot_tries(void)
     check("the wait shown", shows(wait));
     enter_pin("2468");
     check("the right PIN refused while waiting", security_boot_locked() && on(&pin_screen));
-    check("its digits kept for after the wait", shows("* * * *"));
+    check("its digits kept for after the wait", (dots_typed() == 4));
     fake_advance_ms(30000);
     tap(UI_KEY_GREEN);
     check("after the wait, OK: open", !security_boot_locked() && !security_secured());
@@ -330,7 +358,7 @@ static void lock_with_pin(void)
     check("the page still there after its timer", !on(&fake_home) && !on(&pin_screen));
     tap(digit_key(5));
     check("a digit: the PIN page", on(&pin_screen));
-    check("that digit typed", shows("*"));
+    check("that digit typed", dots_typed() == 1);
     fake_advance_ms(15000);
     timer();
     check("15 s without a key: back to the lock", !on(&pin_screen) && lock_screen_is_keypad_locked());

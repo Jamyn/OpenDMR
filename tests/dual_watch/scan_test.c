@@ -103,8 +103,9 @@ bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void))
 
 /* ---- the rest: nothing ---- */
 
-void bottom_bar_draw_soft_keys(const char *l, const char *r) { (void)l, (void)r; }
-const char *bottom_bar_power_label(int level) { (void)level; return ""; }
+void bars_draw_keys(const char *l, const char *r) { (void)l, (void)r; }
+void bars_draw_status(const bars_status_t *d) { (void)d; }
+const char *bars_power_label(int level) { (void)level; return ""; }
 bool channel_screen_select(int n) { (void)n; return true; }
 void channel_screen_set_squelch(uint8_t s) { (void)s; }
 int channel_screen_typed(void) { return 0; }
@@ -138,10 +139,28 @@ bool radio_monitoring_channel(const codeplug_channel_t *c) { (void)c; return fal
 bool p25_radio_following(void) { return false; }
 void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
 int radio_signal_dbm(void) { return -130; }
-int8_t s_meter_bars(const s_meter_data_t *d) { (void)d; return 0; }
+bool frame_receiving(void) { return false; }
+int frame_signal_dbm(void) { return -130; }
+bool frame_dmr_call(dmr_call_t *c) { (void)c; return false; }
+bool frame_p25_call(p25_call_t *c) { (void)c; return false; }
+bool frame_nxdn_call(nxdn_call_t *c) { (void)c; return false; }
+bool frame_m17_call(m17_call_t *c) { (void)c; return false; }
+bool frame_ysf_call(ysf_call_t *c) { (void)c; return false; }
+bool frame_dstar_call(dstar_call_t *c) { (void)c; return false; }
+void card_draw(int32_t y0, int32_t y1, int32_t r, bool e, uint16_t c) { (void)y0, (void)y1, (void)r, (void)e, (void)c; }
+void card_draw_faded(int32_t y0, int32_t y1, int32_t r, bool e, uint16_t c) { (void)y0, (void)y1, (void)r, (void)e, (void)c; }
+void card_draw_framed(int32_t y0, int32_t y1, int32_t r, uint16_t c, int32_t t, bool e) { (void)y0, (void)y1, (void)r, (void)c, (void)t, (void)e; }
+int32_t tag_width(icons_id_t i, const char *t, const font_t *f) { (void)i, (void)t, (void)f; return 0; }
+int32_t tag_draw(int32_t x, int32_t y, int32_t h, icons_id_t i, const char *t, const font_t *f, theme_colour_t c) { (void)y, (void)h, (void)i, (void)t, (void)f, (void)c; return x; }
+int32_t mode_box_width(const font_t *f) { (void)f; return 0; }
+int32_t mode_box_draw(int32_t x, int32_t y, int32_t h, const char *m, const font_t *f) { (void)y, (void)h, (void)m, (void)f; return x; }
+const freq_style_t FREQ_STYLE_DUAL_WATCH = {&font_roboto17, NULL, 0};
+int32_t freq_text_draw(int32_t x, int32_t y, const char *t, const freq_style_t *s, theme_colour_t c) { (void)y, (void)t, (void)s, (void)c; return x; }
+bool fb_strip_hits(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; }
+bool layout_row_drawn(const layout_row_t *r, int32_t over) { (void)over; return !r->removed; }
+void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *d) { (void)x, (void)y, (void)w, (void)h, (void)d; }
 void s_meter_draw(int32_t y, const s_meter_data_t *d) { (void)y, (void)d; }
 void s_meter_set_signal(s_meter_data_t *d, int dbm) { (void)d, (void)dbm; }
-void status_bar_draw(const status_bar_data_t *d) { (void)d; }
 uint32_t systime_get_ms(void) { return 1000; }
 const char *text(text_id_t id) { (void)id; return ""; }
 uint16_t theme_colour(theme_colour_t c) { (void)c; return 0; }
@@ -152,7 +171,7 @@ void ui_timer_start(uint32_t ms) { (void)ms; }
 bool ui_under(bool (*fn)(void *), void *arg, bool (*keep)(void)) { (void)fn, (void)arg, (void)keep; return false; }
 int vfo_screen_current(void) { return 0; }
 bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *f) { (void)x, (void)y, (void)f; return false; }
-void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const font_t *f, unsigned s, bool tx, int r) { (void)x, (void)y, (void)fr, (void)f, (void)s, (void)tx, (void)r; }
+void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const freq_style_t *f, unsigned s, bool tx, int r) { (void)x, (void)y, (void)fr, (void)f, (void)s, (void)tx, (void)r; }
 bool vfo_screen_editing_tx(void) { return false; }
 bool vfo_screen_is_home(void) { return false; }
 void vfo_screen_leave(void) {}

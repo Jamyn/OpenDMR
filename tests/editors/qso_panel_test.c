@@ -10,6 +10,7 @@
 #include "extra_options.h"
 #include "framebuffer.h"
 #include "widgets.h"
+#include "frame_values.h"
 #include "last_heard.h"
 #include "position.h"
 #include "qso_panel.h"
@@ -38,6 +39,8 @@ bool dmr_ids_country(uint32_t id, char *country, size_t size)
     return country[0] != '\0';
 }
 int16_t radio_signal_dbm(void) { return -80; }
+int frame_signal_dbm(void) { return radio_signal_dbm(); } // frame_values.c: once a frame, its calls from the radio
+uint32_t frame_call_seconds(void) { return 0; }
 
 // As last heard keeps a call: a talk group, or LAST_HEARD_PC_FLAG << 24 | the unit called (p25_radio.h, nxdn_radio.h)
 uint32_t p25_call_tg_or_pc(const p25_call_t *c)
@@ -117,18 +120,11 @@ static int y_of(const char *t)
     return -1;
 }
 
-// right aligned at the right margin
-static bool at_right(const char *t)
+// a chip after another on the chips' line (qso_panel.c chip_add(): left to right while they fit)
+static bool chip_after(const char *a, const char *b)
 {
-    const shown_t *d = drawn(t);
-    return d && (d->align == FONT_ALIGN_RIGHT) && (d->x == FB_WIDTH - WIDGET_MARGIN);
-}
-
-// on one line: a smaller font is set a few pixels lower (qso_panel.c: + 2)
-static bool same_line(const char *a, const char *b)
-{
-    int ya = y_of(a), yb = y_of(b);
-    return (ya >= 0) && (yb >= 0) && (abs(ya - yb) <= 4);
+    const shown_t *da = drawn(a), *db = drawn(b);
+    return da && db && (da->y == db->y) && (da->x > db->x);
 }
 
 static void dmr_shown(uint32_t source, uint32_t tg_or_pc, uint8_t timeslot)
@@ -141,7 +137,7 @@ static void dmr_shown(uint32_t source, uint32_t tg_or_pc, uint8_t timeslot)
 /* ---- the scenarios ---- */
 
 // A caller in the database: callsign large, then the name, its place, its country; its ID top right, the channel left;
-// the talk group by its contact's name with the number after it; the timeslot and colour code in the status bar
+// the talk group by its contact's name with the number after it; the timeslot and colour code in the mode's bar
 static void qp_dmr_known(void)
 {
     last_heard_add(3021234, 91, 1, "VA3XYZ Jo");
@@ -157,7 +153,7 @@ static void qp_dmr_known(void)
           (channel->y < y_of("VA3XYZ")) && (channel->align == FONT_ALIGN_LEFT) && (id->align == FONT_ALIGN_RIGHT) &&
           (id->x > channel->x));
     check("the talk group by its contact (codeplug_fixture: 1 World, TG 91)", screen_has("World") && screen_has("TG 91"));
-    check("TS2 and CC1", screen_has("TS2") && screen_has("CC1"));
+    check("TS2 and CC1", screen_has("TS2  CC1") && (y_of("TS2  CC1") > y_of("TG 91")));
     check("DMR in the bottom bar", screen_has("DMR"));
 
     extra_option_set(EXTRA_OPTION_HIDE_CALLER_PLACE, true);
@@ -221,15 +217,17 @@ static void qp_dmr_called(void)
     check("a contact named as its number: shown once (as the channel screen)", times_shown("TG 777") == 1);
 }
 
-// P25: the NAC right of the talk group, the voice channel of a trunked call in the status bar (MHz, 4 or 5 decimals)
+// P25: the NAC in a chip after the talk group's where it fits, the voice channel of a trunked call in the status bar
+// (MHz, 4 or 5 decimals)
 static void qp_p25(void)
 {
     mode = P25;
-    p25_call_shown = (p25_call_t){.active = true, .nac = 0x02A, .tgid = 91, .src = 3107777};
+    p25_call_shown = (p25_call_t){.active = true, .nac = 0x02A, .tgid = 5, .src = 3107777};
     show();
     check("a caller heard nowhere: its number", screen_has("3107777"));
     check("the NAC, three upper case hex digits", screen_has("NAC 02A"));
-    check("the NAC on the talk group's line, right", same_line("NAC 02A", "World") && at_right("NAC 02A"));
+    check("the NAC after the talk group", chip_after("NAC 02A", "TG 5"));
+    p25_call_shown.tgid = 91;
     last_heard_add(3021234, 91, 0, "VA3XYZ Jo");
     p25_call_shown.src = 3021234;
     screen();
@@ -250,7 +248,7 @@ static void qp_p25(void)
     check("unit to unit: PC to", screen_has(want));
 }
 
-// NXDN: the RAN right of the talk group, 6.25K in the bottom bar (NXDN48)
+// NXDN: the RAN in a chip after the talk group's, 6.25K in the bottom bar (NXDN48)
 static void qp_nxdn(void)
 {
     mode = NXDN;
@@ -258,7 +256,7 @@ static void qp_nxdn(void)
     show();
     check("the source's number large", screen_has("1234"));
     check("TG 100", screen_has("TG 100"));
-    check("RAN 7 on its line, right", same_line("RAN 7", "TG 100") && at_right("RAN 7"));
+    check("RAN 7 after the talk group", chip_after("RAN 7", "TG 100"));
     check("NXDN, 6.25K", screen_has("NXDN") && screen_has("6.25K") && !screen_has("12.5K"));
     nxdn_call_shown.type = 4;
     nxdn_call_shown.dst = 2222;
@@ -307,13 +305,27 @@ static void qp_callsign_modes(void)
     screen();
     check("D-STAR: MY1 alone without a suffix", screen_has("VA3ABC"));
     check("D-STAR: to a callsign", screen_has("VE3BBB"));
-    check("D-STAR: its repeater", screen_has("VA3XYZ B"));
     check("D-STAR: the slow data's message in the channel's place", (y_of("Hello from Ottawa") == channel_y) &&
                                                                       !screen_has("DSTAR ch"));
 }
 
+// The chips after the caller's card: the repeater a D-STAR call came through, the NAC beside a talk group with a name
+static void qp_chips_shown(void)
+{
+    mode = DSTAR;
+    dstar_call_shown = (dstar_call_t){.active = true, .header = true, .my1 = "VA3ABC", .ur = "VE3BBB",
+                                      .rpt1 = "VA3XYZ B"};
+    show();
+    check("D-STAR: its repeater", screen_has("VA3XYZ B"));
+    mode = P25;
+    p25_call_shown = (p25_call_t){.active = true, .nac = 0x02A, .tgid = 91, .src = 3107777};
+    screen();
+    check("P25: the NAC beside a talk group with a name", screen_has("World") && screen_has("NAC 02A"));
+}
+
 const scenario_t qso_panel_scenarios[] = {
     {"qp_dmr_known", qp_dmr_known},
+    {"qp_chips_shown", qp_chips_shown},
     {"qp_dmr_lookup", qp_dmr_lookup},
     {"qp_dmr_alias_order", qp_dmr_alias_order},
     {"qp_dmr_called", qp_dmr_called},

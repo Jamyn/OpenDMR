@@ -32,17 +32,20 @@ void ui_unit_fire_timer(void);         // its time came: the timer event
 typedef struct {
     int32_t x;
     int32_t y;
+    int32_t end;    // the x after it (font_draw_text()): a text drawn on from there, rows shared, is the same line's
+    int32_t bottom; // y + the font's line height
     char text[64];
 } shown_t;
 extern shown_t shown[SHOWN_MAX];
 extern int shown_count;
 extern int frames;          // frames flushed to the LCD
-extern int lcd_pixels;      // pixels the LCD was sent
 void shown_frame_done(void); // fb_flush(): the texts drawn since the last one are the frame's
+#include "lcd_fake.h" // lcd_pixel(), lcd_pixels: tests/lib/c
 const shown_t *shown_find(const char *text); // drawn exactly so; NULL: not
 bool shown_contains(const char *part);       // in one of the texts
 void shown_row(int32_t y, char *out, size_t size); // the texts drawn at y, left to right, joined
-uint16_t lcd_pixel(int32_t x, int32_t y);
+void shown_run(const shown_t *first, char *out, size_t size); // first and the texts drawn on from its end, joined
+bool shown_joined(const char *text); // drawn so, whole or in parts one after the other (a frequency's large and small)
 
 // fakes.c
 extern uint32_t now_ms;

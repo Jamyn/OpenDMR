@@ -18,7 +18,19 @@ void ui_unit_reset(const ui_screen_t *home)
     notice.showing = false;
     notice.swallowed_key = -1;
     posted_count = 0;
+    data_queued = false;
+    data_what = 0;
     queue = (QueueHandle_t)posted; // ui_post() then goes to xQueueGenericSend() below
+}
+
+// As ui_task() takes a data event from the queue: the ones posted since merged into it (ui_post())
+static void take(ui_event_t *ev)
+{
+    if (ev->type == UI_EVENT_DATA) {
+        ev->what = data_what;
+        data_what = 0;
+        data_queued = false;
+    }
 }
 
 BaseType_t xQueueGenericSend(QueueHandle_t q, const void *item, TickType_t wait, const BaseType_t position)
@@ -39,6 +51,7 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
     const int16_t *played = NULL;
 
     for (int i = 0; i < posted_count; i++) {
+        take(&posted[i]);
         notice_event(&posted[i]);
     }
     posted_count = 0;
@@ -58,6 +71,7 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
         key_beep = SOUND_KEY;
     }
     for (int i = 0; i < posted_count; i++) {
+        take(&posted[i]);
         notice_event(&posted[i]);
     }
     posted_count = 0;

@@ -5,15 +5,35 @@
 #undef font_draw_text
 
 #include "harness.h"
+#include "ui.h"
 
 shown_t shown[SHOWN_MAX];
 int shown_count;
 
 int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour);
 
-int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour)
+// ui.c draws a frame once per strip (framebuffer.h): a text drawn again at the same place in the same frame is the
+// same text, written down once
+static bool drawn_this_frame(int32_t x, int32_t y, const char *text)
 {
-    if (shown_count < SHOWN_MAX) {
+    static uint32_t frame;
+    static int first; // shown[] from here: this frame's
+
+    if ((frame != ui_frame()) || (first > shown_count)) {
+        frame = ui_frame();
+        first = shown_count;
+    }
+    for (int i = first; i < shown_count; i++) {
+        if ((shown[i].x == x) && (shown[i].y == y) && (strncmp(shown[i].text, text, sizeof(shown[i].text) - 1) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void shown_add(int32_t x, int32_t y, const char *text, font_align_t align)
+{
+    if ((shown_count < SHOWN_MAX) && !drawn_this_frame(x, y, text)) {
         shown_t *s = &shown[shown_count++];
 
         s->x = x;
@@ -21,5 +41,10 @@ int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *fon
         s->align = align;
         snprintf(s->text, sizeof(s->text), "%s", text);
     }
+}
+
+int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour)
+{
+    shown_add(x, y, text, align);
     return real_font_draw_text(x, y, text, font, align, colour);
 }

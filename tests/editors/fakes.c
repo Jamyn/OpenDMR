@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "harness.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "channel_screen.h"
 #include "custom_data.h"
 #include "dual_watch.h"
@@ -224,6 +226,8 @@ void sound_play(const int16_t *melody) { fake_sound = melody; }
 void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
 static uint32_t now_ms;
 uint32_t systime_get_ms(void) { return now_ms += 10; }
+uint32_t systime_get_us(void) { return now_ms * 1000; } // ui.c's frame time: read only, the clock left alone
+void vTaskDelay(TickType_t ticks) { (void)ticks; }      // ui.c's screenshot hold: never asked for here
 void fake_advance_ms(uint32_t ms) { now_ms += ms; }
 uint32_t fake_now_ms(void) { return now_ms; }
 int battery_percent(void) { return 80; }
@@ -240,22 +244,8 @@ const char *language_string(uint16_t id)
     (void)id;
     return NULL; // English
 }
-void panel_bus_take(void) {}
+void panel_bus_take(void) {} // the LCD: tests/lib/c/lcd_fake.c
 void panel_bus_give(void) {}
-void panel_write_cmd(uint8_t cmd) { (void)cmd; }
-void panel_write_data(uint8_t data) { (void)data; }
-void panel_write_cmd_data(uint8_t cmd, const uint8_t *data, int len)
-{
-    (void)cmd;
-    (void)data;
-    (void)len;
-}
-uint16_t panel_rgb888_to_native(uint32_t rgb888)
-{
-    uint16_t c = (uint16_t)(((rgb888 >> 8) & 0xF800) | ((rgb888 >> 5) & 0x07E0) | ((rgb888 >> 3) & 0x001F));
-
-    return (uint16_t)((c << 8) | (c >> 8));
-}
 // Our own data blocks in RAM (custom_data.c on the flash): a key map saved reads back after a "restart"
 static struct {
     uint32_t type, length;

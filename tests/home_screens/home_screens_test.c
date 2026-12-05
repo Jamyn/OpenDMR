@@ -30,7 +30,7 @@ extern volatile int channel_screen_channel;
 
 static int failures;
 
-// HOME_SCREENS_DUMP=1: the texts of the last frame, to see what a screen shows
+// HOME_SCREENS_DUMP=1: the texts of the last frame, to see what a screen shows (at each failed check and the end)
 static void dump_shown(void)
 {
     for (int i = 0; i < shown_count; i++) {
@@ -42,6 +42,9 @@ static void dump_shown(void)
     do {                                                                                                               \
         if (!(cond)) {                                                                                                 \
             printf("FAIL %s:%d %s\n", __FILE__, __LINE__, (what));                                                     \
+            if (getenv("HOME_SCREENS_DUMP")) {                                                                         \
+                dump_shown();                                                                                          \
+            }                                                                                                          \
             failures++;                                                                                                \
         }                                                                                                              \
     } while (0)
@@ -342,7 +345,7 @@ static void channel_shown(void)
     CHECK("its timeslot is 2 (the channel's)", (radio_channel.flag2 & 0x40) != 0);
     CHECK("the name is shown", shown_find("Repeater A") != NULL);
     CHECK("the zone and position are shown", shown_contains("Local") && shown_contains("1/5"));
-    CHECK("the RX frequency is shown", shown_contains("439.1250"));
+    CHECK("the RX frequency is shown", shown_joined("439.12500"));
     CHECK("the TG is the channel's contact", shown_contains("Local 3100"));
     CHECK("TS and CC in the bottom bar", shown_contains("TS2") && shown_contains("CC1"));
     CHECK("the LCD was sent the frame", frames > 0 && lcd_pixels > 0);
@@ -531,8 +534,14 @@ static void channel_modes(void)
     check_applied(10, "DMR with an RX group list: the channel as in the codeplug");
     CHECK("DMR: TS1 (the channel's), CC3", (radio_channel.flag2 & 0x40) == 0 && shown_find("TS1  CC3"));
     CHECK("DMR: the RX group list's first TG", shown_find("Local 3100") && dmr_tx_id == 3100);
-    shown_row(71, row, sizeof(row));
-    CHECK("the name on its row", strcmp(row, "DMR Group") == 0);
+    // the name's row: under the zone line, over the RX card, nothing else on it
+    const shown_t *name = shown_find("DMR Group");
+    const shown_t *zone = shown_find("Digital  5/5");
+    const shown_t *rx = shown_find(text(TEXT_UI_RX));
+
+    shown_row(name ? name->y : -1, row, sizeof(row));
+    CHECK("the name on its row", name && zone && rx && (zone->y < name->y) && (name->y < rx->y) &&
+                                     (strcmp(row, "DMR Group") == 0));
 }
 
 // Manual 1: "What the keys change on a channel is for now ... nothing is written into the codeplug"
@@ -813,6 +822,7 @@ static void channel_calls(void)
     qso_draws = 0;
     p25_call_on = true;
     p25_call_now.src = 100;
+    p25_call_now.src_known = true;
     data_event(UI_DATA_SIGNAL);
     CHECK("P25 call: the caller panel", qso_draws == 1 && strcmp(qso_name, "P25 Ch") == 0);
     p25_call_on = false;
@@ -853,9 +863,10 @@ static void channel_recent(void)
     tap(UI_KEY_UP); // P25
     CHECK("a P25 channel: the P25 caller", shown_find("TG 10200") && !shown_find("TG 91"));
     tap(UI_KEY_UP);
+    CHECK("Repeater A: its callers and frequencies", shown_find("TG 91") && shown_joined("439.12500"));
     extra_options = EXTRA_OPTION_HIDE_RECENT_CALLERS | EXTRA_OPTION_HIDE_FREQUENCY;
     data_event(UI_DATA_SIGNAL);
-    CHECK("hidden: no callers, no frequencies", !shown_find("TG 91") && !shown_contains("439.1250"));
+    CHECK("hidden: no callers, no frequencies", !shown_find("TG 91") && !shown_joined("439.12500"));
     CHECK("the name still", shown_find("Repeater A") != NULL);
 }
 
@@ -1249,14 +1260,40 @@ static void vfo_monitor(void)
                                                     shown_find(text(TEXT_MONITOR_ANALOG_ONLY)));
 }
 
+// The frequency on the card of label (vfo_screen.c draw_frequency()): its large digits drawn at the label's x under
+// it, the last ones small after them
+static const shown_t *card_frequency(const char *label)
+{
+    const shown_t *at = shown_find(label);
+    const shown_t *frequency = NULL;
+
+    for (int i = 0; at && (i < shown_count); i++) {
+        if ((&shown[i] != at) && (shown[i].x == at->x) &&
+            (!frequency || (abs(shown[i].y - at->y) < abs(frequency->y - at->y)))) {
+            frequency = &shown[i];
+        }
+    }
+    return frequency;
+}
+
+static void card_shown(const char *label, char *row, size_t size)
+{
+    const shown_t *frequency = card_frequency(label);
+
+    row[0] = '\0';
+    if (frequency) {
+        shown_run(frequency, row, size);
+    }
+}
+
 static void rx_shown(char *row, size_t size)
 {
-    shown_row(66, row, size); // RX_Y: the RX frequency, large
+    card_shown(text(TEXT_UI_RX), row, size);
 }
 
 static void tx_shown(char *row, size_t size)
 {
-    shown_row(118, row, size); // TX_Y
+    card_shown(text(TEXT_UI_TX), row, size);
 }
 
 static void vfo_shown(void)
@@ -1640,6 +1677,7 @@ static void vfo_calls(void)
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // P25
     p25_call_on = true;
     p25_call_now.src = 5;
+    p25_call_now.src_known = true;
     hold(UI_KEY_RED); // VFO B: FM
     hold(UI_KEY_RED);
     qso_draws = 0;
@@ -1669,6 +1707,16 @@ static void vfo_calls(void)
     CHECK("SK2 on FM: nothing", dmr_tx_id == 91);
 }
 
+// The scan's line on the TX card (vfo_screen.c): under the RX frequency, no TX card's label
+static void scan_row(char *row, size_t size)
+{
+    const shown_t *scan = shown_find(text(TEXT_SCAN));
+    const shown_t *rx = card_frequency(text(TEXT_UI_RX));
+    bool on_tx_card = scan && rx && (scan->y >= rx->bottom) && !shown_find(text(TEXT_UI_TX));
+
+    shown_row(on_tx_card ? scan->y : -1, row, size);
+}
+
 // Manual 7: SK1 + UP scans the VFO's range (the band without limits); a signal pauses it, * skips the frequency
 static void vfo_scan(void)
 {
@@ -1678,7 +1726,7 @@ static void vfo_scan(void)
     start_vfo();
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("SK1 + UP: scanning", radio_scanning && vfo_screen_scanning() == 1);
-    shown_row(128, row, sizeof(row));
+    scan_row(row, sizeof(row));
     CHECK("the band as the range on the TX line", strstr(row, "137.000 - 180.000") != NULL);
     advance(35);
     CHECK("one step up", radio_channel.rx_freq == 14551250);
@@ -1709,7 +1757,7 @@ static void vfo_scan(void)
     type("14600000");
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("out of the range: the scan starts at its low end", radio_channel.rx_freq == 14500000);
-    shown_row(128, row, sizeof(row));
+    scan_row(row, sizeof(row));
     CHECK("the range shown", strstr(row, "145.000 - 145.025") != NULL);
     advance(35);
     advance(35);

@@ -34,6 +34,13 @@ def test_a_skip_names_the_test_not_the_helper(inner):
     assert len(skipped) == 1 and 'test_it.py:' in skipped[0] and 'testlib' not in skipped[0], skipped
 
 
+@pytest.mark.parametrize('system, required', (('linux', True), ('darwin', True), ('win32', False)))
+def test_all_requires_the_sanitizers_except_on_windows(monkeypatch, system, required):
+    import testlib
+    monkeypatch.setenv('OPENDMR_REQUIRE', 'all')
+    monkeypatch.setattr(testlib.sys, 'platform', system)
+    assert ('sanitizers' in testlib.required()) == required
+
 
 def test_need_still_skips_once_every_testlib_module_is_loaded(inner):
     """a submodule named like a testlib function hides it: need() would raise TypeError, not skip"""

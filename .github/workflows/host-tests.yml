@@ -23,7 +23,7 @@ jobs:
       run:
         shell: bash
     env:
-      OPENDMR_REQUIRE: all
+      OPENDMR_REQUIRE: all  # the sanitizers too, except on Windows (MSYS2 has none)
       PYTHONDONTWRITEBYTECODE: '1'  # no __pycache__ in the checkout, which the last step would report
     steps:
       - uses: actions/checkout@v7
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     container: python:3.9
     env:
-      OPENDMR_REQUIRE: all
+      OPENDMR_REQUIRE: gcc,numpy,p25,vocoder  # this job is for the Python version; the Ubuntu leg requires sanitizers
       PYTHONDONTWRITEBYTECODE: '1'  # no __pycache__ in the checkout, which the last step would report
     steps:
       - uses: actions/checkout@v7

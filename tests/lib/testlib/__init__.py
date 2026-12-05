@@ -25,6 +25,12 @@ HINTS = {
         'darwin': 'macOS: python3 -m pip install numpy',
         'win32': 'Windows: py -3 -m pip install numpy',
     },
+    # the address and undefined-behaviour sanitizers, found by cc.find_gcc(); the known faults only they show need them
+    'sanitizers': {
+        'linux': 'Ubuntu: sudo apt install gcc (libasan and libubsan come with it)',
+        'darwin': 'macOS: xcode-select --install',
+        'win32': "MSYS2's UCRT64 gcc has none (OPENDMR_REQUIRE=all leaves them out on Windows)",
+    },
     'p25': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init p25'),
     'vocoder': dict.fromkeys(('linux', 'darwin', 'win32'), 'git submodule update --init vocoder'),
 }
@@ -49,8 +55,8 @@ def platform():
 def required():
     """the prerequisites OPENDMR_REQUIRE names; an unknown name is an error, so a typo cannot weaken it"""
     names = {n.strip() for n in os.environ.get('OPENDMR_REQUIRE', '').split(',') if n.strip()}
-    if 'all' in names:
-        names = (names - {'all'}) | set(HINTS)
+    if 'all' in names:  # MSYS2's UCRT64 gcc has no sanitizers: all on Windows is everything else
+        names = (names - {'all'}) | (set(HINTS) - ({'sanitizers'} if platform() == 'win32' else set()))
     unknown = names - set(HINTS)
     if unknown:
         raise pytest.UsageError('OPENDMR_REQUIRE: no prerequisite %s (there are: all, %s)'

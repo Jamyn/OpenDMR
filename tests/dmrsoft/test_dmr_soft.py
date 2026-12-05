@@ -3,7 +3,7 @@ bursts' bits) and src/services/dmr_soft.c (the calls, the data, the transmitter)
 ETSI TS 102 361-1 (tests/dmrsoft/dmr_signal.c). The C tests are tests/dmrsoft/dmr_demod_test.c and dmr_soft_test.c"""
 import pytest
 
-from testlib import ROOT, need_path
+from testlib import ROOT, need, need_path
 from testlib.cc import CProgram
 from testlib.known_fault import KnownFault, fault, plain, run, sanitized
 
@@ -64,5 +64,5 @@ def test_dmr_soft(check_c, vocoder_checked_out, scenario, checks):
                           'DMR_DATA_BURSTS_MAX (12) before checking the count: a stack overflow')
 def test_dmr_soft_engine_data_limit(check_c, compiler, vocoder_checked_out):
     if not compiler.sanitize:
-        pytest.skip('the write past the arrays is seen only with the sanitizers')
+        need('sanitizers', 'the write past the arrays is seen only with the sanitizers')
     sanitized(check_c, SOFT, ('tx_data_engine_long',), r'dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds')

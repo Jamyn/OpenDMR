@@ -7,7 +7,7 @@ import zlib
 
 import pytest
 
-from testlib import ROOT
+from testlib import ROOT, need
 from testlib.cc import CProgram, build_c, run_c
 from testlib.known_fault import KnownFault
 
@@ -124,7 +124,7 @@ def test_an_offset_past_the_slot(compiler, tmp_path):
     at 0xFFFF forms a pointer 48 KB past the 16 KB slot (undefined in C; nothing is read, the check then drops it).
     Only the sanitizers see it."""
     if not compiler.sanitize:
-        pytest.skip('only the sanitizers see it')
+        need('sanitizers', 'only the sanitizers see it')
     slot = bytearray(build(ES))
     length = struct.unpack('<I', slot[8:12])[0]
     at = langfile.HEADER_SIZE + 6 * list(ES['strings']).index('TEXT_BATTERY') + 4

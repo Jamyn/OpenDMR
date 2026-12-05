@@ -83,7 +83,8 @@ def test_sanitizers_catch_an_out_of_bounds_write(compiler, tmp_path):
     if not compiler.sanitize:
         pytest.skip('%s has no address/undefined sanitizers' % compiler.path)
     prog = program(tmp_path, 'int a[2];\nint main(int c, char **v) { (void)v; a[c + 1] = 1; return 0; }\n')
-    assert run_c(compiler, build_c(compiler, prog, tmp_path)).returncode != 0
+    r = run_c(compiler, build_c(compiler, prog, tmp_path))
+    assert r.returncode != 0 and ('AddressSanitizer' in r.stderr or 'runtime error' in r.stderr), r.stderr
 
 
 REQUIRE_COMPILER = 'from testlib.cc import NoCompiler, require_compiler\n\ndef test_it():\n' \

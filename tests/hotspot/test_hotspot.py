@@ -6,6 +6,7 @@ CW ID keying, the network's calls to the transmit buffer, the radio's received c
 The C test is tests/hotspot/hotspot_test.c; tests/hotspot/hal.h stands in for src/hal/hal.h."""
 import pytest
 
+from testlib import need
 from testlib.cc import CProgram
 from testlib.known_fault import KnownFault, fault, plain, run, sanitized
 
@@ -48,7 +49,7 @@ def test_hotspot(check_c, scenario, checks):
 def test_hotspot_bptc_bounds(check_c, compiler, request):
     """A network DMR frame through hotspot.c's BPTC decoding with ASan watching its buffers (no output shows it)"""
     if not compiler.sanitize:
-        pytest.skip('the overrun shows only with AddressSanitizer')
+        need('sanitizers', 'the overrun shows only with AddressSanitizer')
     request.node.add_marker(pytest.mark.xfail(
         strict=True, raises=KnownFault,
         reason='hotspot.c:751 BPTCdecode(): 13 bytes from inputData[21] (12 in the burst) write 8 bools past '

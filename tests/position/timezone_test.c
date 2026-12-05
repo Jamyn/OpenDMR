@@ -155,11 +155,11 @@ static const place_t places[] = {
     {"London", 5151000, -13000, 2216250000u, 3600}, // 2040-03-25 01:00:00 UTC
     {"London", 5151000, -13000, 2234998799u, 3600}, // 2040-10-28 00:59:59 UTC
     {"London", 5151000, -13000, 2234998800u, 0}, // 2040-10-28 01:00:00 UTC
-    {"Kolkata", 2861000, 7721000, 1768435200u, 19800}, // 2026-01-15 00:00:00 UTC
-    {"Kolkata", 2861000, 7721000, 1784073600u, 19800}, // 2026-07-15 00:00:00 UTC
-    {"Kolkata", 2861000, 7721000, 1989360000u, 19800}, // 2033-01-15 00:00:00 UTC
-    {"Kolkata", 2861000, 7721000, 2004998400u, 19800}, // 2033-07-15 00:00:00 UTC
-    {"Kolkata", 2861000, 7721000, 2240611199u, 19800}, // 2040-12-31 23:59:59 UTC
+    {"New Delhi", 2861000, 7721000, 1768435200u, 19800}, // 2026-01-15 00:00:00 UTC
+    {"New Delhi", 2861000, 7721000, 1784073600u, 19800}, // 2026-07-15 00:00:00 UTC
+    {"New Delhi", 2861000, 7721000, 1989360000u, 19800}, // 2033-01-15 00:00:00 UTC
+    {"New Delhi", 2861000, 7721000, 2004998400u, 19800}, // 2033-07-15 00:00:00 UTC
+    {"New Delhi", 2861000, 7721000, 2240611199u, 19800}, // 2040-12-31 23:59:59 UTC
     {"Kathmandu", 2772000, 8532000, 1768435200u, 20700}, // 2026-01-15 00:00:00 UTC
     {"Kathmandu", 2772000, 8532000, 1784073600u, 20700}, // 2026-07-15 00:00:00 UTC
     {"Kathmandu", 2772000, 8532000, 1989360000u, 20700}, // 2033-01-15 00:00:00 UTC
@@ -295,7 +295,8 @@ static void scenario_coordinates(void)
     // the open ocean has no zone
     CHECK(!lookup(t, 0, -14000000, &a), "coordinates: the Pacific at 0 N 140 W found (%d s)", (int)a);
     CHECK(!lookup(t, 3000000, -4000000, &a), "coordinates: the Atlantic at 30 N 40 W found (%d s)", (int)a);
-    // the poles: 90 is the top row, as 89.99999 is; the South Pole's station keeps New Zealand time
+    // the poles: 90 is the top row, as 89.99999 is (that row is sea, so this cannot tell the top row from a refusal);
+    // the South Pole's station keeps New Zealand time
     fa = lookup(t, 9000000, 0, &a);
     fb = lookup(t, 8999999, 0, &b);
     CHECK((fa == fb) && (!fa || (a == b)), "coordinates: latitude 90 %d %d s, 89.99999 %d %d s", fa, (int)a, fb,
@@ -323,7 +324,7 @@ static void scenario_cache(void)
         {4188000, -8763000, -18000}, // Chicago
         {4188000, -8763000, -18000},
         {4188012, -8763012, -18000}, // the same cell
-        {2861000, 7721000, 19800},   // Kolkata
+        {2861000, 7721000, 19800},   // New Delhi (Asia/Kolkata)
         {4188000, -8763000, -18000},
         {0, -14000000, 0},           // the ocean: not found, and not kept as the city
         {4188000, -8763000, -18000},
@@ -338,8 +339,12 @@ static void scenario_cache(void)
         bool found = lookup(t, seq[i].lat, seq[i].lon, &seconds);
         bool want = seq[i].seconds != 0;
 
-        CHECK((found == want) && (!want || (seconds == seq[i].seconds)), "cache: step %u is %s %d s, expected %d s",
-              (unsigned)i, found ? "found" : "not found", (int)seconds, (int)seq[i].seconds);
+        if (want) {
+            CHECK(found && (seconds == seq[i].seconds), "cache: step %u is %s %d s, expected %d s", (unsigned)i,
+                  found ? "found" : "not found,", (int)seconds, (int)seq[i].seconds);
+        } else {
+            CHECK(!found, "cache: step %u (the ocean) found, %d s", (unsigned)i, (int)seconds);
+        }
     }
     // a new database forgets the kept cell: one with every rank on a single zone of another offset puts Chicago in
     // that zone, and the real one back gives Chicago its own
@@ -371,10 +376,17 @@ static void scenario_cache(void)
 static void expect_refused(const char *what, uint32_t size)
 {
     int32_t seconds;
+    uint8_t *exact = malloc(size ? size : 1); // the given length only: a read past it is outside the allocation
 
-    timezone_db_init(work, size);
+    if (!exact) {
+        exit(1);
+    }
+    memcpy(exact, work, size);
+    timezone_db_init(exact, size);
     CHECK(!lookup(1768435200u, 4188000, -8763000, &seconds), "refused: %s accepted (Chicago %d s)", what,
           (int)seconds);
+    timezone_db_init(db, db_size); // a refused database can leave the decoder's pointers into it: not to freed memory
+    free(exact);
 }
 
 // A database the firmware must not use: every lookup not found. Then the real one works again.
@@ -385,7 +397,7 @@ static void scenario_refused(void)
         int offset;
         uint8_t value;
     } edits[] = {
-        {"magic", 0, 'X'}, {"version 2", 4, 2}, {"8 cells per degree", 6, 16}, {"16 rows per block", 7, 8},
+        {"magic", 0, 'X'}, {"version 2", 4, 2}, {"16 cells per degree", 6, 16}, {"8 rows per block", 7, 8},
         {"rank count 0", 14, 0}, {"boundary length", 17, 0xFF}, {"rule length", 20, 0}, {"CRC", 24, 0},
     };
 

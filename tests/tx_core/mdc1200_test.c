@@ -25,6 +25,11 @@ static void fail(const char *fmt, ...)
     failures++;
 }
 
+// the format's sizes and fields, not the header's: 3 preamble + 5 sync + 14 coded bytes; PTT ID 01, start 80, end 00
+_Static_assert(MDC1200_PACKET_SIZE == 22, "an MDC1200 single packet is 22 bytes");
+_Static_assert((MDC1200_OP_PTT_ID == 0x01) && (MDC1200_ARG_PRE == 0x80) && (MDC1200_ARG_POST == 0x00),
+               "PTT ID: op 01, arg 80 at the start, 00 at the end");
+
 static const uint8_t SYNC[5] = {0x07, 0x09, 0x2A, 0x44, 0x6F};
 
 static uint16_t crc_mdc(const uint8_t *data, int length)
@@ -107,12 +112,12 @@ static bool decode(const uint8_t packet[MDC1200_PACKET_SIZE], decoded_t *d, cons
 
 static void check_packet(uint8_t op, uint8_t arg, uint16_t id, const char *name)
 {
-    uint8_t packet[MDC1200_PACKET_SIZE + 4];
+    uint8_t packet[22 + 4];
     decoded_t d;
 
     memset(packet, 0xA5, sizeof(packet));
     mdc1200_encode(packet, op, arg, id);
-    for (int i = MDC1200_PACKET_SIZE; i < (int)sizeof(packet); i++) {
+    for (int i = 22; i < (int)sizeof(packet); i++) {
         if (packet[i] != 0xA5) {
             fail("%s: byte %d past the packet written", name, i);
         }
@@ -161,12 +166,14 @@ int main(void)
     mdc1200_encode(packet, MDC1200_OP_PTT_ID, MDC1200_ARG_PRE, 0x1234);
     if (decode(packet, &d, "anchor") &&
         ((d.crc != 0x3E2E) || (memcmp(d.parity, anchor_parity, 7) != 0) || (d.id != 0x1234))) {
-        fail("anchor: 01 80 1234 sent with CRC %04X ID %04X, not the UV-K5 encoder's packet", d.crc, d.id);
+        fail("anchor: 01 80 1234 sent with CRC %04X ID %04X parity %02X%02X%02X%02X%02X%02X%02X, not the UV-K5 "
+             "encoder's packet", d.crc, d.id, d.parity[0], d.parity[1], d.parity[2], d.parity[3], d.parity[4],
+             d.parity[5], d.parity[6]);
     }
 
     // what radio_tx.c sends: PTT ID at the start and the end, the unit ID from the DMR ID's last 4 digits
-    check_packet(MDC1200_OP_PTT_ID, MDC1200_ARG_PRE, 0x1234, "start 1234");
-    check_packet(MDC1200_OP_PTT_ID, MDC1200_ARG_POST, 0x1234, "end 1234");
+    check_packet(0x01, 0x80, 0x1234, "start 1234");
+    check_packet(0x01, 0x00, 0x1234, "end 1234");
     static const uint16_t ids[] = {0x0000, 0x0001, 0x9999, 0x8000, 0xFFFF, 0x0A5A, 0x4321};
     for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
         char name[32];

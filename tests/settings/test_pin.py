@@ -9,7 +9,7 @@ PIN = CProgram('settings_pin', sources=('tests/settings/pin_test.c', 'src/servic
                includes=('src/services', 'src/drivers'))
 
 
-@pytest.mark.parametrize('scenario', ('blank', 'set', 'refused', 'write_fails', 'other_radio', 'bad_block', 'secured',
-                                      'cps_sector'))
+@pytest.mark.parametrize('scenario', ('stored', 'blank', 'set', 'refused', 'write_fails', 'other_radio', 'bad_block',
+                                      'secured', 'cps_sector'))
 def test_pin(check_c, scenario):
     check_c(PIN, args=(scenario,))

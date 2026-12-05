@@ -1,7 +1,8 @@
 // The power-on and lock PINs (src/services/security.c), PC test: the block it keeps in the data flash (24 bytes at
-// 0x6100) on an in-memory flash with failing writes on demand, the radio's flash ID set per case. The PIN hash is
-// written out here from the scheme security.c states (FNV-1a 64 over salt, flash ID and digits, 4096 rounds): a
-// change to it would make every PIN set before a firmware update fail after it.
+// 0x6100) on an in-memory flash, the radio's flash ID set per case. A failed write here leaves the flash as it was
+// (the real driver can fail after its erase: not played here). The PIN hash scheme (FNV-1a 64 over salt, flash ID and
+// digits, 4096 rounds) is pinned by a block made offline: a change to it would make every PIN set before a firmware
+// update fail after it.
 // pytest -k pin, or: ./settings_pin <scenario>
 #include <stdarg.h>
 #include <stdio.h>
@@ -127,7 +128,8 @@ static void erase(void)
     memset(window, 0xFF, sizeof(window));
 }
 
-// A power cycle: the RAM state gone, the block read again
+// The block as security_load() reads it; the RAM salt and hash from before stay unless it replaces them, so the
+// "stored" scenario checks a load in a fresh process
 static void restart(void)
 {
     security_set_locked(false);
@@ -147,6 +149,30 @@ static void expect_pin(const char *when, const char *right)
 }
 
 /* Scenarios */
+
+// A block made offline (Python, from the format: magic "PIN5", flags power-on + lock, set, salt 0x5A17C0DE, the hash
+// of "4821" under this flash ID), in a fresh process before any PIN is set: the PIN a radio had before an update
+static void scenario_stored(void)
+{
+    static const uint8_t record[BLOCK] = {0x50, 0x49, 0x4E, 0x35, 0x03, 0x01, 0x00, 0x00, 0xDE, 0xC0, 0x17, 0x5A,
+                                          0x00, 0x00, 0x00, 0x00, 0x25, 0x43, 0xBF, 0x34, 0xAC, 0x45, 0x7E, 0xEE};
+
+    erase();
+    memcpy(window + ADDRESS, record, BLOCK);
+    security_load();
+    CHECK(security_boot_pin_on() && security_lock_pin_on() && security_has_pin(), "stored: the flags not read");
+    CHECK(security_boot_locked() && security_secured(), "stored: the power-on PIN does not hold the radio");
+    expect_pin("stored", "4821");
+    CHECK(writes == 0, "stored: %d writes on load and check", writes);
+    CHECK(model_hash(0x5A17C0DE, unique_id, "4821") == rd64(record + 16), "stored: this test's hash model");
+    // each flag bit on its own: 01 the power-on PIN, 02 the lock PIN
+    window[ADDRESS + 4] = 0x01;
+    restart();
+    CHECK(security_boot_pin_on() && !security_lock_pin_on() && security_boot_locked(), "stored: flags 01 read wrong");
+    window[ADDRESS + 4] = 0x02;
+    restart();
+    CHECK(!security_boot_pin_on() && security_lock_pin_on() && !security_boot_locked(), "stored: flags 02 read wrong");
+}
 
 // An erased block (new radio, or tools/debug/pin_wipe.py): no PIN, nothing locked, neither PIN can be turned on
 static void scenario_blank(void)
@@ -219,10 +245,12 @@ static void scenario_refused(void)
     CHECK(writes == before, "refused: %d writes for refused PINs", writes - before);
     expect_pin("refused", "2468");
     CHECK(security_set_pin("0000") && security_check_pin("0000"), "refused: 0000 (all zeros) refused");
+    CHECK(security_set_pin("31415") && security_check_pin("31415"), "refused: 5 digits refused");
     CHECK(security_set_pin("999999") && security_check_pin("999999"), "refused: 999999 refused");
 }
 
-// A write that fails: the radio keeps what it had, in RAM and in the flash
+// A write that fails: the radio keeps what it had in RAM. The fake leaves the flash untouched, so the stored block's
+// comparison holds by construction here; the restart at the end checks what RAM and flash agree on
 static void scenario_write_fails(void)
 {
     erase();
@@ -309,6 +337,7 @@ static void scenario_secured(void)
     security_set_locked(true);
     CHECK(!security_secured(), "secured: keypad lock without the lock PIN secured the radio");
     security_set_lock_pin(true);
+    CHECK(security_has_pin() && !security_boot_pin_on(), "secured: has_pin with the lock PIN alone");
     CHECK(security_secured(), "secured: keypad lock with the lock PIN on not secured");
     security_set_locked(false);
     CHECK(!security_secured(), "secured: still secured after unlocking");
@@ -319,7 +348,8 @@ static void scenario_secured(void)
     CHECK(security_check_pin("1111"), "secured: the PIN forgotten when both were turned off");
 }
 
-// A CPS write of the sector with the block gets the stored block put back; other sectors untouched
+// security_keep_block() on a CPS sector (called here directly, not through cable_link.c): the sector with the block
+// gets the stored block put back; other sectors untouched
 static void scenario_cps_sector(void)
 {
     uint8_t sector[4096], before[4096];
@@ -362,6 +392,7 @@ static const struct {
     const char *name;
     void (*run)(void);
 } scenarios[] = {
+    {"stored", scenario_stored},
     {"blank", scenario_blank},
     {"set", scenario_set},
     {"refused", scenario_refused},

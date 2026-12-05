@@ -141,5 +141,6 @@ extern const scenario_t options_scenarios[];
 extern const scenario_t pin_lock_scenarios[];
 extern const scenario_t keys_heard_scenarios[];
 extern const scenario_t sms_scenarios[];
+extern const scenario_t qso_panel_scenarios[];
 
 #endif

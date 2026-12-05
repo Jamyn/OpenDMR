@@ -360,7 +360,8 @@ void codeplug_fixture(void)
 
 static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
                                            contacts_scenarios, options_scenarios, pin_lock_scenarios,
-                                           keys_heard_scenarios, sms_scenarios};
+                                           keys_heard_scenarios, sms_scenarios,
+                                           qso_panel_scenarios};
 
 int main(int argc, char **argv)
 {

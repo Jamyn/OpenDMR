@@ -114,7 +114,9 @@ static void none_draw(void) {}
 #define EMPTY_SCREEN(name) const ui_screen_t name = {.handle = none_handle, .draw = none_draw}
 EMPTY_SCREEN(calibration_screen);
 EMPTY_SCREEN(firmware_info_screen);
+#if !defined(FM_RADIO_ONLY) // its program has the real one
 EMPTY_SCREEN(fm_radio_screen);
+#endif
 EMPTY_SCREEN(gps_screen);
 EMPTY_SCREEN(radio_info_screen);
 EMPTY_SCREEN(rssi_screen);

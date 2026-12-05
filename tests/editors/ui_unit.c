@@ -10,6 +10,7 @@ static int posted_count;
 void ui_unit_reset(const ui_screen_t *home)
 {
     depth = 0;
+    event_hook = NULL;
     ui_replace(home, NULL);
     redraw = false;
     key_beep = SOUND_KEY;
@@ -42,6 +43,9 @@ const int16_t *ui_unit_event(const ui_event_t *ev)
     }
     posted_count = 0;
     if (notice_event(ev)) {
+        return NULL;
+    }
+    if (event_hook && event_hook(ev)) {
         return NULL;
     }
     if (top() && top()->handle && top()->handle(ev)) {

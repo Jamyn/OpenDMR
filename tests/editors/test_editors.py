@@ -204,3 +204,17 @@ SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_t
 @pytest.mark.parametrize('scenario', SATELLITE)
 def test_satellite_screen(check_c, scenario):
     check_c(SATELLITE_SCREEN, args=(scenario,))
+
+
+# The FM radio: the editors' program with the real fm_radio.c over its receiver's API
+FM_RADIO = CProgram(
+    'fm_radio', sources=EDITORS.sources + ('tests/editors/fm_radio_test.c', 'tests/editors/fm_fakes.c',
+                                           'src/app/fm_radio.c'),
+    includes=EDITORS.includes, flags=EDITORS.flags + ('-DFM_RADIO_ONLY',),
+)
+FM = ('fm_saved_state', 'fm_saved_version', 'fm_saved_valid', 'fm_keys', 'fm_squelch', 'fm_kept', 'fm_channel_first', 'fm_call_taken', 'fm_busy_at_start', 'fm_shown')
+
+
+@pytest.mark.parametrize('scenario', FM)
+def test_fm_radio(check_c, scenario):
+    check_c(FM_RADIO, args=(scenario,))

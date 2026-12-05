@@ -3,6 +3,7 @@ never run on what an earlier request left in the buffer (#323). The C test is te
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, run as run_known
 
 LINK = CProgram(
     'cable_link', sources=('tests/cable/link_test.c', 'src/services/cable_link.c', 'src/services/crc.c'),
@@ -14,8 +15,21 @@ LINK = CProgram(
 
 FIXED = ('whole', 'x2_pause', 'x2_data_short')
 SHORT = ('x2_short', 'x1_short', 'lone_byte', 'debug_short', 'cps_short')
+# what each request may reach, and what the link task does after one: the speed, the restart, the update
+AREAS = ('secured', 'reads', 'raw_write', 'window_write', 'x2_oversized', 'commands', 'restart0', 'restart1',
+         'update', 'speed', 'busy')
 
 
-@pytest.mark.parametrize('scenario', FIXED + SHORT)
+@pytest.mark.parametrize('scenario', FIXED + SHORT + AREAS)
 def test_cable_link(check_c, scenario):
     check_c(LINK, args=(scenario,))
+
+
+# Codex review of the #323 fix (2026-12-04): cable_link_handle_pending() reads request_length before it sets
+# handling, so the stall monitor's call from the 1 ms interrupt in between runs the same request a second time
+@pytest.mark.parametrize('scenario,checks', [fault(
+    'monitor_reentry', 'cable_link.c cable_link_handle_pending(): the length is read before handling is set, so the '
+                       'stall monitor interrupting there runs the same request again (D q answered twice)',
+    'D q run once, whichever call the interrupt came at')])
+def test_cable_link_monitor_reentry(check_c, scenario, checks):
+    run_known(check_c, LINK, scenario, checks)

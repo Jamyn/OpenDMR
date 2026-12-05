@@ -1,6 +1,7 @@
 // Cable link request framing (src/services/cable_link.c, #323): bytes fed to the UART handler with a clock under the
 // test's control, the task's wake ups stood in for by a cable_link_handle_pending() each millisecond. The flash, radio,
 // screens and debug commands are fakes; what the radio answered and what it did is checked.
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -11,80 +12,201 @@
 #include "uart.h"
 #include "cable_link.h"
 #include "codeplug.h"
+#include "flash.h"
+#include "language.h"
+#include "font_cjk.h"
+#include "debug_log.h"
 
 static uint32_t now_ms = 1000;
 static uart_rx_handler_t rx;
 static uint8_t replies[8192];
 static uint32_t replied;
-static uint8_t flash[0x40000];
+static uint8_t flash[FLASH_WINDOW_SIZE]; // the window the CPS reads and writes ('R' 1, 'X')
 static uint8_t written[4096];
-static int writes, debug_calls, datetimes;
+static uint32_t written_at; // the raw address of the last sector written
+static int writes, debug_calls, datetimes, saves, closes, rescans, id_inits, restarts, updates;
 static uint32_t datetime_value;
+static bool secured, transmitting;
+static uint32_t divisors[8], divisor_ms[8], divisor_changes;
+static uint32_t reply_ms; // when the last reply went out
+static uint32_t divisor_now = 46; // the UART's divisor (115200 baud at start)
+static uint32_t reply_divisor;    // the one the last reply went out at
+static uint32_t delay_ticks;      // vTaskDelay()s' ticks, in all
+static char events[256];  // what the update did, in order
+
+static void event(const char *what)
+{
+    strncat(events, what, sizeof(events) - strlen(events) - 1);
+}
+
+// The raw flash outside the window (the language slots, font files, debug area): a pattern of the address
+static uint8_t raw_byte(uint32_t address)
+{
+    return (uint8_t)(address ^ (address >> 8) ^ (address >> 16) ^ 0x5C);
+}
+
+// The link task itself (cable_link_task()): its waits are where the clock moves; it stops at the end of the time
+// given (run_task()) or when it restarts the radio or starts an update, neither of which returns on the radio
+static TaskFunction_t task_fn;
+static jmp_buf task_out;
+static bool task_running;
+static uint32_t task_until;
+
+static void task_wait(TickType_t ticks)
+{
+    if (!task_running) {
+        return;
+    }
+    if ((ticks == portMAX_DELAY) || ((now_ms + ticks) >= task_until)) {
+        now_ms = task_until;
+        longjmp(task_out, 1);
+    }
+    now_ms += ticks;
+}
+
+static void run_task(uint32_t ms)
+{
+    task_until = now_ms + ms;
+    task_running = true;
+    if (setjmp(task_out) == 0) {
+        task_fn(NULL);
+    }
+    task_running = false;
+}
+
+// The stall monitor (systime.c): cable_link_handle_pending(true) from the 1 ms interrupt, once, when the countdown
+// reaches 0 at one of the calls the link makes below
+static int reenter_countdown = -1;
+
+static void maybe_reenter(void)
+{
+    if ((reenter_countdown >= 0) && (reenter_countdown-- == 0)) {
+        cable_link_handle_pending(true);
+    }
+}
 
 // The fakes cable_link.c links against
-uint32_t systime_get_ms(void) { return now_ms; }
-TickType_t xTaskGetTickCountFromISR(void) { return now_ms; }
+uint32_t systime_get_ms(void)
+{
+    maybe_reenter();
+    return now_ms;
+}
+TickType_t xTaskGetTickCountFromISR(void)
+{
+    maybe_reenter();
+    return now_ms;
+}
 volatile uint32_t xPortSwitchRequired;
 TaskHandle_t xTaskCreateStatic(TaskFunction_t code, const char *const name, const configSTACK_DEPTH_TYPE depth,
                                void *const parameters, UBaseType_t priority, StackType_t *const stack,
                                StaticTask_t *const tcb)
 {
-    return NULL; // no task: the test calls cable_link_handle_pending() itself
+    task_fn = code;
+    return NULL; // no wake ups from the UART: the test calls cable_link_handle_pending() or runs the task itself
 }
-uint32_t ulTaskGenericNotifyTake(UBaseType_t index, BaseType_t clear, TickType_t ticks) { return 0; }
+uint32_t ulTaskGenericNotifyTake(UBaseType_t index, BaseType_t clear, TickType_t ticks)
+{
+    task_wait(ticks);
+    return 0;
+}
 void vTaskGenericNotifyGiveFromISR(TaskHandle_t task, UBaseType_t index, BaseType_t *woken) {}
-void vTaskDelay(const TickType_t ticks) {}
+void vTaskDelay(const TickType_t ticks)
+{
+    event("delay;");
+    delay_ticks += ticks;
+    task_wait(ticks);
+}
 void uart0_init(uint32_t baud, uart_rx_handler_t handler) { rx = handler; }
-uint32_t uart0_divisor(uint32_t baud) { return 84000000 / 16 / baud; }
-void uart0_set_divisor(uint32_t divisor) {}
+uint32_t uart0_divisor(uint32_t baud) { return ((84000000 / 16) + (baud / 2)) / baud; } // uart.c's, rounded
+void uart0_set_divisor(uint32_t divisor)
+{
+    divisor_now = divisor;
+    if (divisor_changes < 8) {
+        divisors[divisor_changes] = divisor;
+        divisor_ms[divisor_changes] = now_ms;
+    }
+    divisor_changes++;
+}
 void uart0_write(const uint8_t *data, uint32_t length)
 {
+    maybe_reenter();
     memcpy(&replies[replied], data, length);
     replied += length;
+    reply_ms = now_ms;
+    reply_divisor = divisor_now;
+    event("reply;");
 }
 bool hotspot_rx_byte(uint8_t c, bool frame_start) { return false; }
 bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
 {
-    if ((address + length) > sizeof(flash)) {
-        return false;
+    if ((address >= sizeof(flash)) || (length > (sizeof(flash) - address))) {
+        return false; // flash.c: only inside the window
     }
     memcpy(data, &flash[address], length);
     return true;
 }
-bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length) { return false; }
+bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
+{
+    for (uint32_t i = 0; i < length; i++) {
+        data[i] = raw_byte(address + i);
+    }
+    return true;
+}
 bool flash_write_sector_raw(uint32_t address, const uint8_t *data)
 {
     memcpy(written, data, sizeof(written));
+    written_at = address;
     writes++;
     return true;
 }
 uint32_t flash_part_id(void) { return 0x4018; }
-bool security_secured(void) { return false; }
+bool security_secured(void) { return secured; }
 void security_keep_block(uint32_t sector_address, uint8_t *sector) {}
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector) {}
-void dmr_ids_init(void) {}
+void dmr_ids_init(void) { id_inits++; }
 void cps_screen_transfer(int area, uint32_t address, uint32_t bytes, bool writing) {}
-void cps_screen_close(void) {}
-void language_rescan_ask(void) {}
-bool settings_save_if_changed(void) { return false; }
+void cps_screen_close(void) { closes++; }
+void language_rescan_ask(void) { rescans++; }
+bool settings_save_if_changed(void)
+{
+    event("save;");
+    saves++;
+    return false;
+}
 bool datetime_set(uint32_t utc_seconds)
 {
     datetimes++;
     datetime_value = utc_seconds;
     return true;
 }
-void watchdog_reset(void) { abort(); }
-bool radio_is_transmitting(void) { return false; }
+void watchdog_reset(void)
+{
+    restarts++;
+    if (task_running) {
+        longjmp(task_out, 1); // the radio restarts: the task goes no further
+    }
+    abort();
+}
+bool radio_is_transmitting(void) { return transmitting; }
 volatile bool trxTransmissionEnabled;
-uint32_t serial_update_area(void) { return 0; }
-uint32_t serial_update_area_size(void) { return 0; }
-void serial_update_run(void) { abort(); }
-void radio_set_channel(const codeplug_channel_t *channel) {}
-void panel_bus_take(void) {}
+uint32_t serial_update_area(void) { return 0x44400; } // tools/debug/fw_update.py UPDATER_AREA
+uint32_t serial_update_area_size(void) { return 0x1B000; }
+void serial_update_run(void)
+{
+    event("update;");
+    updates++;
+    if (task_running) {
+        longjmp(task_out, 1);
+    }
+    abort();
+}
+void radio_set_channel(const codeplug_channel_t *channel) { event(channel ? "channel;" : "off;"); }
+void panel_bus_take(void) { event("panel;"); }
 // debug.c and test_link.c: 'D' and the command, the command's octets after it recorded
 static uint8_t debug_seen[32];
 uint32_t debug_handle_command(volatile uint8_t *request, volatile uint8_t *reply, uint32_t reply_size)
 {
+    maybe_reenter();
     debug_calls++;
     for (uint32_t i = 0; i < sizeof(debug_seen); i++) {
         debug_seen[i] = request[i];
@@ -95,6 +217,7 @@ uint32_t debug_handle_command(volatile uint8_t *request, volatile uint8_t *reply
 }
 
 static int failures;
+static bool dump = true; // --no-dump: the FAIL lines only (tests/lib/testlib/known_fault.py)
 
 static void expect(bool ok, const char *what)
 {
@@ -171,11 +294,131 @@ static bool all(const uint8_t *p, uint8_t value, uint32_t n)
     return true;
 }
 
+// zlib's CRC-32, bit by bit: what the CPS checks a written sector with ('D' 'K'), apart from crc.c's table
+static uint32_t crc32_bits(const uint8_t *p, uint32_t n)
+{
+    uint32_t crc = 0xFFFFFFFF;
+
+    for (uint32_t i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (int b = 0; b < 8; b++) {
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+        }
+    }
+    return ~crc;
+}
+
+static uint32_t be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+// 'R' area address length: the reply's length, or 0 for a refusal ('-'); the data left at replies[3]
+static uint32_t read_area(uint8_t area, uint32_t address, uint16_t length)
+{
+    uint8_t r[] = {'R', area, address >> 24, address >> 16, address >> 8, address, length >> 8, length};
+
+    replied = 0;
+    send(r, sizeof(r));
+    pass(6);
+    if ((replied == 1) && (replies[0] == '-')) {
+        replied = 0;
+        return 0;
+    }
+    if ((replied < 3) || (replies[0] != 'R') || (replied != (3u + ((replies[1] << 8) | replies[2])))) {
+        printf("  read of area %u at 0x%x: a reply of %u octets\n", area, (unsigned)address, (unsigned)replied);
+        replied = 0;
+        return 0xFFFFFFFF;
+    }
+    replied = 0; // the data stays in replies[] for the caller
+    return (replies[1] << 8) | replies[2];
+}
+
+// Octets from the PC that wake the link task, which then runs for ms: what it answered left in replies
+static void task_send(const uint8_t *data, uint32_t length, uint32_t ms)
+{
+    replied = 0;
+    for (uint32_t i = 0; i < length; i++) {
+        rx(data[i]);
+    }
+    run_task(ms);
+}
+
+static bool raw_data(uint32_t address, const uint8_t *p, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        if (p[i] != raw_byte(address + i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A reply: what was asked for, a refusal ('-' alone), or anything else (a fault of its own)
+enum { REFUSED = 0, DONE = 1, MALFORMED = -1 };
+
+static int outcome(const char *want, uint32_t length)
+{
+    int r = ((replied == length) && (memcmp(replies, want, length) == 0)) ? DONE
+            : ((replied == 1) && (replies[0] == '-'))                      ? REFUSED
+                                                                            : MALFORMED;
+    replied = 0;
+    return r;
+}
+
+// 'X' 1 of a sector
+static int prepared(uint32_t sector)
+{
+    uint8_t r[] = {'X', 1, sector >> 16, sector >> 8, sector};
+
+    send(r, sizeof(r));
+    pass(6);
+    return outcome("X\1", 2);
+}
+
+static int sector_written(void)
+{
+    send((const uint8_t *)"X\3", 2);
+    pass(6);
+    return outcome("X\3", 2);
+}
+
+// 'D' 'K': the sector's CRC as the radio answers it, or 0 with *refused set
+static uint32_t sector_crc(uint32_t address, bool *refused)
+{
+    uint8_t r[] = {'D', 'K', address >> 24, address >> 16, address >> 8, address};
+
+    send(r, sizeof(r));
+    pass(6);
+    *refused = (replied == 1) && (replies[0] == '-');
+    uint32_t crc = ((replied == 6) && (replies[0] == 'D') && (replies[1] == 'K')) ? be32(&replies[2]) : 0;
+    replied = 0;
+    return crc;
+}
+
+// 'D' 'S' divisor: DONE when answered "D" "S" 1, REFUSED when "D" "S" 0
+static int speed_asked(uint16_t divisor)
+{
+    uint8_t r[] = {'D', 'S', divisor >> 8, divisor};
+
+    send(r, sizeof(r));
+    pass(6);
+    if ((replied == 3) && (memcmp(replies, "DS\0", 3) == 0)) {
+        replied = 0;
+        return REFUSED;
+    }
+    return outcome("DS\1", 3);
+}
+
 #define SECTOR 0x20
+#define BAUD_DIVISOR 46 // 115200 baud: 84 MHz / 16 / 46 (opendmr-cps link.js MAX_DIVISOR)
+#define DEBUG_AREA_END (DEBUG_AREA_BASE + (DEBUG_AREA_SECTORS * 4096))
 
 int main(int argc, char **argv)
 {
     const char *how = (argc > 1) ? argv[1] : "";
+
+    dump = !((argc > 2) && (strcmp(argv[2], "--no-dump") == 0));
 
     memset(flash, 0xFF, sizeof(flash));
     cable_link_init();
@@ -282,9 +525,248 @@ int main(int argc, char **argv)
         uint8_t time[] = {'C', 6, 7, 0x78, 0x56};
         send(time, sizeof(time));
         expect(answered("-", 1, 300) && (datetimes == 0), "C 6 7 cut short: the clock not set");
+    } else if (strcmp(how, "secured") == 0) { // the radio locked (security.h): the cable gets nothing, not even an update
+        secured = true;
+        expect(read_area(9, 0, 64) == 0, "R area 9 refused");
+        expect(read_area(1, 0, 64) == 0, "R of the codeplug refused");
+        expect((prepared(SECTOR) == REFUSED) && (sector_written() == REFUSED) && (writes == 0),
+               "X 1 and X 3 refused, nothing written");
+        send((const uint8_t *)"Dq", 2);
+        expect(answered("-", 1, 6) && (debug_calls == 0), "D q refused, no debug command run");
+        task_send((const uint8_t *)"DUUPD!", 6, 1000);
+        expect((outcome("-", 1) == DONE) && (updates == 0), "D U refused, no update");
+        task_send((const uint8_t *)"C\6\1", 3, 1000);
+        expect((outcome("-", 1) == DONE) && (saves == 0) && (restarts == 0), "C 6 1: nothing saved, no restart");
+        uint8_t time[] = {'C', 6, 7, 0x78, 0x56, 0x34, 0x12};
+        send(time, sizeof(time));
+        expect(answered("-", 1, 6) && (datetimes == 0), "C 6 7: the clock not set");
+        bool refused;
+        sector_crc(SECTOR * 4096, &refused);
+        expect(refused, "D K refused");
+        secured = false;
+        expect(read_area(9, 0, 64) == 46, "unlocked: R area 9 answered again");
+    } else if (strcmp(how, "reads") == 0) { // 'R': the areas the CPS may read, and no further (opendmr-cps link.js)
+        for (uint32_t i = 0; i < sizeof(flash); i++) {
+            flash[i] = (uint8_t)(i * 13 + (i >> 12));
+        }
+        expect((read_area(1, 0x1230, 64) == 64) && (memcmp(&replies[3], &flash[0x1230], 64) == 0),
+               "area 1: the window's data at its address");
+        expect((read_area(2, 0x1230, 16) == 16) && (memcmp(&replies[3], &flash[0x1230], 16) == 0),
+               "area 2 (the EEPROM): the same window");
+        expect(read_area(1, FLASH_WINDOW_SIZE - 16, 16) == 16, "area 1: the window's last octets");
+        expect(read_area(1, FLASH_WINDOW_SIZE - 16, 32) == 0, "area 1: a read past the window's end refused");
+        // the reply buffer holds 1536 octets: 'R', the length, then at most 1533 of data (opendmr-cps link.js)
+        expect(read_area(1, 0, 1533) == 1533, "a read of 1533 octets answered whole");
+        expect(read_area(1, 0, 1534) == 1533, "a read of 1534 octets: 1533 answered, the reply buffer not overrun");
+        expect(read_area(1, 0, 1536) == 1533, "a read of 1536 octets: 1533 answered");
+        expect(read_area(1, 0, 0xFFFF) == 1533, "a read of 65535 octets: 1533 answered");
+        expect((read_area(10, LANGUAGE_FLASH_ADDRESS, 64) == 64) && raw_data(LANGUAGE_FLASH_ADDRESS, &replies[3], 64),
+               "area 10: the first language slot, raw");
+        expect(read_area(10, FONT_FLASH_END - 64, 64) == 64, "area 10: the font files' last octets");
+        expect(read_area(10, FONT_FLASH_END - 32, 64) == 0, "area 10: a read into the debug area refused");
+        expect(read_area(10, LANGUAGE_FLASH_ADDRESS - 1, 2) == 0, "area 10: a read starting below the slots refused");
+        expect(read_area(10, 0, 64) == 0, "area 10: the bootloader refused");
+        expect((read_area(11, DEBUG_AREA_BASE, 64) == 64) && raw_data(DEBUG_AREA_BASE, &replies[3], 64),
+               "area 11: the debug area, raw");
+        expect(read_area(11, DEBUG_AREA_END - 16, 16) == 16, "area 11: its last octets");
+        expect(read_area(11, DEBUG_AREA_END - 16, 32) == 0, "area 11: a read past its end refused");
+        expect(read_area(11, DEBUG_AREA_BASE - 16, 32) == 0, "area 11: a read starting in the fonts refused");
+        expect(read_area(7, 0, 16) == 0, "an area of none of ours refused");
+        // the radio info (OpenGD77's struct, version 3, little endian): 46 octets whatever length is asked
+        expect((read_area(9, 0, 0) == 46) && (replies[3] == 3) && (replies[4] == 0) && (replies[5] == 0) &&
+               (replies[6] == 0) && (replies[7] == 11) && (replies[8] == 0) && (replies[9] == 0) && (replies[10] == 0),
+               "area 9: the radio info, struct version 3, radio type 11 (the DM-32, as OpenDM32 reports it)");
+    } else if (strcmp(how, "raw_write") == 0) { // the language slots and font files: written raw, nothing else
+        uint32_t sector = LANGUAGE_FLASH_ADDRESS / 4096;
+        expect(prepared(sector | 0x800000) == DONE, "X 1 of the first language sector");
+        x2(LANGUAGE_FLASH_ADDRESS + 0x10, 0x3C, 16);
+        expect((sector_written() == DONE) && (writes == 1) && (written_at == LANGUAGE_FLASH_ADDRESS),
+               "written raw at the language slots, not in the window");
+        expect(raw_data(LANGUAGE_FLASH_ADDRESS, written, 16) && all(&written[0x10], 0x3C, 16) &&
+               raw_data(LANGUAGE_FLASH_ADDRESS + 0x20, &written[0x20], 4096 - 0x20),
+               "the sector as it was, with the CPS's 16 octets at 0x10");
+        expect((prepared(((FONT_FLASH_END / 4096) - 1) | 0x800000) == DONE) && (sector_written() == DONE) &&
+               (written_at == FONT_FLASH_END - 4096), "the last font sector written");
+        expect((prepared((DEBUG_AREA_BASE / 4096) | 0x800000) == REFUSED) && (sector_written() == REFUSED),
+               "the debug area: refused");
+        expect((prepared(0 | 0x800000) == REFUSED) && (sector_written() == REFUSED),
+               "raw sector 0 (the bootloader): refused");
+        expect(prepared(((LANGUAGE_FLASH_ADDRESS / 4096) - 1) | 0x800000) == REFUSED,
+               "the sector below the slots: refused");
+        expect(writes == 2, "two sectors written in all");
+        send((const uint8_t *)"C\x08", 2);
+        expect(answered("-", 1, 6) && (rescans == 1), "C 8: the languages and fonts read again");
+        bool refused;
+        uint8_t raw[4096];
+        flash_read_raw(LANGUAGE_FLASH_ADDRESS + 4096, raw, sizeof(raw));
+        expect(sector_crc(0x80000000 | (LANGUAGE_FLASH_ADDRESS + 4096 + 0x77), &refused) ==
+               crc32_bits(raw, sizeof(raw)), "D K raw: the CRC-32 of the language sector the address is in");
+        sector_crc(0x80000000 | DEBUG_AREA_BASE, &refused);
+        expect(refused, "D K raw of the debug area refused");
+    } else if (strcmp(how, "window_write") == 0) { // the codeplug window: its sectors, the calibration, the ID database
+        for (uint32_t i = 0; i < sizeof(flash); i++) {
+            flash[i] = (uint8_t)((i >> 4) ^ ((i >> 12) * 37)); // each sector its own
+        }
+        expect(prepared(SECTOR) == DONE, "X 1");
+        x2(SECTOR * 4096 + 0xFF8, 0x11, 16); // across the sector's end: only its own 8 octets taken
+        expect((sector_written() == DONE) && (written_at == FLASH_WINDOW_BASE + (SECTOR * 4096)) &&
+               (memcmp(written, &flash[SECTOR * 4096], 0xFF8) == 0) && all(&written[0xFF8], 0x11, 8),
+               "its own sector written at the window, the bytes past its end not wrapped into it");
+        bool refused;
+        expect(sector_crc(SECTOR * 4096 + 0x123, &refused) == crc32_bits(&flash[SECTOR * 4096], 4096),
+               "D K: zlib's CRC-32 of the whole sector the address is in");
+        expect(sector_crc(0, &refused) == crc32_bits(flash, 4096), "D K of sector 0: its own CRC");
+        sector_crc(FLASH_WINDOW_SIZE, &refused);
+        expect(refused, "D K past the window refused");
+        int before = writes;
+        expect(prepared(0x10) == DONE, "X 1 of OpenGD77's calibration sector: accepted");
+        x2(0x10000, 0x22, 16);
+        expect((sector_written() == DONE) && (writes == before), "the calibration: X 2 and X 3 accepted, never written");
+        expect((prepared(FLASH_WINDOW_SIZE / 4096) == REFUSED) && (sector_written() == REFUSED) && (writes == before),
+               "the sector past the window: refused");
+        expect(sector_written() == REFUSED, "X 3 with no sector prepared: refused");
+        // the DMR ID database (dmr_ids.c): read again after a sector of it is written, and only then
+        static const struct { uint32_t sector; int init; } ids[] = {
+            {0x4F, 0}, {0x50, 1}, {0x8F, 1}, {0x90, 0}, {0xAE, 0}, {0xAF, 1}, {(FLASH_WINDOW_SIZE / 4096) - 1, 1},
+        };
+        for (uint32_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+            int inits = id_inits;
+            char what[80];
+            snprintf(what, sizeof(what), "sector 0x%x: the ID database %s", (unsigned)ids[i].sector,
+                     ids[i].init ? "read again" : "left alone");
+            expect((prepared(ids[i].sector) == DONE) && (sector_written() == DONE) &&
+                   ((id_inits - inits) == ids[i].init), what);
+        }
+        send((const uint8_t *)"X\4", 2);
+        expect(answered("X\4", 2, 6), "X 4 (the EEPROM on other radios): answered");
+        send((const uint8_t *)"W\2", 2);
+        expect(answered("W\2", 2, 6), "W (the old write): answered as it came");
+    } else if (strcmp(how, "x2_oversized") == 0) { // #125 (#129): a length past the buffer, refused at once, not waited for
+        expect(prepared(SECTOR) == DONE, "X 1");
+        uint8_t r[] = {'X', 2, 0, 0x02, 0x00, 0x00, 0x05, 0xF9}; // 1529 octets: one more than a write takes
+        send(r, sizeof(r));
+        expect(answered("-", 1, 0), "1529 octets: refused as soon as its header came");
+        send((const uint8_t *)"Dq", 2);
+        expect(answered("Dq", 2, 0), "the next request answered: the link not deaf");
+        expect((sector_written() == REFUSED) && (writes == 0), "the sector dropped: the CPS starts it again");
+        uint8_t most[8 + 1528] = {'X', 2, 0, 0x02, 0x00, 0x00, 0x05, 0xF8}; // 1528: the most a write takes
+        expect(prepared(SECTOR) == DONE, "X 1 again");
+        memset(&most[8], 0x77, 1528);
+        send(most, sizeof(most));
+        expect(answered("X\2", 2, 0), "a write of 1528 octets taken whole");
+        expect((sector_written() == DONE) && all(written, 0x77, 1528) && (written[1528] == 0xFF),
+               "its 1528 octets written");
+    } else if (strcmp(how, "commands") == 0) { // 'C': what the CPS asks at the end of a read or write
+        task_send((const uint8_t *)"C\5", 2, 1000);
+        expect((outcome("-", 1) == DONE) && (closes == 1) && (restarts == 0), "C 5: the CPS screen closed");
+        events[0] = 0;
+        task_send((const uint8_t *)"C\6\2", 3, 2000);
+        expect((outcome("-", 1) == DONE) && (saves == 1) && (strcmp(events, "save;reply;") == 0),
+               "C 6 2: the settings saved, then answered");
+        expect(restarts == 0, "C 6 2: no restart");
+        task_send((const uint8_t *)"C\x08", 2, 1000);
+        expect((outcome("-", 1) == DONE) && (rescans == 1) && (restarts == 0), "C 8: the languages read again");
+        expect(closes == 1, "only C 5 closed the screen");
+    } else if ((strcmp(how, "restart0") == 0) || (strcmp(how, "restart1") == 0)) { // C 6 0 / 1: saved, then restarted
+        uint8_t r[] = {'C', 6, (uint8_t)(how[7] - '0')};
+        events[0] = 0;
+        task_send(r, sizeof(r), 2000);
+        expect((saves == 1) && (outcome("-", 1) == DONE), "the settings saved, answered");
+        expect(restarts == 1, "the radio restarted");
+        expect(strcmp(events, "save;reply;delay;") == 0, "saved, answered, a wait, then the restart");
+        expect((now_ms - reply_ms) >= 500, "500 ms after the reply: it went out first");
+    } else if (strcmp(how, "update") == 0) { // 'D' 'U' "UPD!" (tools/debug/fw_update.py)
+        // the reply: 'D' 'U', 1 or 0, then the RAM for the PC's update program and its size (big endian)
+        transmitting = true;
+        task_send((const uint8_t *)"DUUPD!", 6, 1000);
+        expect((replied == 11) && (memcmp(replies, "DU\0", 3) == 0) && (updates == 0), "refused while transmitting");
+        transmitting = false;
+        trxTransmissionEnabled = true;
+        task_send((const uint8_t *)"DUUPD!", 6, 1000);
+        expect((replied == 11) && (replies[2] == 0) && (updates == 0), "refused while the transmitter is keyed");
+        trxTransmissionEnabled = false;
+        task_send((const uint8_t *)"DUUPS!", 6, 1000);
+        expect((replied == 11) && (replies[2] == 0) && (updates == 0), "D U without UPD!: refused");
+        events[0] = 0;
+        delay_ticks = 0;
+        task_send((const uint8_t *)"DUUPD!", 6, 5000);
+        expect((replied == 11) && (memcmp(replies, "DU\1", 3) == 0) && (be32(&replies[3]) == 0x44400) &&
+               (be32(&replies[7]) == 0x1B000), "D U 1, the area and size serial_update.c gives, big endian");
+        expect((updates == 1) && (strcmp(events, "reply;off;delay;panel;update;") == 0) && (delay_ticks > 0),
+               "answered, the receiver off, a wait for it, the LCD bus taken, then the update");
+    } else if (strcmp(how, "speed") == 0) { // 'D' 'S' / 'D' 'Y' (tools/common/cable_speed.py, opendmr-cps link.js)
+        expect(speed_asked(3) == REFUSED, "divisor 3 (faster than 1.3 Mbaud) refused");
+        expect(speed_asked(BAUD_DIVISOR + 1) == REFUSED, "divisor 47 (slower than 115200) refused");
+        expect(speed_asked(0) == REFUSED, "divisor 0 refused");
+        expect(divisor_changes == 0, "a refused speed: the UART left alone");
+        expect(speed_asked(BAUD_DIVISOR) == DONE, "divisor 46 (115200) taken");
+        expect(speed_asked(4) == DONE, "divisor 4 (1.3 Mbaud) taken");
+        divisor_changes = 0;
+        divisor_now = BAUD_DIVISOR;
+        // not confirmed: back to 115200 within the 0.5 s the PC waits (the task answers, as on the radio)
+        uint8_t ds[] = {'D', 'S', 0, 7};
+        task_send(ds, sizeof(ds), 1000);
+        expect((replied == 3) && (memcmp(replies, "DS\1", 3) == 0) && (reply_divisor == BAUD_DIVISOR) &&
+               (divisors[0] == 7) && (divisor_ms[0] == reply_ms),
+               "750000 baud: answered at 115200, then taken");
+        expect((divisor_changes == 2) && (divisors[1] == BAUD_DIVISOR) && ((divisor_ms[1] - reply_ms) >= 400) &&
+               ((divisor_ms[1] - reply_ms) <= 500), "not confirmed: back to 115200 between 0.4 and 0.5 s");
+        // confirmed: kept while requests come, back to 115200 after 5 s without one
+        divisor_changes = 0;
+        task_send(ds, sizeof(ds), 100);
+        task_send((const uint8_t *)"DY", 2, 3000);
+        expect((replied == 2) && (memcmp(replies, "DY", 2) == 0) && (reply_divisor == 7) && (divisor_changes == 1),
+               "D Y answered at 750000 baud, the speed kept");
+        task_send((const uint8_t *)"Dq", 2, 4000);
+        uint32_t last = reply_ms;
+        expect((replied == 2) && (divisor_changes == 1), "a request 3 s later answered, the speed kept 4 s after it");
+        run_task(3000);
+        expect((divisor_changes == 2) && (divisors[1] == BAUD_DIVISOR) && ((divisor_ms[1] - last) >= 5000) &&
+               ((divisor_ms[1] - last) <= 5500), "back to 115200 between 5 and 5.5 s after the last request");
+        // D Y at 115200: answered, nothing kept
+        divisor_changes = 0;
+        task_send((const uint8_t *)"DY", 2, 10000);
+        expect((replied == 2) && (memcmp(replies, "DY", 2) == 0) && (divisor_changes == 0),
+               "D Y at 115200 answered, the speed left alone");
+    } else if (strcmp(how, "busy") == 0) { // the cable's bytes can read as the jack's PTT: busy for 1 s after a request
+        expect(!cable_link_is_busy() && !cable_link_used_within(100000), "nothing yet: not busy, not used");
+        send((const uint8_t *)"Dq", 2);
+        expect(answered("Dq", 2, 0), "D q answered");
+        expect(cable_link_is_busy() && cable_link_used_within(1), "busy and used right after");
+        pass(999);
+        expect(cable_link_is_busy(), "busy 999 ms later");
+        pass(1);
+        expect(!cable_link_is_busy(), "not busy 1 s later");
+        expect(cable_link_used_within(1001) && !cable_link_used_within(1000), "used 1000 ms ago");
+        send((const uint8_t *)"Q", 1);
+        expect(answered("-", 1, 6) && !cable_link_is_busy(), "a request of none of ours: refused, the PTT left alone");
+    } else if (strcmp(how, "monitor_reentry") == 0) {
+        // The stall monitor (systime.c) runs cable_link_handle_pending(true) from the 1 ms interrupt, and can do so
+        // while the task is inside it. One whole request must be run once, wherever that happens (Codex review of
+        // #323, 2026-12-04: request_length read before handling is set)
+        int twice = 0;
+        for (int at = 0; at < 16; at++) {
+            debug_calls = 0;
+            replied = 0;
+            rx('D');
+            rx('q');
+            reenter_countdown = at;
+            cable_link_handle_pending(false);
+            reenter_countdown = -1;
+            pass(300);
+            if ((debug_calls != 1) || (replied != 2)) {
+                if (dump) {
+                    printf("  the interrupt at the link's call %d: D q run %d times, %u octets answered\n", at,
+                           debug_calls, (unsigned)replied);
+                }
+                twice++;
+            }
+        }
+        expect(twice == 0, "D q run once, whichever call the interrupt came at");
     } else {
         printf("unknown scenario %s\n", how);
         return 2;
     }
+    printf("END %d\n", failures);
     return failures ? 1 : 0;
 }

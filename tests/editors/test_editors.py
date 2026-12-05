@@ -17,7 +17,7 @@ def _sources(pattern):
 
 EDITORS = CProgram(
     'editors',
-    sources=('tests/editors/harness.c', 'tests/editors/fakes.c', 'tests/editors/flash_stub.c',
+    sources=('tests/editors/harness.c', 'tests/editors/fakes.c', 'tests/lib/c/flash_window.c',
              'tests/editors/ui_unit.c', 'tests/editors/font_unit.c',
              'tests/editors/channel_details_test.c', 'tests/editors/quick_menu_test.c',
              'tests/editors/number_entry_test.c', 'tests/editors/contacts_test.c', 'tests/editors/options_test.c',

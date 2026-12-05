@@ -8,21 +8,14 @@
 #include <string.h>
 
 #include "codeplug.h"
+#include "flash.h"
+#include "flash_window.h"
 #include "font.h"
 #include "lockouts.h"
 #include "sound.h"
 #include "ui.h"
 
-/* ---- the flash (flash_stub.c) ---- */
-#define FLASH_STUB_SIZE 0x100000
-void flash_stub_erase(void);
-void flash_stub_put(uint32_t address, const void *data, uint32_t length);
-const uint8_t *flash_stub_image(void);
-void flash_stub_power_off(void); // the power off savers, as power.c does
-extern bool flash_stub_fails;
-extern int flash_stub_fail_after; // >= 0: that many more flash_write() calls succeed, then they fail
-extern int flash_stub_refused;    // the flash_write() calls it refused
-extern int flash_stub_writes;
+/* ---- the flash: tests/lib/c/flash_window.h ---- */
 
 /* ---- the text on the screen (font_unit.c) ---- */
 typedef struct {

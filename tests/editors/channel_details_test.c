@@ -59,7 +59,7 @@ static void open_channel(int number)
     at = NAME;
     rows_as_enum();
     flash_snapshot();
-    flash_stub_writes = 0;
+    fw_writes = 0;
 }
 
 static void go(int row)
@@ -195,7 +195,7 @@ static void rows_shown(void)
     tap(UI_KEY_UP);
     screen();
     check("UP on the first row: the last", screen_has(position(FORCE_DMO)));
-    check_int("looking writes nothing", flash_stub_writes, 0);
+    check_int("looking writes nothing", fw_writes, 0);
 }
 
 static void fm_rows_shown(void)
@@ -233,7 +233,7 @@ static void save_colour_code(void)
     check_str("colour code 3", value(text(TEXT_COLOUR_CODE)), "3");
     check_str("changed: OK", soft_left(), text(TEXT_UI_OK));
     check_str("changed: Cancel", soft_right(), text(TEXT_UI_CANCEL));
-    check_int("nothing written before OK", flash_stub_writes, 0);
+    check_int("nothing written before OK", fw_writes, 0);
     save_only("colour code", 2, OFF(tx_colour), 1);
     check_int("colour code saved", stored(2).tx_colour, 3);
 }
@@ -251,7 +251,7 @@ static void back_writes_nothing(void)
     right(1);
     tap(UI_KEY_RED); // Cancel
     check("back: the details left", !on_details() && (ui_unit_depth() == 1));
-    check_int("back: nothing written", flash_stub_writes, 0);
+    check_int("back: nothing written", fw_writes, 0);
     check("back: the codeplug as before", flash_changed_only(0, 0, NULL));
     check("back: the home screen's channel put back", memcmp(home_channel_edit(), &was, 56) == 0);
 
@@ -260,7 +260,7 @@ static void back_writes_nothing(void)
     right(1);
     hold(UI_KEY_RED); // held: home
     check("held back: home", ui_unit_depth() == 1);
-    check_int("held back: nothing written", flash_stub_writes, 0);
+    check_int("held back: nothing written", fw_writes, 0);
     check("held back: put back", memcmp(home_channel_edit(), &was, 56) == 0);
 }
 
@@ -274,7 +274,7 @@ static void ok_without_change(void)
     check_str("changed back: Back again", soft_right(), text(TEXT_UI_BACK));
     press(UI_KEY_GREEN);
     check("OK: home", ui_unit_depth() == 1);
-    check_int("OK with nothing changed writes nothing", flash_stub_writes, 0);
+    check_int("OK with nothing changed writes nothing", fw_writes, 0);
 }
 
 /* ---- value limits ---- */
@@ -470,7 +470,7 @@ static void repeater_shift(void)
     left(1);
     check_str("no shift past the last", value(text(TEXT_TX)), "137.12000MHz");
     tap(UI_KEY_RED);
-    check_int("shift not kept without OK", flash_stub_writes, 0);
+    check_int("shift not kept without OK", fw_writes, 0);
 
     open_channel(1);
     home_channel_edit()->rx_freq = 17950000; // 179.5 MHz: +0.6 is past the band's end (180 MHz)
@@ -655,7 +655,7 @@ static void mode_values(void)
     left(0xFFF - 0xF7E);
     check_str("P25: F7E receives any", value("NAC"), "F7E (All)");
     tap(UI_KEY_RED);
-    check_int("modes: nothing written without OK", flash_stub_writes, 0);
+    check_int("modes: nothing written without OK", fw_writes, 0);
 }
 
 static void lists_by_name(void)
@@ -750,10 +750,10 @@ static void name_edit(void)
     check_str("all deleted", value(text(TEXT_NAME)), "");
     press(UI_KEY_GREEN);
     check("empty name: OK does nothing", on_details());
-    check_int("empty name: nothing written", flash_stub_writes, 0);
+    check_int("empty name: nothing written", fw_writes, 0);
     tap(UI_KEY_RED);
     check("then back", !on_details());
-    check_int("back: nothing written", flash_stub_writes, 0);
+    check_int("back: nothing written", fw_writes, 0);
 }
 
 /* ---- the VFO, no channel, power off ---- */
@@ -800,7 +800,7 @@ static void no_channel(void)
     press(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     check("no channel: back", ui_top_screen() != &channel_details_screen);
-    check_int("no channel: nothing written", flash_stub_writes, 0);
+    check_int("no channel: nothing written", fw_writes, 0);
 }
 
 static void power_off(void)
@@ -810,7 +810,7 @@ static void power_off(void)
     open_channel(2);
     go(COLOUR_CODE);
     right(2);
-    flash_stub_power_off(); // switched off on the screen, no OK
+    fw_power_off(); // switched off on the screen, no OK
     check("power off: the channel put back", memcmp(home_channel_edit(), &was, 56) == 0);
     check("power off: the channel not written", !flash_byte_changed(CHANNEL_RECORD(2) + OFF(tx_colour)));
     tap(UI_KEY_RED);
@@ -823,13 +823,13 @@ static void power_off(void)
     go(SQUELCH);
     right(3);
     codeplug_write_vfo(0, &fake_vfos[0]); // the VFO screen's own saver first: the changed VFO in the flash
-    flash_stub_power_off();
+    fw_power_off();
     check("power off: the VFO put back", memcmp(&fake_vfos[0], &vfo, 56) == 0);
     check("power off: the VFO saved again as it was", flash_changed_only(0, 0, NULL));
 
     tap(UI_KEY_RED); // left: a power off now changes nothing
     int saves = fake_vfo_saves;
-    flash_stub_power_off();
+    fw_power_off();
     check_int("power off after leaving: no VFO save", fake_vfo_saves, saves);
 }
 

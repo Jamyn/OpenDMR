@@ -50,7 +50,7 @@ static void opened(void)
 
     at = sel ? atoi(sel) : 0;
     flash_snapshot();
-    flash_stub_writes = 0;
+    fw_writes = 0;
 }
 
 static void open_channel_menu(int number)
@@ -94,8 +94,8 @@ static void add_zone(void)
     memcpy(zone, "Zone A", 6);
     zone[16] = 1;
     zone[18] = 2;
-    flash_stub_put(0x8010, in_use, sizeof(in_use));
-    flash_stub_put(0x8030, zone, sizeof(zone));
+    fw_put(0x8010, in_use, sizeof(in_use));
+    fw_put(0x8030, zone, sizeof(zone));
     codeplug_init();
 }
 
@@ -142,7 +142,7 @@ static void channel_rows(void)
     check_str("DOWN on the last: the first", field("sel"), "0");
     tap(UI_KEY_UP);
     check_str("UP on the first: the last", field("sel"), "11");
-    check_int("looking writes nothing", flash_stub_writes, 0);
+    check_int("looking writes nothing", fw_writes, 0);
 }
 
 static void vfo_rows(void)
@@ -223,7 +223,7 @@ static void cancel_restores(void)
     check("cancel: lockout written back", fake_lockout == LOCKOUT_OFF);
     check("cancel: the dual watch not switched", !fake_dual_watch && (fake_dual_watch_sets == 0));
     check("cancel: the settings as when opened", memcmp(&settings, &was, sizeof(settings)) == 0);
-    check_int("cancel: the codeplug not written", flash_stub_writes, 0);
+    check_int("cancel: the codeplug not written", fw_writes, 0);
 
     open_channel_menu(2); // held: home, put back too
     change_everything();
@@ -380,7 +380,7 @@ static void vfo_to_channel(void)
     press(UI_KEY_RED);
     release(UI_KEY_RED); // No
     check("no: still in the menu", in_menu());
-    check_int("no: nothing written", flash_stub_writes, 0);
+    check_int("no: nothing written", fw_writes, 0);
     press(UI_KEY_GREEN);
     press(UI_KEY_GREEN); // yes
     check("yes: the menu closed", !in_menu());
@@ -395,7 +395,7 @@ static void vfo_to_channel(void)
     go(C_FROM_VFO);
     press(UI_KEY_GREEN);
     press(UI_KEY_GREEN);
-    check_int("no channel: nothing written", flash_stub_writes, 0);
+    check_int("no channel: nothing written", fw_writes, 0);
 }
 
 static void vfo_to_new_channel(void)

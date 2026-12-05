@@ -258,9 +258,9 @@ static void ks_power_off(void)
     open_keys();
     tap(UI_KEY_GREEN);
     sk2_with(UI_KEY_9);
-    flash_stub_power_off();
+    fw_power_off();
     check_int("saved at power off", fake_custom_writes, 1);
-    flash_stub_power_off();
+    fw_power_off();
     check_int("not twice", fake_custom_writes, 1);
     tap(UI_KEY_RED);
     check_int("nor when left after it", fake_custom_writes, 1);

@@ -13,7 +13,7 @@ static void open_entry(void *arg)
 {
     ui_push(&number_entry_screen, arg);
     flash_snapshot();
-    flash_stub_writes = 0;
+    fw_writes = 0;
 }
 
 static bool on_entry(void)
@@ -59,7 +59,7 @@ static void talk_group(void)
     check("taken: the ack beep", beep == SOUND_ACK);
     check("TG 91 the transmit target", (fake_tx_sets == 1) && (fake_tx_id == 91) && !fake_tx_private);
     check_int("no timeslot of its own", fake_tx_timeslot, 0);
-    check_int("the codeplug not written", flash_stub_writes, 0);
+    check_int("the codeplug not written", fw_writes, 0);
 
     open_entry(NUMBER_ENTRY_TX_TARGET); // a TG no contact has: no name
     type("777");
@@ -217,7 +217,7 @@ static void own_id(void)
     }
     ok();
     check("own ID 0: refused", on_entry() && (beep == SOUND_ERROR));
-    check_int("own ID 0: nothing written", flash_stub_writes, 0);
+    check_int("own ID 0: nothing written", fw_writes, 0);
 }
 
 static void nxdn_id(void)

@@ -41,8 +41,8 @@ static void put_image(uint32_t length)
             pixels[(y * 120) + (x / 2)] = (uint8_t)((index_at(x, y) << 4) | index_at(x + 1, y));
         }
     }
-    flash_stub_put(IMAGE_ADDRESS, palette, PALETTE_BYTES);
-    flash_stub_put(IMAGE_ADDRESS + PALETTE_BYTES, pixels, PIXEL_BYTES);
+    fw_put(IMAGE_ADDRESS, palette, PALETTE_BYTES);
+    fw_put(IMAGE_ADDRESS + PALETTE_BYTES, pixels, PIXEL_BYTES);
     fake_boot_image_address = IMAGE_ADDRESS;
     fake_boot_image_length = length;
 }
@@ -96,7 +96,7 @@ static void boot_when(void)
 
     put_image(IMAGE_BYTES);
     static const uint8_t erased[4] = {0xFF, 0xFF, 0xFF, 0xFF};
-    flash_stub_put(IMAGE_ADDRESS, erased, sizeof(erased));
+    fw_put(IMAGE_ADDRESS, erased, sizeof(erased));
     check("its palette's start erased: no boot screen", !power_on());
 
     put_image(IMAGE_BYTES);

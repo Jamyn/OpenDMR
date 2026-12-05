@@ -315,7 +315,7 @@ bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
     if ((slot >= 0) && custom[slot].length && (custom[slot].length != length)) {
         return false; // a block keeps its size
     }
-    if ((slot < 0) || (length == 0) || (length > sizeof(custom[0].data)) || flash_stub_fails) {
+    if ((slot < 0) || (length == 0) || (length > sizeof(custom[0].data)) || fw_fails) {
         return false;
     }
     custom[slot].type = type;
@@ -368,4 +368,14 @@ void fakes_reset(void)
     fake_radio_sets = 0;
     memset(&fake_radio_set, 0, sizeof(fake_radio_set));
     home_draw_called = false;
+}
+
+// The font files' area (font_cjk.c): none there, erased; flash.c's limits
+bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
+{
+    if ((length == 0) || (address >= FLASH_SIZE) || (length > (FLASH_SIZE - address))) {
+        return false;
+    }
+    memset(data, 0xFF, length);
+    return true;
 }

@@ -389,7 +389,7 @@ static void tx_dtmf_sequence(void)
     static const uint8_t code[] = {1, 0, 14, 15, 0xFF}; // "10*#"
     static const uint8_t timing[5] = {3, 10, 20, 5, 2};  // first digit delay, first, * and #, rate, tail
     static const uint32_t gap[] = {0, 300, 200, 100, 100, 100, 300, 100, 300, 300}; // from the change before
-    flash_stub_put(0x1400 + 0x72, timing, sizeof(timing)); // codeplug.c ADDR_DTMF_DURATIONS
+    fw_put(0x1400 + 0x72, timing, sizeof(timing)); // codeplug.c ADDR_DTMF_DURATIONS
     fake_radio_on(CODEPLUG_MODE_DMR);
     check("a DMR channel: refused", !tx_screen_send_dtmf(code));
     fake_radio_on(CODEPLUG_MODE_FM);

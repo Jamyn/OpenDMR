@@ -44,11 +44,11 @@ static void keps(void)
     uint8_t r[KEPS_RECORD];
 
     keps_record(r, &ISS, 145800000, 145990000, 670, 145825000, 145825000);
-    flash_stub_put(KEPS_AT, r, sizeof(r));
+    fw_put(KEPS_AT, r, sizeof(r));
     keps_record(r, &SO50, 436795000, 145850000, 0xFFFF, 0, 0);
-    flash_stub_put(KEPS_AT + KEPS_RECORD, r, sizeof(r));
+    fw_put(KEPS_AT + KEPS_RECORD, r, sizeof(r));
     memset(r, 0xFF, sizeof(r));
-    flash_stub_put(KEPS_AT + 2 * KEPS_RECORD, r, sizeof(r));
+    fw_put(KEPS_AT + 2 * KEPS_RECORD, r, sizeof(r));
     fake_keps_address = KEPS_AT;
 }
 
@@ -395,7 +395,7 @@ static void sat_pass_no_tone(void)
     // A DCS code in the tone's place (bit 15): no CTCSS sent either; new keps: predicted again
     uint8_t r[KEPS_RECORD];
     keps_record(r, &SO50, 436795000, 145850000, 0x8023, 0, 0);
-    flash_stub_put(KEPS_AT + KEPS_RECORD, r, sizeof(r));
+    fw_put(KEPS_AT + KEPS_RECORD, r, sizeof(r));
     open_screen();
     check("new keps: predicted again", predict() > 0);
     open_pass_of(1);

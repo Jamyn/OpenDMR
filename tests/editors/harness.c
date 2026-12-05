@@ -210,18 +210,18 @@ static uint8_t *before;
 void flash_snapshot(void)
 {
     if (!before) {
-        before = malloc(FLASH_STUB_SIZE);
+        before = malloc(FLASH_WINDOW_SIZE);
     }
-    memcpy(before, flash_stub_image(), FLASH_STUB_SIZE);
+    memcpy(before, fw_at(0), FLASH_WINDOW_SIZE);
 }
 
 bool flash_changed_only(uint32_t start, uint32_t length, int *count)
 {
-    const uint8_t *now = flash_stub_image();
+    const uint8_t *now = fw_at(0);
     bool only = true;
     int changed = 0;
 
-    for (uint32_t a = 0; a < FLASH_STUB_SIZE; a++) {
+    for (uint32_t a = 0; a < FLASH_WINDOW_SIZE; a++) {
         if (now[a] != before[a]) {
             changed++;
             if ((a < start) || (a >= start + length)) {
@@ -241,12 +241,12 @@ bool flash_changed_only(uint32_t start, uint32_t length, int *count)
 
 bool flash_byte_changed(uint32_t address)
 {
-    return flash_stub_image()[address] != before[address];
+    return *fw_at(address) != before[address];
 }
 
 uint8_t flash_byte(uint32_t address)
 {
-    return flash_stub_image()[address];
+    return *fw_at(address);
 }
 
 static void set_name(char *name, const char *text)
@@ -304,14 +304,14 @@ void put_dtmf_contact(int index, const char *name, const char *code)
     for (int i = 0; code[i] && (i < CODEPLUG_DTMF_CODE_LENGTH); i++) {
         c.code[i] = (uint8_t)((code[i] == '*') ? 14 : ((code[i] == '#') ? 15 : (code[i] - '0')));
     }
-    flash_stub_put(0x2F88 + (uint32_t)(index - 1) * 32u, &c, sizeof(c));
+    fw_put(0x2F88 + (uint32_t)(index - 1) * 32u, &c, sizeof(c));
 }
 
 void codeplug_fixture(void)
 {
     codeplug_channel_t c;
 
-    flash_stub_erase();
+    fw_erase();
     codeplug_init();
 
     c = fm_test_channel("Simplex FM", 14652000, 14652000);
@@ -336,8 +336,8 @@ void codeplug_fixture(void)
     memset(&group, 0, sizeof(group));
     set_name(group.name, "Local");
     group.contacts[0] = 2;
-    flash_stub_put(0x20000 + 0x8D620, lengths, sizeof(lengths));
-    flash_stub_put(0x20000 + 0x8D6A0, &group, 80);
+    fw_put(0x20000 + 0x8D620, lengths, sizeof(lengths));
+    fw_put(0x20000 + 0x8D6A0, &group, 80);
 
     // APRS configuration 1 "APRS1" (magic 0x4152)
     codeplug_aprs_config_t aprs;
@@ -346,7 +346,7 @@ void codeplug_fixture(void)
     memcpy(aprs.name, "APRS1\xFF\xFF\xFF", 8);
     aprs.magic[0] = 0x52;
     aprs.magic[1] = 0x41;
-    flash_stub_put(0x1588, &aprs, sizeof(aprs));
+    fw_put(0x1588, &aprs, sizeof(aprs));
 
     put_dtmf_contact(1, "Gate", "12*#");
     put_dtmf_contact(2, "Node", "4567");
@@ -399,7 +399,7 @@ int main(int argc, char **argv)
                 fakes_reset();
                 codeplug_fixture();
                 ui_unit_reset(&fake_home);
-                flash_stub_writes = 0;
+                fw_writes = 0;
                 no_dump = (argc > 2) && (strcmp(argv[2], "--no-dump") == 0);
                 s->run();
                 printf("END %d\n", failures); // ran to the end (a known fault is matched against all of it)

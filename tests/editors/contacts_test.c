@@ -14,7 +14,7 @@ static void open_item(int item)
 {
     ui_list_open_item(&contacts_menu.items[item]);
     flash_snapshot();
-    flash_stub_writes = 0;
+    fw_writes = 0;
 }
 
 static bool on(const ui_screen_t *s)
@@ -66,7 +66,7 @@ static void list_shown(void)
     check_str("# group calls again", (screen(), screen_title()), text(TEXT_GROUP_CALL));
     tap(UI_KEY_RED);
     check("back", !on(&contact_list_screen));
-    check_int("looking writes nothing", flash_stub_writes, 0);
+    check_int("looking writes nothing", fw_writes, 0);
 }
 
 static void select_tx(void)
@@ -91,7 +91,7 @@ static void select_tx(void)
     press(UI_KEY_GREEN);
     check("Bob the transmit target", (fake_tx_id == 1234567) && fake_tx_private);
     check_int("Bob's TS2", fake_tx_timeslot, 2);
-    check_int("selecting writes no contact", flash_stub_writes, 0);
+    check_int("selecting writes no contact", fw_writes, 0);
 }
 
 static void delete_contact(void)
@@ -107,7 +107,7 @@ static void delete_contact(void)
     press(UI_KEY_RED);
     release(UI_KEY_RED); // No
     check("no: back in the list", on(&contact_list_screen));
-    check_int("no: nothing written", flash_stub_writes, 0);
+    check_int("no: nothing written", fw_writes, 0);
 
     press(UI_KEY_GREEN);
     down(2);
@@ -130,7 +130,7 @@ static void delete_contact(void)
     press(UI_KEY_GREEN);
     screen();
     check("used: refused", screen_has(text(TEXT_CONTACT_USED)) && screen_has(text(TEXT_IN_TG_LIST)));
-    check_int("used: nothing written", flash_stub_writes, 1);
+    check_int("used: nothing written", fw_writes, 1);
     check("used: the codeplug as before", flash_changed_only(0, 0, NULL));
     tap(UI_KEY_RED);
     check("used: back in the list", on(&contact_list_screen));
@@ -207,7 +207,7 @@ static void new_contact(void)
     check_str("no timeslot override", screen_value(text(TEXT_TIMESLOT)), text(TEXT_NONE));
     check_str("Save", soft_left(), text(TEXT_UI_SAVE));
     press(UI_KEY_GREEN);
-    check("no number: nothing saved", on(&contact_details_screen) && (flash_stub_writes == 0));
+    check("no number: nothing saved", on(&contact_details_screen) && (fw_writes == 0));
     tap(UI_KEY_DOWN);
     type("99901");
     tap(UI_KEY_LEFT);
@@ -271,7 +271,7 @@ static void duplicate(void)
     press(UI_KEY_GREEN);
     screen();
     check("duplicate: said", screen_has(text(TEXT_DUPLICATE)));
-    check_int("duplicate: nothing written", flash_stub_writes, 0);
+    check_int("duplicate: nothing written", fw_writes, 0);
     timer();
     check("duplicate: back to the details to change it", on(&contact_details_screen));
     tap(UI_KEY_DOWN);
@@ -280,7 +280,7 @@ static void duplicate(void)
     press(UI_KEY_GREEN);
     screen();
     check("TS1 override: saved", screen_has(text(TEXT_CONTACT_SAVED)));
-    check_int("TS1 override: written", flash_stub_writes, 1);
+    check_int("TS1 override: written", fw_writes, 1);
 }
 
 static void edit_contact(void)
@@ -316,7 +316,7 @@ static void full_list(void)
     tap(UI_KEY_DOWN);
     press(UI_KEY_GREEN);
     check("full: OK goes back", !on(&contact_details_screen));
-    check_int("full: nothing written", flash_stub_writes, 0);
+    check_int("full: nothing written", fw_writes, 0);
 
     ui_push(&contact_details_screen, (void *)(uintptr_t)(CODEPLUG_CONTACTS_MAX + 7)); // unreadable
     screen();
@@ -330,9 +330,9 @@ static void save_error(void)
     open_item(2);
     tap(UI_KEY_DOWN);
     type("4321");
-    flash_stub_fails = true;
+    fw_fails = true;
     press(UI_KEY_GREEN);
-    flash_stub_fails = false;
+    fw_fails = false;
     screen();
     check("not written: an error", screen_has(text(TEXT_ERROR)));
     check_int("not written: no contact 4", codeplug_contact_count(-1), 3);

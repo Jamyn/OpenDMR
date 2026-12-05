@@ -25,7 +25,7 @@ static void put_zone(int index, const char *name, const uint16_t *channels, int 
         z[16 + (2 * i)] = (uint8_t)channels[i];
         z[17 + (2 * i)] = (uint8_t)(channels[i] >> 8);
     }
-    flash_stub_put(0x8030 + ((uint32_t)index * 48), z, sizeof(z));
+    fw_put(0x8030 + ((uint32_t)index * 48), z, sizeof(z));
 }
 
 // Zone 0 "Local": channels 1, 2; zone 1 "Far": channel 3; then All Channels
@@ -35,7 +35,7 @@ static void zones(void)
     static const uint16_t far[] = {3};
     static const uint8_t in_use[32] = {0x03};
 
-    flash_stub_put(0x8010, in_use, sizeof(in_use));
+    fw_put(0x8010, in_use, sizeof(in_use));
     put_zone(0, "Local", local, 2);
     put_zone(1, "Far", far, 1);
     codeplug_init();

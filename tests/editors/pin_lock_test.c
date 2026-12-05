@@ -199,9 +199,9 @@ static void set_flash_fails(void)
     setup();
     ui_push(&pin_screen, PIN_SCREEN_SET_BOOT);
     enter_pin("1357");
-    flash_stub_fails = true;
+    fw_fails = true;
     enter_pin("1357");
-    flash_stub_fails = false;
+    fw_fails = false;
     check("the error", on(&pin_screen) && shows(text(TEXT_ERROR)) && shows(text(TEXT_UI_NEW_PIN)));
     check("nothing on", !security_boot_pin_on() && !security_check_pin("1357"));
 }
@@ -213,23 +213,23 @@ static void set_flag_write_fails(void)
     int writes;
 
     setup();
-    writes = flash_stub_writes;
+    writes = fw_writes;
     check("a PIN alone written", security_set_pin("2580"));
-    writes = flash_stub_writes - writes; // what writing a PIN takes
-    flash_stub_erase();
+    writes = fw_writes - writes; // what writing a PIN takes
+    fw_erase();
     setup();
     ui_push(&list_screen, (void *)&general_options);
     go(TEXT_BOOT_PIN);
     tap(UI_KEY_RIGHT);
     enter_pin("2580");
     fake_sound = NULL;
-    int before = flash_stub_writes;
-    flash_stub_fail_after = writes;
+    int before = fw_writes;
+    fw_fail_after = writes;
     enter_pin("2580");
-    flash_stub_fail_after = -1;
+    fw_fail_after = -1;
     const int16_t *heard = fake_sound;
-    check_int("the PIN written", flash_stub_writes - before, writes);
-    check_int("the switch's write tried, and refused", flash_stub_refused, 1);
+    check_int("the PIN written", fw_writes - before, writes);
+    check_int("the switch's write tried, and refused", fw_refused, 1);
     check("the error or the known ACK, not silence", (heard == SOUND_ERROR) || (heard == SOUND_ACK));
     check("the switch did not stay on", !security_boot_pin_on());
     security_load();

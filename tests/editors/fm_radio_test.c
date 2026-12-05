@@ -171,18 +171,18 @@ static void fm_kept(void)
     snprintf(want, sizeof(want), "%s %s", text(TEXT_SQUELCH), text(TEXT_ON));
     check_str("the squelch kept", soft_left(), want);
     check("playing now", fm_radio_was_playing());
-    flash_stub_power_off();
+    fw_power_off();
     check("switched off here: started on it again", fm_radio_was_playing());
     press(UI_KEY_PTT);
     check("PTT: left", !on_radio() && !fake_fm.on);
     release(UI_KEY_PTT);
     writes = fake_custom_writes;
-    flash_stub_power_off();
+    fw_power_off();
     check("nothing changed since: not written again", fake_custom_writes == writes);
 
     open_radio();
     tap(UI_KEY_RIGHT);
-    flash_stub_power_off();
+    fw_power_off();
     fm_state_t st = kept();
     check("switched off after a step: 107.2 kept, playing", (st.version == 1) && (st.frequency == 1072) && st.playing);
     hold(UI_KEY_RED);

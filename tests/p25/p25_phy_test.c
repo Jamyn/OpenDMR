@@ -59,17 +59,25 @@ extern volatile uint32_t afrec_early_checks, afrec_early_mismatch;
 #define SYS_PHY_RX      0x800
 #define PHY_RESET_BIT   0x02
 
+#define RAM_BASE   0x16000000u
+#define RAM        ((volatile uint8_t *)(uintptr_t)RAM_BASE)
+#define SEND_HALF  36     // SEND_DATA0 at 0x00, SEND_DATA1 at 0x24
+#define RX_BLOCK   0x4E0  // the receive block, 36 bytes
+#define AF_RAM     0x4E0  // the FM recording, two halves of 512 bytes
+
 #define REG_WORDS (0x600 / 4)
 #define VIEWS     8
 static volatile uint32_t regs[REG_WORDS]; // the registers
 static volatile uint32_t views[VIEWS][REG_WORDS];
 static uint32_t view_base[VIEWS][REG_WORDS];
 static uint8_t view_age[VIEWS]; // flushes since handed out: a store may come after the next access (*a = *b)
+static uint8_t view_ram[VIEWS][2 * SEND_HALF]; // the send RAM when the copy was handed out: before its stores
 static unsigned view_next;
 
-static void reg_written(uint32_t off, uint32_t value);
+static void reg_written(unsigned view, uint32_t off, uint32_t value);
 
-// the stores into the copies handed out, in their order, into the registers
+// the stores into the copies handed out, in their order, into the registers. Several stores through one pointer
+// with no register access between them are seen as the last one only.
 static void regs_flush(void)
 {
     for (unsigned j = 0; j < VIEWS; j++) {
@@ -82,7 +90,7 @@ static void regs_flush(void)
             if (views[i][w] != view_base[i][w]) {
                 view_base[i][w] = views[i][w];
                 regs[w] = views[i][w];
-                reg_written(w * 4, views[i][w]);
+                reg_written(i, w * 4, views[i][w]);
             }
         }
     }
@@ -98,6 +106,9 @@ uintptr_t modem_reg_access(void)
         views[i][w] = regs[w];
         view_base[i][w] = regs[w];
     }
+    for (unsigned b = 0; b < sizeof(view_ram[i]); b++) {
+        view_ram[i][b] = RAM[b];
+    }
     view_age[i] = 0;
     return (uintptr_t)views[i];
 }
@@ -109,11 +120,6 @@ static volatile uint32_t *reg_ptr(uint32_t off)
 }
 #define R(off) (*reg_ptr(off))
 
-#define RAM_BASE   0x16000000u
-#define RAM        ((volatile uint8_t *)(uintptr_t)RAM_BASE)
-#define SEND_HALF  36     // SEND_DATA0 at 0x00, SEND_DATA1 at 0x24
-#define RX_BLOCK   0x4E0  // the receive block, 36 bytes
-#define AF_RAM     0x4E0  // the FM recording, two halves of 512 bytes
 
 // what a DMR channel left in the registers the physical layer changes: each its own value, to be put back
 static const struct {
@@ -330,11 +336,16 @@ static void run_until(uint64_t t)
     }
 }
 
-static void tx_model_reset(void)
+static void send_ram_wipe(void)
 {
     for (int i = 0; i < 2 * SEND_HALF; i++) {
         RAM[i] = 0xA5; // what an earlier transmission left
     }
+}
+
+static void tx_model_reset(void)
+{
+    send_ram_wipe();
     rst_low = false;
     memset(&tx, 0, sizeof(tx));
     fifo_max = 0;
@@ -361,8 +372,8 @@ TickType_t xTaskGetTickCount(void)
     return (TickType_t)(now_us / 1000);
 }
 
-// A register write as the modem takes it
-static void reg_written(uint32_t off, uint32_t value)
+// A register write as the modem takes it, through the copy handed out as view
+static void reg_written(unsigned view, uint32_t off, uint32_t value)
 {
     if (off == REG_SOFT_RSTN) {
         reset_bits_changed += ((value & ~PHY_RESET_BIT) != SOFT_RSTN_OTHER);
@@ -384,10 +395,11 @@ static void reg_written(uint32_t off, uint32_t value)
             rx_armed = rx_timing_reset = false;
         }
         if ((value == 0x81) && !tx.on && (regs[REG_WORK_MODE / 4] == 0x02) && (regs[REG_L2_CONTROL / 4] == 0x82)) {
-            // the send enabled (docs/p25.md 2: 5): the first block in both halves before, half 0 read first
+            // the send enabled (docs/p25.md 2: 5): the first block in both halves before the enable's register access,
+            // half 0 read first
             bool both = true;
             for (int i = 0; i < SEND_HALF; i++) {
-                both = both && (RAM[i] == RAM[SEND_HALF + i]);
+                both = both && (view_ram[view][i] == view_ram[view][SEND_HALF + i]) && (view_ram[view][i] == RAM[i]);
             }
             check("the send enabled with the first block in both halves (docs/p25.md 2: 5)", both);
             phy_resets_tx = resets - resets_at_rf_on;
@@ -398,6 +410,7 @@ static void reg_written(uint32_t off, uint32_t value)
         } else if ((value != 0x81) && tx.on) {
             tx.on = false;
             resets_at_tx_off = resets;
+            send_ram_wipe(); // the next send's first block must be written again
         }
     }
 }

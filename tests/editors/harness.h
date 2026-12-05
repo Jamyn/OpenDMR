@@ -41,7 +41,9 @@ const int16_t *ui_unit_event(const ui_event_t *ev);
 bool ui_unit_timer_running(void);
 void ui_unit_draw(void);
 bool ui_unit_notice(text_id_t *line1, const char **line2);
+text_id_t ui_unit_notice_says(void); // the notice's second line, a text id (TEXT_COUNT: no notice, or its own text)
 int ui_unit_depth(void);
+bool ui_unit_redraw_asked(void); // a screen asked to be drawn again since the last call (then cleared)
 
 /* ---- checks (harness.c) ---- */
 extern int failures;
@@ -138,5 +140,6 @@ extern const scenario_t contacts_scenarios[];
 extern const scenario_t options_scenarios[];
 extern const scenario_t pin_lock_scenarios[];
 extern const scenario_t keys_heard_scenarios[];
+extern const scenario_t sms_scenarios[];
 
 #endif

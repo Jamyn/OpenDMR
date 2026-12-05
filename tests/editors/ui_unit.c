@@ -79,6 +79,19 @@ bool ui_unit_notice(text_id_t *line1, const char **line2)
     return notice.showing;
 }
 
+bool ui_unit_redraw_asked(void)
+{
+    bool asked = redraw;
+
+    redraw = false;
+    return asked;
+}
+
+text_id_t ui_unit_notice_says(void)
+{
+    return notice.showing ? notice.line2 : TEXT_COUNT;
+}
+
 int ui_unit_depth(void)
 {
     return depth;

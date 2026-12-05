@@ -230,7 +230,6 @@ bool datetime_format_local_time(char *buffer, size_t size)
     return true;
 }
 bool gps_has_fix(void) { return false; }
-int sms_unread(void) { return 0; }
 bool aprs_is_active(void) { return false; }
 const char *language_string(uint16_t id)
 {

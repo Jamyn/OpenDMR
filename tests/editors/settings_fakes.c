@@ -4,6 +4,7 @@
 // screen here). The key map, the PINs, last heard and the Cancel copy (config_snapshot.c) are the firmware's own.
 #include "harness.h"
 #include "settings_fakes.h"
+#include "datetime.h"
 
 #include "extra_options.h"
 #include "list_screen.h"
@@ -61,6 +62,7 @@ void gps_set_enabled(bool on)
 }
 uint32_t fake_utc = 1767225600u;
 uint32_t datetime_now(void) { return fake_utc; }
+bool datetime_is_valid(void) { return datetime_now() >= DATETIME_VALID_MIN; } // datetime.c's
 bool fake_cable_recent;
 bool cable_link_used_within(uint32_t ms) { (void)ms; return fake_cable_recent; }
 int fake_aprs_sends;
@@ -117,10 +119,6 @@ EMPTY_SCREEN(gps_screen);
 EMPTY_SCREEN(radio_info_screen);
 EMPTY_SCREEN(rssi_screen);
 EMPTY_SCREEN(satellite_screen);
-
-static void sms_format(char *buffer, size_t size) { snprintf(buffer, size, "Hytera"); }
-const ui_custom_t sms_menu_entry = {.format = sms_format};
-const ui_custom_t sms_format_item = {.format = sms_format};
 
 static int no_names(void) { return 0; }
 const ui_pick_list_t lockouts_list = {.count = no_names};

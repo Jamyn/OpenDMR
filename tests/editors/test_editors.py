@@ -21,12 +21,13 @@ EDITORS = CProgram(
              'tests/editors/ui_unit.c', 'tests/editors/font_unit.c',
              'tests/editors/channel_details_test.c', 'tests/editors/quick_menu_test.c',
              'tests/editors/number_entry_test.c', 'tests/editors/contacts_test.c', 'tests/editors/options_test.c',
-             'tests/editors/pin_lock_test.c', 'tests/editors/keys_heard_test.c',
+             'tests/editors/pin_lock_test.c', 'tests/editors/keys_heard_test.c', 'tests/editors/sms_test.c',
+             'tests/editors/sms_fakes.c',
              # the screens under test, each its own unit
              'src/app/channel_details.c', 'src/app/quick_menu.c', 'src/app/number_entry.c', 'src/app/contacts.c',
              'src/app/sound_options.c', 'src/app/general_options.c', 'src/app/aprs_options.c',
              'src/app/radio_options.c', 'src/app/key_settings.c', 'src/app/pin_screen.c', 'src/app/lock_screen.c',
-             'src/app/config_snapshot.c', 'src/app/menus.c', 'src/app/last_heard_screen.c',
+             'src/app/config_snapshot.c', 'src/app/menus.c', 'src/app/last_heard_screen.c', 'src/app/sms_screen.c',
              # below the settings screens, the firmware's own (the rest in settings_fakes.c)
              'src/app/keymap.c', 'src/services/security.c',
              'src/services/last_heard.c', 'src/app/last_heard_format.c', 'src/services/position.c',
@@ -147,4 +148,19 @@ KEYS_HEARD_BUGS = (
 
 @pytest.mark.parametrize('scenario,checks', plain(KEYS_HEARD) + list(KEYS_HEARD_BUGS))
 def test_keys_heard(check_c, scenario, checks):
+    run_known(check_c, EDITORS, scenario, checks)
+
+
+SMS = ('sms_notice_read', 'sms_resend_own_mode', 'sms_reply_own_mode', 'sms_delete', 'sms_rows', 'sms_compose', 'sms_quick_text_menu',
+       'sms_format_option')
+SMS_BUGS = (
+    fault('sms_quick_text_too_long', 'sms_screen.c insert(): a quick text is checked against the 255 octets typed, '
+                                     'not the 140 characters sms.c sends, so three quick texts make a message that '
+                                     'can never be sent (it says a DMR or M17 channel is needed)',
+          'three quick texts of 60: no more than 140 characters', 'what is written can be sent'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(SMS) + list(SMS_BUGS))
+def test_sms(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)

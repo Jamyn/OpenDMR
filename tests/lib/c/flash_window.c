@@ -110,15 +110,16 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
     return true;
 }
 
-// flash.c: true for 0 octets inside the window, nothing written
+// flash.c: true for 0 octets inside the window, the chip not touched (no failure); seen and counted all the same
 bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
 {
     in_array("flash_write()", address, length);
-    if (length == 0) {
-        return true;
-    }
     if (fw_on_write) {
         fw_on_write(address, length);
+    }
+    if (length == 0) {
+        fw_writes++;
+        return true;
     }
     if (fw_fails) {
         return false;

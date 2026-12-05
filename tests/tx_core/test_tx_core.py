@@ -10,9 +10,10 @@ RADIO_TX = CProgram(
     'radio_tx',
     sources=('tests/tx_core/radio_tx_test.c', 'src/services/radio_tx.c', 'src/services/radio_vox.c',
              'src/services/vox.c', 'src/services/radio_rx.c', 'src/services/radio.c', 'src/services/radio_fsm.c',
-             'src/services/radio_tx_check.c', 'src/services/codeplug.c', 'tests/codeplug/flash_stub.c'),
+             'src/services/radio_tx_check.c', 'src/services/codeplug.c', 'tests/lib/c/flash_window.c',
+             'tests/lib/c/critical_none.c'),
     # tests/dmr/hal.h: hal.h without the C-SKY interrupt instructions, before src/hal
-    includes=('tests/dmr', 'tests/codeplug', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
+    includes=('tests/dmr', 'tests/lib/c', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
               'src/ui', 'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803'),
     # clang: the CK803 port's inline asm, never run here; -fno-inline: one-line backends keep their own lines
     flags=('-Wno-asm-operand-widths', '-fno-inline'),

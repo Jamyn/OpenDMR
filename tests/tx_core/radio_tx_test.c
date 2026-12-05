@@ -32,7 +32,7 @@
 #include "ysf_radio.h"
 #include "dmr_soft.h"
 #include "vox.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 #include "radio_internal.h"
 
 
@@ -445,7 +445,7 @@ static void put_dmr_id(uint32_t bcd)
 {
     uint8_t b[4] = {(uint8_t)(bcd >> 24), (uint8_t)(bcd >> 16), (uint8_t)(bcd >> 8), (uint8_t)bcd};
 
-    flash_stub_put(0xE8, b, sizeof(b));
+    fw_put(0xE8, b, sizeof(b));
 }
 
 static void boot(void)
@@ -457,7 +457,7 @@ static void boot(void)
     settings.audio_prompt_mode = SOUND_PROMPT_BEEP;
     settings.mic_gain_fm = 9;
     settings.tx_power_level = 5; // 4 W: the Middle point
-    flash_stub_erase();
+    fw_erase();
     put_dmr_id(0x03101234);
     radio_init();
     radio_start();

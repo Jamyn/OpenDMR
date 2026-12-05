@@ -1,6 +1,6 @@
 // The firmware around the cable command line (src/app/cli*.c), faked for tests/cable/cli_test.c: each fake records
 // what the command line asked of it, and gives back what the test set. The codeplug, its text and the English texts
-// are the firmware's own, over tests/codeplug/flash_stub.c.
+// are the firmware's own, over tests/lib/c/flash_window.c.
 #ifndef CLI_FAKES_H
 #define CLI_FAKES_H
 

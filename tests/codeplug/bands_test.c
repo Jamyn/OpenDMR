@@ -1,8 +1,8 @@
 // The radio's bands: where it tunes and where it may transmit (src/services/codeplug.c codeplug_frequency_is_valid(),
 // codeplug_frequency_can_transmit(), which radio_tx.c checks before keying up), PC test. pytest -k bands, or:
-//   gcc -O2 -Wall -Wextra -Itests/codeplug -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
+//   gcc -O2 -Wall -Wextra -Itests/lib/c -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
 //       -Isrc/freertos/include -Isrc/freertos/portable/CK803 -o bands_test tests/codeplug/bands_test.c
-//       tests/codeplug/flash_stub.c src/services/codeplug.c
+//       tests/lib/c/flash_window.c tests/lib/c/critical_none.c src/services/codeplug.c
 //   ./bands_test
 #include <stdbool.h>
 #include <stdio.h>

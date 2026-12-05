@@ -70,7 +70,7 @@ bool radio_get_channel(codeplug_channel_t *out)
 bool is_fm(void) { return rs.has_channel && (rs.channel.mode == CODEPLUG_MODE_FM); }
 bool is_analog(void) { return rs.has_channel && codeplug_mode_is_analog(rs.channel.mode); }
 
-// vPortEnterCritical() / vPortExitCritical(): tests/codeplug/flash_stub.c's
+// vPortEnterCritical() / vPortExitCritical(): tests/lib/c/critical_none.c's
 
 /* ---- the clocks: the microsecond one moves a little at each reading (the frame's busy wait), a delay moves it ---- */
 

@@ -1,7 +1,7 @@
 // The APRS "Send via" and the channel screen's recent callers, two settings of the extra options block
-// (src/services/extra_options.c), PC test. The flash is an array (tests/codeplug/flash_stub.c). pytest -k aprs_via, or:
-//   gcc -O2 -Wall -Wextra -Itests/codeplug -Isrc/services -Isrc/drivers -o aprs_via_test tests/settings/aprs_via_test.c
-//       tests/codeplug/flash_stub.c src/services/extra_options.c
+// (src/services/extra_options.c), PC test. The flash is an array (tests/lib/c/flash_window.c). pytest -k aprs_via, or:
+//   gcc -O2 -Wall -Wextra -Itests/lib/c -Isrc/services -Isrc/drivers -o aprs_via_test tests/settings/aprs_via_test.c
+//       tests/lib/c/flash_window.c src/services/extra_options.c
 //   ./aprs_via_test
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +9,7 @@
 #include "dmr_sms.h"
 #include "extra_options.h"
 #include "flash.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 
 // The block at 0x6140, 16 octets: "OPT1", the option bits, theme, APRS gateway (3), SMS format, then the octet that
 // was padding until 0.10.3 (0xFF in a block written before) and is now the Send via
@@ -46,8 +46,8 @@ static void old_block(uint8_t bits)
 {
     const uint8_t b[16] = {'O', 'P', 'T', '1', bits, 0, 0, 0, 0xFF, 0x03, 0x67, 0x17, 0xFF, 0xFF, 0xFF, 0xFF};
 
-    flash_stub_erase();
-    flash_stub_put(BLOCK, b, sizeof(b));
+    fw_erase();
+    fw_put(BLOCK, b, sizeof(b));
     restart();
 }
 
@@ -79,7 +79,7 @@ static void cps_sector_write(void)
     static const uint8_t expected[] = {'O', 'P', 'T', '1', 0, 0, 0, 0, 3, 0x12, 0x34, 0x56,
                                        DMR_SMS_HYTERA, APRS_VIA_AFSK, 0xFF, 0xFF};
 
-    flash_stub_erase();
+    fw_erase();
     restart();
     check("blank options default to Motorola SMS and the default gateway",
           extra_options_sms_format() == DMR_SMS_MOTOROLA &&
@@ -97,7 +97,7 @@ static void cps_sector_write(void)
     check("CPS incoming bytes next to the block are retained",
           sector[at - 1] == 0xA5 && sector[at + sizeof(expected)] == 0xA5);
 
-    flash_stub_put(base, sector, sizeof(sector));
+    fw_put(base, sector, sizeof(sector));
     restart();
     check("theme, SMS format and gateway survive a CPS sector write and reload",
           extra_options_theme() == 3 && extra_options_sms_format() == DMR_SMS_HYTERA &&
@@ -112,7 +112,7 @@ int main(void)
     // Since #72 Send via was kept in bits 1..2 of the extra options, but bit 2 is "hide the recent callers" (#59). The
     // maintainer's table in va3bpf/OpenDMR#261 (fix 08f0af1): "Send via -> Both: bits unchanged, callers still shown
     // (before: bits became 0x0C, callers hidden)"; "Recent callers hidden / shown: Send via unchanged".
-    flash_stub_erase();
+    fw_erase();
     restart(); // a new radio: AFSK, callers shown
     expect("new radio", APRS_VIA_AFSK, false);
 

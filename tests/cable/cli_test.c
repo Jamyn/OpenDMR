@@ -12,7 +12,7 @@
 #include "cable_link.h"
 #include "codeplug.h"
 #include "flash.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 #include "settings.h"
 #include "tones.h"
 #include "extra_options.h"
@@ -1515,9 +1515,9 @@ static void scenario_flash_write(void)
     reply_is("address", "flash write 9100h 00", "error: 9100h\n");
     reply_is("args", "flash write 0x9100", "error: args\n");
     expect(flash_read(0x9100, got, 2) && (got[0] == 0xFF) && (got[1] == 0xFF), "refused", "nothing written");
-    flash_stub_fails = true;
+    fw_fails = true;
     reply_is("flash_fails", "flash write 0x9200 00", "error: flash\n");
-    flash_stub_fails = false;
+    fw_fails = false;
 }
 
 static const struct {
@@ -1571,7 +1571,7 @@ int main(int argc, char **argv)
 
     request = malloc(CABLE_LINK_BUFFER_SIZE);
     reply = malloc(CABLE_LINK_BUFFER_SIZE);
-    flash_stub_erase();
+    fw_erase();
     codeplug_init();
     extra_options_load();
     fake_reset();

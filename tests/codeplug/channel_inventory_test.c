@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "codeplug.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 
 static int failures;
 
@@ -40,15 +40,15 @@ static void blank_codeplug(void)
     };
     codeplug_channel_t readback;
 
-    flash_stub_erase();
+    fw_erase();
     codeplug_init();
     check("blank flash has zero channels", codeplug_channel_count() == 0);
     check_all_channels(0);
     check("blank flash does not contain channel 1", !codeplug_channel_in_use(1));
 
-    flash_stub_fails = true;
+    fw_fails = true;
     check("failed first save reports failure", codeplug_write_new_channel(&first) == 0);
-    flash_stub_fails = false;
+    fw_fails = false;
     check("failed save did not publish an entry", codeplug_channel_count() == 0 && !codeplug_channel_in_use(1));
 
     check("first successful save allocates channel 1", codeplug_write_new_channel(&first) == 1);
@@ -67,9 +67,9 @@ static void full_first_bank(void)
     // CPS layout used by tools/debug/codeplug_zone.py: bank 0 starts at 0x3780, then 128 56-byte records.
     // Leave the bitmap at FF. In this case every bit is genuinely set and every record is programmed.
 
-    flash_stub_erase();
+    fw_erase();
     for (int slot = 0; slot < 128; slot++) {
-        flash_stub_put(0x3790 + slot * sizeof(fm_record), fm_record, sizeof(fm_record));
+        fw_put(0x3790 + slot * sizeof(fm_record), fm_record, sizeof(fm_record));
     }
     codeplug_init();
     check("fully programmed first bank retains all 128 channels", codeplug_channel_count() == 128);
@@ -95,13 +95,13 @@ static void append_to_existing_zone(void)
     };
     codeplug_zone_t zone;
 
-    flash_stub_erase();
-    flash_stub_put(0x8010, zones_in_use, sizeof(zones_in_use));
-    flash_stub_put(0x8030, first_zone, sizeof(first_zone));
-    flash_stub_put(0x8030 + 2 * sizeof(first_zone), second_zone, sizeof(second_zone));
-    flash_stub_put(0x3780, channels_in_use, sizeof(channels_in_use));
-    flash_stub_put(0x3790, fm_record, sizeof(fm_record));
-    flash_stub_put(0x3790 + sizeof(fm_record), fm_record, sizeof(fm_record));
+    fw_erase();
+    fw_put(0x8010, zones_in_use, sizeof(zones_in_use));
+    fw_put(0x8030, first_zone, sizeof(first_zone));
+    fw_put(0x8030 + 2 * sizeof(first_zone), second_zone, sizeof(second_zone));
+    fw_put(0x3780, channels_in_use, sizeof(channels_in_use));
+    fw_put(0x3790, fm_record, sizeof(fm_record));
+    fw_put(0x3790 + sizeof(fm_record), fm_record, sizeof(fm_record));
     codeplug_init();
     check("fixture has two real zones and All channels", codeplug_zone_count() == 3);
 

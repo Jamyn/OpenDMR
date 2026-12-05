@@ -15,8 +15,8 @@ CLI = CProgram(
              'src/services/codeplug.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
              'src/services/extra_options.c', 'src/services/dmr_sms.c', 'src/services/dmr_data.c', 'src/services/crc.c',
              'src/services/radio_tx_check.c',
-             'tests/codeplug/flash_stub.c'),
-    includes=('tests/cable', 'tests/codeplug', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
+             'tests/lib/c/flash_window.c', 'tests/lib/c/critical_none.c'),
+    includes=('tests/cable', 'tests/lib/c', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
               'src/graphics', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',
               'src/freertos/portable/CK803'),
     # cli_long32.h: strtol() / strtoul() as the radio's 32-bit long gives them, on every host;

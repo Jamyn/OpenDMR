@@ -1,15 +1,15 @@
 // The DCS codes: the tone list (src/services/tones.c) and the tones of a channel or VFO read from the codeplug
 // (src/services/codeplug.c), PC test. pytest -k dcs, or from the root:
-//   gcc -O2 -Wall -Wextra -Itests/codeplug -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
+//   gcc -O2 -Wall -Wextra -Itests/lib/c -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
 //       -Isrc/freertos/include -Isrc/freertos/portable/CK803 -o dcs_codes_test tests/codeplug/dcs_codes_test.c
-//       tests/codeplug/flash_stub.c src/services/codeplug.c src/services/tones.c
+//       tests/lib/c/flash_window.c tests/lib/c/critical_none.c src/services/codeplug.c src/services/tones.c
 //   ./dcs_codes_test
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "codeplug.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 #include "tones.h"
 
 // The OpenGD77 codeplug: channel 1 at 0x3790, VFO A at 0x7590, 56 octets each, little endian. Octets 16-23 the RX
@@ -54,8 +54,8 @@ static void store(uint32_t address, uint16_t rx_tone, uint16_t tx_tone)
     r[35] = (uint8_t)(tx_tone >> 8);
     r[37] = 0; // no AM / SSB mode
     r[55] = 0; // squelch
-    flash_stub_erase();
-    flash_stub_put(address, r, sizeof(r));
+    fw_erase();
+    fw_put(address, r, sizeof(r));
 }
 
 static void channel_reads(const char *name, uint16_t rx_stored, uint16_t tx_stored, uint16_t rx_want, uint16_t tx_want)

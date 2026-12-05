@@ -1,15 +1,15 @@
 // The radio's options kept over a power cycle (src/services/settings.c settings_save_if_changed(), settings_load()
-// and its range check), PC test. The flash is an array (tests/codeplug/flash_stub.c). pytest -k options_restart, or
+// and its range check), PC test. The flash is an array (tests/lib/c/flash_window.c). pytest -k options_restart, or
 // from the root:
-//   gcc -O2 -Wall -Wextra -Wno-type-limits -Itests/codeplug -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
+//   gcc -O2 -Wall -Wextra -Wno-type-limits -Itests/lib/c -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
 //       -Isrc/freertos/include -Isrc/freertos/portable/CK803 -o options_restart_test
-//       tests/settings/options_restart_test.c tests/codeplug/flash_stub.c src/services/settings.c
-//       src/services/codeplug.c
+//       tests/settings/options_restart_test.c tests/lib/c/flash_window.c src/services/settings.c
+//       src/services/codeplug.c tests/lib/c/critical_none.c
 //   ./options_restart_test
 #include <stdio.h>
 #include <string.h>
 
-#include "flash_stub.h"
+#include "flash_window.h"
 #include "settings.h"
 
 #define BIT_DUAL_WATCH (1UL << 10) // src/app/dual_watch.c: the main firmware's BIT_DUAL_WATCH
@@ -52,7 +52,7 @@ static void options_after_power_cycle(const char *name, uint32_t want)
 
 int main(void)
 {
-    flash_stub_erase();
+    fw_erase();
     check("defaults on a new radio", settings_load()); // all 0xFF: the defaults, saved
     uint32_t defaults = settings.bitfield_options;
     check("dual watch off by default", (defaults & BIT_DUAL_WATCH) == 0);

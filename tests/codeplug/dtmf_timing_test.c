@@ -1,14 +1,15 @@
 // The DTMF timing read from the codeplug (src/services/codeplug.c codeplug_get_dtmf_durations()), PC test. The flash
-// is an array here (flash_stub.c); everything else is the firmware's own code. pytest -k dtmf, or from the root:
-//   gcc -O2 -Wall -Wextra -Itests/codeplug -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
+// is an array here (tests/lib/c/flash_window.c); everything else is the firmware's own code. pytest -k dtmf, or from
+// the root:
+//   gcc -O2 -Wall -Wextra -Itests/lib/c -Isrc/services -Isrc/drivers -Isrc/config -Isrc/hal
 //       -Isrc/freertos/include -Isrc/freertos/portable/CK803 -o dtmf_timing_test tests/codeplug/dtmf_timing_test.c
-//       tests/codeplug/flash_stub.c src/services/codeplug.c
+//       tests/lib/c/flash_window.c tests/lib/c/critical_none.c src/services/codeplug.c
 //   ./dtmf_timing_test
 #include <stdio.h>
 #include <string.h>
 
 #include "codeplug.h"
-#include "flash_stub.h"
+#include "flash_window.h"
 
 // The OpenGD77 signalling settings at 0x1400, their DTMF durations at 0x72, one octet each in this order
 #define DURATIONS 0x1472
@@ -24,9 +25,9 @@ static void read_timing(const char *name, const uint8_t octets[5], int delay_ms,
 {
     codeplug_dtmf_durations_t d;
 
-    flash_stub_erase();
+    fw_erase();
     if (octets) {
-        flash_stub_put(DURATIONS, octets, 5);
+        fw_put(DURATIONS, octets, 5);
     }
     codeplug_get_dtmf_durations(&d);
     int got[5] = {d.first_digit_delay * 100, d.first_duration * 10, d.other_duration * 10, d.rate, d.tail * 100};
@@ -66,11 +67,11 @@ int main(void)
     // The flash read failing: 5 digits a second ("an unread one", codeplug.c) and no time above 1 s, whatever the
     // flash or the caller's variable held
     codeplug_dtmf_durations_t d;
-    flash_stub_erase();
+    fw_erase();
     memset(&d, 0xFF, sizeof(d));
-    flash_stub_fails = true;
+    fw_fails = true;
     codeplug_get_dtmf_durations(&d);
-    flash_stub_fails = false;
+    fw_fails = false;
     if ((d.rate != 5) || (d.first_digit_delay > 10) || (d.first_duration > 100) || (d.other_duration > 100) ||
         (d.tail > 10)) {
         printf("FAIL flash read fails: wait %d ms, extras %d / %d ms, rate %d, hold %d ms (expected rate 5, all <= "

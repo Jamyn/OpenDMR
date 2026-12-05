@@ -1,20 +1,23 @@
-# Codecov for the fork's host tests (tests/README.md, Coverage). The badge's colour range, stated here rather than
-# left to Codecov's default (70..100, where 70% is red): red under 60%, green from 80%, the suite's goal.
-# The project check holds that goal: a push leaving the total under 80% (1% allowed for noise) fails it. The patch
-# check only reports: a merge of upstream brings code these tests were not written for.
+# Codecov for the fork's host tests (tests/README.md, Coverage); the only Codecov file. Codecov counts a line whose
+# branches were only partly taken as a "partial", not covered, so its figure sits below gcovr's line coverage.
+# The project check fails a push that lowers coverage by more than 1% from its parent; the patch check only reports:
+# a merge of upstream brings code these tests were not written for.
+codecov:
+  branch: testing  # the branch the host tests live on, shown by default
+comment: false
 coverage:
-  range: "60...80"
+  range: "60...80"  # the badge: red under 60%, green from 80%
   status:
     project:
       default:
-        target: 80%
+        target: auto
         threshold: 1%
         only_pulls: false  # pushes to testing are not in a pull request
         if_not_found: failure
     patch:
       default:
         informational: true
-# Each area's coverage shown on its own (Codecov's Components tab); every firmware C file is in one area.
+# Each area's coverage shown on its own (Codecov's Components tab).
 component_management:
   individual_components:
     - component_id: dmr

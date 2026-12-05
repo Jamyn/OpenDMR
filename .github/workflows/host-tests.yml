@@ -2,7 +2,7 @@
 # OPENDMR_REQUIRE=all so a missing prerequisite fails the run instead of skipping, and tests/lib/testlib/required.py
 # then checks that no test module went missing.
 # Windows uses MSYS2's UCRT64 gcc, the one the README names.
-# The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (.github/codecov.yml).
+# The Ubuntu leg also measures which lines of the C code the tests run and sends that to Codecov (codecov.yml).
 name: host tests
 on: [push, pull_request, workflow_dispatch]
 jobs:
@@ -79,6 +79,7 @@ jobs:
           files: ${{ runner.temp }}/coverage.xml
           disable_search: true  # its own search would run gcov in the checkout and leave .gcov files there
           use_oidc: true
+          fail_ci_if_error: true  # a coverage upload that fails is a failed run, not a quiet gap
           cleanup: true  # the Codecov CLI downloaded to a temporary directory, not the checkout
       # the test results to Codecov's Test Analytics (failures, flaky and slow tests over time), failed runs too
       - uses: codecov/codecov-action@v7

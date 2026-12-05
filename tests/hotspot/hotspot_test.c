@@ -79,11 +79,11 @@ static void __attribute__((format(printf, 3, 4))) check(bool ok, int line, const
     if (ok) {
         return;
     }
-    printf("FAIL line %d: ", line);
+    printf("FAIL "); // the check's own words first, the line last: a known fault names its checks by their words
     va_start(ap, fmt);
     vprintf(fmt, ap);
     va_end(ap);
-    printf("\n");
+    printf(": line %d\n", line);
     failures++;
 }
 #define CHECK(c, ...) check((c), __LINE__, __VA_ARGS__)
@@ -220,7 +220,7 @@ static int next_frame(uint8_t *f)
     }
     if ((out[out_pos] != FRAME_START) || (out_pos + 2 > out_n) || (out[out_pos + 1] < 3) ||
         (out_pos + out[out_pos + 1] > out_n)) {
-        printf("FAIL: a broken frame on the cable at %u\n", (unsigned)out_pos);
+        printf("FAIL a broken frame on the cable at %u\n", (unsigned)out_pos);
         failures++;
         out_pos = out_n;
         return 0;
@@ -1567,12 +1567,8 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], SCENARIOS[i].name) == 0) {
             reset_all();
             SCENARIOS[i].fn();
-            if (failures) {
-                printf("%s: %d failure(s)\n", argv[1], failures);
-                return 1;
-            }
-            printf("%s: ok\n", argv[1]);
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
     printf("unknown scenario %s\n", argv[1]);

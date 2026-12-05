@@ -7,6 +7,7 @@ The C test is tests/hotspot/hotspot_test.c; tests/hotspot/hal.h stands in for sr
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import KnownFault, fault, plain, run, sanitized
 
 SOURCES = ('tests/hotspot/hotspot_test.c', 'tests/hotspot/hotspot_unit.c', 'src/services/dmr_l2.c',
            'src/services/crc.c')
@@ -21,29 +22,27 @@ FLAGS = ('-Wno-asm-operand-widths', '-Wno-unused-parameter', '-Wno-sign-compare'
 HOTSPOT = CProgram('hotspot', sources=SOURCES, includes=INCLUDES, flags=FLAGS + ('-DHOTSPOT_BPTC_EXEMPT',))
 HOTSPOT_BPTC = CProgram('hotspot_bptc', sources=SOURCES, includes=INCLUDES, flags=FLAGS)
 
-SCENARIOS = (
-    'framing', 'version', 'status',
-    pytest.param('rx_overflow', marks=pytest.mark.xfail(
-        strict=True, reason='hotspot.c hasRXOverflow(): compares with HOTSPOT_BUFFER_SIZE (50, bytes a frame) as '
-                            'unsigned, not the 48 frames; hotspotRxFrameHandler() overwrites unread frames unreported')),
-    'config', 'mode', 'freq', 'cwid', 'net_call', 'net_no_audio',
-    pytest.param('net_short', marks=pytest.mark.xfail(
-        strict=True, reason='hotspot.c MMDVM_DMR_DATA2: no length check (MMDVM NAKs 4 unless control + 33 bytes); a '
-                            'short frame is ACKed and decoded with the stale tail of an older frame')),
-    'qso_ta',
-    pytest.param('qso_ta_mmdvmhost', marks=pytest.mark.xfail(
-        strict=True, reason='hotspot.c setQSOInfo(): MMDVMHost right-justifies the source (%20.20s); only trailing '
-                            'spaces are trimmed, the cut at the first space leaves nothing: no callsign talker alias')),
-    'qso_info', 'rf_call',
-    pytest.param('rf_private', marks=pytest.mark.xfail(
-        strict=True, reason='hotspot.c sendTerminator_LC_Frame(): the terminator LC is built with FLCO 0 (group) '
-                            'for a private call (ETSI: the header\'s LC)')),
-    'rf_late_lost', 'commands', 'garbage', 'timeout')
+SCENARIOS = ('framing', 'version', 'status', 'config', 'mode', 'freq', 'cwid', 'net_call', 'net_no_audio', 'qso_ta',
+             'qso_info', 'rf_call', 'rf_late_lost', 'commands', 'garbage', 'timeout')
+FAULTS = (
+    fault('rx_overflow', 'hotspot.c hasRXOverflow(): compares with HOTSPOT_BUFFER_SIZE (50, bytes a frame) as unsigned, '
+                         'not the 48 frames; hotspotRxFrameHandler() overwrites unread frames unreported',
+          '49 bursts into 48 places'),
+    fault('net_short', 'hotspot.c MMDVM_DMR_DATA2: no length check (MMDVM NAKs 4 unless control + 33 bytes); a short '
+                       'frame is ACKed and decoded with the stale tail of an older frame',
+          'NAK of 0x1A err 4 expected, got 4 bytes 0x70 0x1A 0', 'a 14 byte DMR frame taken as a call from 2345678'),
+    fault('qso_ta_mmdvmhost', 'hotspot.c setQSOInfo(): MMDVMHost right-justifies the source (%20.20s); only trailing '
+                              'spaces are trimmed, the cut at the first space leaves nothing: no callsign talker alias',
+          'callsign talker alias "N0CALL" not sent'),
+    fault('rf_private', "hotspot.c sendTerminator_LC_Frame(): the terminator LC is built with FLCO 0 (group) for a "
+                        "private call (ETSI: the header's LC)",
+          "terminator LC FLCO 0, the call's is 3"),
+)
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_hotspot(check_c, scenario):
-    check_c(HOTSPOT, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(SCENARIOS) + list(FAULTS))
+def test_hotspot(check_c, scenario, checks):
+    run(check_c, HOTSPOT, scenario, checks)
 
 
 def test_hotspot_bptc_bounds(check_c, compiler, request):
@@ -51,6 +50,7 @@ def test_hotspot_bptc_bounds(check_c, compiler, request):
     if not compiler.sanitize:
         pytest.skip('the overrun shows only with AddressSanitizer')
     request.node.add_marker(pytest.mark.xfail(
-        strict=True, reason='hotspot.c:751 BPTCdecode(): 13 bytes from inputData[21] (12 in the burst) write 8 '
-                            'bools past BPTCRaw[196] and read a byte past the 33-byte burst, each network frame'))
-    check_c(HOTSPOT_BPTC, args=('bptc_bounds',))
+        strict=True, raises=KnownFault,
+        reason='hotspot.c:751 BPTCdecode(): 13 bytes from inputData[21] (12 in the burst) write 8 bools past '
+               'BPTCRaw[196] and read a byte past the 33-byte burst, each network frame'))
+    sanitized(check_c, HOTSPOT_BPTC, ('bptc_bounds',), r'AddressSanitizer: .*overflow(?s:.*)hotspot\.c:\d+')

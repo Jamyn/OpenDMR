@@ -284,6 +284,8 @@ static void hs_end_under_cps(void)
     check("the CPS's close posted", ui_unit_data_posted(&cps.what));
     beep = ui_unit_event(&cps);
     timer();
+    check("the CPS screen gone after its close", (ui_top_screen() != &cps_screen) && (ui_unit_depth() <= 2));
+    check("under it: the hotspot screen or home", on_hotspot() || (ui_unit_depth() == 1));
     tap(UI_KEY_RED);
     hold(UI_KEY_RED);
     check("both ended: home", ui_unit_depth() == 1);

@@ -119,6 +119,7 @@ static void zl_quick_menu_add(void)
     codeplug_zone_t zone;
 
     zones();
+    settings.current_zone = 1; // Far, on its channel 3
     home_channel(3);
     quick_menu_open_channel();
     go("Add to zone");
@@ -143,6 +144,7 @@ static void zl_quick_menu_add(void)
     check("already there: the error beep", beep == SOUND_ERROR);
     check("already there: home, Far unchanged", (ui_unit_depth() == 1) && codeplug_get_zone(1, &zone) &&
                                                     (zone.channel_count == 1));
+    check_int("the zone in use still Far", settings.current_zone, 1);
 }
 
 const scenario_t zone_list_scenarios[] = {

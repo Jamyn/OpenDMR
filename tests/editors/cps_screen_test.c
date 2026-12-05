@@ -259,6 +259,8 @@ static void cps_dmr_ids(void)
     check_str("the database's start: 0%", percent_shown(), "0%");
     request(AREA_FLASH, DMR_IDS + (DMR_IDS_SIZE * 3 / 4), 1024, true);
     check("three quarters in: DMR ID database", screen_has("DMR ID database"));
+    request(AREA_FLASH, CONTACTS, 1024, true); // another part between: the next frame drawn anew
+    check("the contacts between", screen_has("Contacts") && !screen_has("DMR ID database"));
     request(AREA_FLASH, DMR_IDS_2, 1024, true);
     check("its second part (0xAF400): DMR ID database", screen_has("DMR ID database"));
 }

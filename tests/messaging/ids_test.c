@@ -480,6 +480,8 @@ static char *field(char **p)
 
 // each line: id, callsign, name, city, state, country (or "-" and an id that is not there). An ID not found after a
 // read of 0 octets is CPS-022 (ours_empty_suffix), counted in *skipped; every other ID is checked in full
+#define CPS_022_LOST 2441u // IDs of test_dmr_ids.py's database not found after a read of 0 octets
+
 static unsigned check_lookups(const char *path, unsigned *skipped)
 {
     FILE *f = fopen(path, "r");
@@ -540,7 +542,8 @@ static void ours_lookup(const char *image, const char *lookups)
     unsigned n = check_lookups(lookups, &skipped);
     CHECK(n > 1000);
     CHECK(fw_stray_reads == 0);
-    printf("%u IDs checked, %u not found for CPS-022\n", n - skipped, skipped);
+    // exactly the IDs CPS-022 loses in this database: its fix makes this fail, and the skip in check_lookups() goes
+    CHECK(skipped == CPS_022_LOST);
     // callers' text comes from it too
     char text[64];
     contact_id = 0;

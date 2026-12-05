@@ -262,14 +262,18 @@ void modem_set_mod_scale(uint32_t scale)
 void sound_mic_start(void) { note("mic_start"); }
 void soundStopMicCapture(void) { note("mic_stop"); }
 volatile uint32_t p25_phy_tx_underrun;
-// The transmit FIFO: the modem takes a block every FIFO_BLOCK_US from when it was filled
-#define FIFO_BLOCK_US 7500
+// The transmit FIFO (p25_phy.c), its level in dibits: the transmit timeslot interrupt takes a whole block (144 dibits,
+// TX_BLOCK_DIBITS) every 30 ms into the modem's other half, which sends it during the next 30 ms
+#define TX_BLOCK_DIBITS (P25_PHY_BLOCK_BYTES * 4)
+#define ISR_US          30000
+#define ISR_PHASE_US    7000 // the first interrupt after the fill
 static uint32_t fifo_filled, fifo_filled_us;
+static uint32_t isr_at(uint32_t k) { return fifo_filled_us + ISR_PHASE_US + k * ISR_US; } // the k-th, from 0
 static bool fifo_stuck; // the modem no longer takes blocks (underruns)
 static uint32_t tx_end_us;
-static void fifo_fill(uint32_t bytes)
+static void fifo_fill(uint32_t dibits)
 {
-    fifo_filled = bytes;
+    fifo_filled = dibits;
     fifo_filled_us = now_us;
 }
 static int key_result;
@@ -294,7 +298,8 @@ uint32_t p25_phy_tx_level(void)
         p25_phy_tx_underrun++;
         return fifo_filled;
     }
-    uint32_t out = (now_us - fifo_filled_us) / FIFO_BLOCK_US * P25_PHY_BLOCK_BYTES;
+    uint32_t taken = (now_us < isr_at(0)) ? 0 : (now_us - isr_at(0)) / ISR_US + 1;
+    uint32_t out = taken * TX_BLOCK_DIBITS;
     return (out >= fifo_filled) ? 0 : fifo_filled - out;
 }
 void p25_phy_tx_end(void)
@@ -556,20 +561,21 @@ static void a_fifo(void)
     key_result = -1;
     check("the physical layer busy: not keyed", !afrx_fifo_key(false));
 
-    fifo_fill(P25_PHY_BLOCK_BYTES * 20);
+    fifo_fill(TX_BLOCK_DIBITS * 20);
     p25_phy_tx_underrun = 2;
     log_text[0] = 0;
     check_int("finished: its underruns", afrx_fifo_finish(true), 2);
     check("finished: padded, sent out, the transmitter off", logged("tx_pad tx_end scale_one mic_stop"));
-    // the FIFO down to under 4 blocks once 17 of the 20 went out; the transmitter off 60 ms after that (+ a 5 ms poll)
-    uint32_t drained_us = fifo_filled_us + 17u * FIFO_BLOCK_US;
+    // under a block left once the 20th interrupt took the last one into the modem; the transmitter off 60 ms after
+    // that (+ the 5 ms poll that saw it)
+    uint32_t drained_us = isr_at(19);
     char line[120];
-    snprintf(line, sizeof(line), "finished: the transmitter off 60-66 ms after the FIFO drained: %ld us",
+    snprintf(line, sizeof(line), "finished: the transmitter off 60-66 ms after the last block went to the modem: %ld us",
              (long)tx_end_us - (long)drained_us);
     check(line, (tx_end_us >= drained_us + 60000) && (tx_end_us <= drained_us + 66000));
     check_int("finished: the deviation as calibrated", mod_scale, MODEM_MOD_SCALE_ONE);
 
-    fifo_fill(P25_PHY_BLOCK_BYTES * 20);
+    fifo_fill(TX_BLOCK_DIBITS * 20);
     fifo_stuck = true;
     p25_phy_tx_underrun = 0;
     uint32_t t0 = now_us;

@@ -155,11 +155,11 @@ static void setup(void)
     clock_utc = utc(2026, 6, 21, 15, 0);
 }
 
-// The input task's passes: INPUT_PERIOD_MS (10 ms, input.c) each, here uneven around it (a pass late, the next one
-// early), so the time counted is what the ticks say
+// The input task's passes: INPUT_PERIOD_MS (10 ms, input.c) each, here uneven and 11.1 ms on average (passes late),
+// so the time counted is what the ticks say, not their number
 static void ticks(int ms)
 {
-    static const int step[] = {10, 7, 13, 10, 4, 16, 10, 12, 8};
+    static const int step[] = {12, 7, 15, 11, 5, 16, 12, 14, 8};
     static unsigned k;
     while (ms > 0) {
         int t = step[k++ % (sizeof(step) / sizeof(step[0]))];

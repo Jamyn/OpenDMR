@@ -44,6 +44,7 @@
 #include "codeplug.h"
 #include "dmr_ids.h"
 #include "dmr_countries.h"
+#include "extra_options.h"
 
 #define FLASH_PART          0x20000 // the CPS's STM32_FLASH_ADDRESS_OFFSET (codeplug.c FLASH_PART_OFFSET)
 #define LOCATION_1          (FLASH_PART + 0x30000)
@@ -601,4 +602,16 @@ bool dmr_ids_talker_alias_first(void)
 {
     return (settings.contact_display_priority == PRIO_TA_CC_DB) ||
            (settings.contact_display_priority == PRIO_TA_DB_CC);
+}
+
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    switch (mode) {
+        case CODEPLUG_MODE_DMR:
+            return true;
+        case CODEPLUG_MODE_P25:
+            return !extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP);
+        default:
+            return false;
+    }
 }

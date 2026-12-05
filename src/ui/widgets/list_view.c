@@ -41,7 +41,7 @@
 #define ROW_RIGHT    (FB_WIDTH - WIDGET_SAFE - 8)
 #define TILE_WIDTH   26
 #define TILE_HEIGHT  24
-#define TILE_RADIUS  7
+#define TILE_RADIUS  WIDGET_CORNER
 #define TILE_GAP     10 // after the tile
 #define ARROW_W      5  // a chevron: 5 wide, 9 high
 #define ARROW_GAP    6  // between a chevron and the value

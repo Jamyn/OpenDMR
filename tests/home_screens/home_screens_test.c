@@ -1914,6 +1914,8 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             scenarios[i].run();
+            CHECK("each frame: the LCD after the windows of what changed is the screen drawn whole, its texts in it",
+                  frames > 0 && frames_not_whole == 0);
             if (failures) {
                 printf("%d check(s) failed in %s\n", failures, argv[1]);
                 return 1;

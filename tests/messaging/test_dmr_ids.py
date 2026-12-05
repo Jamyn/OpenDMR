@@ -9,7 +9,7 @@ from testlib import ROOT
 
 SOURCES = ('src/services/dmr_ids.c', 'src/services/dmr_countries.c')
 PLAIN = ('legacy_sizes', 'legacy_compressed', 'legacy_two_areas', 'legacy_empty', 'legacy_bad_header',
-         'legacy_text_cut', 'caller_text', 'country_builtin')
+         'legacy_text_cut', 'caller_text', 'country_builtin', 'lookup_modes')
 OURS = ('ours_lookup', 'ours_header', 'ours_damaged', 'ours_garbled',
         pytest.param('ours_bad_offsets', marks=pytest.mark.xfail(
             strict=True, reason='dmr_ids.c ours_u32() trusts the header: an offset past the database reads outside it')))

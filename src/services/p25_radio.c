@@ -200,7 +200,10 @@ static void call_publish(void)
     // a call with no identity (source 0 or all units, #324) not listed: nothing to show or call back
     if (call.active && (call.src != 0) && (call.src != P25_UNIT_ALL) &&
         ((call.src != published.src) || (tg_or_pc != published.tg_or_pc))) {
-        dmr_ids_caller_text(call.src, text, sizeof(text));
+        text[0] = '\0';
+        if (dmr_ids_lookup_for(CODEPLUG_MODE_P25)) {
+            dmr_ids_caller_text(call.src, text, sizeof(text));
+        }
         last_heard_add(call.src, tg_or_pc, LAST_HEARD_TS_UNKNOWN, text[0] ? text : NULL);
     }
     published.active = call.active;

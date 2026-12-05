@@ -66,6 +66,7 @@
 #include "m17_demod.h"
 #include "m17_radio.h"
 #include "ui.h"
+#include "last_heard.h"
 #include "voice_play.h"
 #include "afrx.h"
 #include "sms.h"
@@ -139,8 +140,21 @@ static volatile bool heard;
 
 /* ---- the call ---- */
 
+static struct { // what the last heard list has of this call (nxdn_radio.c: the same)
+    char src[10];
+    char dst[10];
+} listed;
+
 static void call_publish(void)
 {
+    if (!call.active) {
+        listed.src[0] = '\0'; // a new call of the same caller: to the top again
+    } else if (call.src[0] && (strcmp(call.src, listed.src) || strcmp(call.dst, listed.dst))) {
+        last_heard_add_callsign(LAST_HEARD_TS_M17, call.src, call.dst);
+        memcpy(listed.src, call.src, sizeof(listed.src));
+        memcpy(listed.dst, call.dst, sizeof(listed.dst));
+    }
+
     ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
 
     ui_post(&ev);

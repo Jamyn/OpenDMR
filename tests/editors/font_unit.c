@@ -12,8 +12,8 @@ int shown_count;
 
 int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour);
 
-// ui.c draws a frame once per strip (framebuffer.h): a text drawn again at the same place in the same frame is the
-// same text, written down once
+// ui.c draws a frame once to hash it, then again per window of what changed (framebuffer.h): the first draw has every
+// text; a text drawn again at the same place in the same frame is the same text, written down once
 static bool drawn_this_frame(int32_t x, int32_t y, const char *text)
 {
     static uint32_t frame;

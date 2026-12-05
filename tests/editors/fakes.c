@@ -225,7 +225,8 @@ const int16_t *fake_sound;
 void sound_play(const int16_t *melody) { fake_sound = melody; }
 void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
 static uint32_t now_ms;
-uint32_t systime_get_ms(void) { return now_ms += 10; }
+bool fake_clock_held; // ui_unit_draw(): a frame is drawn at one instant (ui_frame_ms()), its reads move no clock
+uint32_t systime_get_ms(void) { return fake_clock_held ? now_ms : (now_ms += 10); }
 uint32_t systime_get_us(void) { return now_ms * 1000; } // ui.c's frame time: read only, the clock left alone
 void vTaskDelay(TickType_t ticks) { (void)ticks; }      // ui.c's screenshot hold: never asked for here
 void fake_advance_ms(uint32_t ms) { now_ms += ms; }
@@ -244,7 +245,8 @@ const char *language_string(uint16_t id)
     (void)id;
     return NULL; // English
 }
-void panel_bus_take(void) {} // the LCD: tests/lib/c/lcd_fake.c
+int fake_windows_sent;                            // fb_flush(): a window of what changed sent to the LCD
+void panel_bus_take(void) { fake_windows_sent++; } // the LCD: tests/lib/c/lcd_fake.c
 void panel_bus_give(void) {}
 // Our own data blocks in RAM (custom_data.c on the flash): a key map saved reads back after a "restart"
 static struct {

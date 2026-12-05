@@ -6,6 +6,7 @@
 #include "settings_fakes.h"
 #include "datetime.h"
 
+#include "dmr_ids.h"
 #include "extra_options.h"
 #include "list_screen.h"
 #include "menus.h"
@@ -87,6 +88,12 @@ void extra_option_set(uint32_t bit, bool on)
     fake_extra_saves++;
 }
 uint8_t extra_options_aprs_via(void) { return fake_aprs_via; }
+
+// dmr_ids.c's choice of which modes' callers are looked up, as the firmware has it (the P25 one is an extra option)
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    return (mode == CODEPLUG_MODE_DMR) || ((mode == CODEPLUG_MODE_P25) && !extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP));
+}
 void extra_options_set_aprs_via(uint8_t via)
 {
     fake_aprs_via = via;

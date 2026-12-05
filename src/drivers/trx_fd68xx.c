@@ -208,7 +208,7 @@ void fd68xx_set_mic_gain(uint8_t gain)
     trx_spi_write(0x7D, (uint16_t)(0xE340 | ((gain > TRX_MIC_GAIN_MAX) ? TRX_MIC_GAIN_MAX : gain)));
 }
 
-void RAM_CODE fd68xx_read_signal(uint8_t *signal, uint8_t *noise)
+void fd68xx_read_signal(uint8_t *signal, uint8_t *noise)
 {
     *signal = (uint8_t)((trx_spi_read(REG_SIGNAL) & 0x1FF) >> 1);
     *noise = (uint8_t)trx_spi_read(REG_NOISE);
@@ -348,7 +348,7 @@ void fd68xx_tx_fsk(const uint8_t *data, uint32_t length, bool wide)
     trx_spi_write(REG_CONTROL, CONTROL_TX);
 }
 
-void RAM_CODE fd68xx_af_out(bool on)
+void fd68xx_af_out(bool on)
 {
     trx_spi_write(REG_AF, on ? af_on : AF_MUTED);
 }
@@ -436,7 +436,7 @@ void fd68xx_set_tx_tone(uint16_t tone)
 }
 
 // 0x0C: bit 10 CTCSS, bit 14 DCS, bit 15 inverted DCS (the stock firmware, 0x300EE06 / 0x300EE10)
-bool RAM_CODE fd68xx_rx_tone_detected(uint16_t tone)
+bool fd68xx_rx_tone_detected(uint16_t tone)
 {
     uint16_t flags;
 

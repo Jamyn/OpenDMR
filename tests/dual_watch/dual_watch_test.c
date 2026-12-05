@@ -245,6 +245,7 @@ static uint32_t call_source;
 static const char *caller_text = "";
 
 uint32_t systime_get_ms(void) { return now; }
+uint32_t ui_frame_ms(void) { return now; } // the frame drawn at once: its time is the time now
 bool radio_audio_heard(void) { return audio; }
 bool radio_has_carrier(void) { return carrier; }
 bool dmr_has_sync(void) { return sync; }
@@ -400,7 +401,7 @@ int32_t freq_text_draw(int32_t x, int32_t y, const char *t, const freq_style_t *
     log_text(t, y);
     return x + 10;
 }
-bool fb_strip_hits(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; } // the screen drawn as one strip
+bool fb_window_rows(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; } // the screen drawn as one window
 bool layout_row_drawn(const layout_row_t *r, int32_t over) { (void)over; return !r->removed; }
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *d)
 {

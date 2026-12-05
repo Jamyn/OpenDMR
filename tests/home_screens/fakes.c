@@ -19,6 +19,7 @@
 #include "language.h"
 #include "battery.h"
 #include "datetime.h"
+#include "dmr_ids.h"
 #include "gps.h"
 #include "sms.h"
 #include "aprs.h"
@@ -115,16 +116,10 @@ uint32_t systime_get_ms(void)
 uint32_t systime_get_us(void) { return now_ms * 1000; } // ui.c's frame time
 void vTaskDelay(TickType_t ticks) { (void)ticks; }      // ui.c's screenshot hold: never asked for here
 
-/* The LCD (tests/lib/c/lcd_fake.c): each strip's flush */
+/* The LCD (tests/lib/c/lcd_fake.c): each window's flush */
 
 void panel_bus_take(void) {}
-
-void panel_bus_give(void)
-{
-    if (fb_strip_bottom() >= FB_HEIGHT) {
-        shown_frame_done(); // the end of the last strip's fb_flush(): the frame's
-    }
-}
+void panel_bus_give(void) {}
 
 /* Custom data (the key map, the scan's skip list): blocks in RAM */
 
@@ -336,7 +331,7 @@ int dstar_via_repeater = -1; // dstar_radio_set_channel(): -1 not called
 void dstar_radio_set_channel(bool via_repeater) { dstar_via_repeater = via_repeater; }
 uint16_t nxdn_id_get(void) { return 1234; }
 
-// The caller panel: who it shows, in how many frames (drawn once per strip: ui.c)
+// The caller panel: who it shows, in how many frames (drawn once per pass of a frame: ui.c)
 char qso_name[48];
 int qso_draws;
 
@@ -499,6 +494,11 @@ void dual_watch_scan_ended(void) {}
 uint32_t extra_options;
 
 bool extra_option(uint32_t bit) { return (extra_options & bit) != 0; }
+// dmr_ids.c's choice of which modes' callers are looked up, as the firmware has it (the P25 one is an extra option)
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    return (mode == CODEPLUG_MODE_DMR) || ((mode == CODEPLUG_MODE_P25) && !extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP));
+}
 const char *language_string(uint16_t id) { (void)id; return NULL; }
 int battery_percent(void) { return 80; }
 bool battery_is_low(void) { return false; }

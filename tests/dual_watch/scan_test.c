@@ -156,12 +156,13 @@ int32_t mode_box_width(const font_t *f) { (void)f; return 0; }
 int32_t mode_box_draw(int32_t x, int32_t y, int32_t h, const char *m, const font_t *f) { (void)y, (void)h, (void)m, (void)f; return x; }
 const freq_style_t FREQ_STYLE_DUAL_WATCH = {&font_roboto17, NULL, 0};
 int32_t freq_text_draw(int32_t x, int32_t y, const char *t, const freq_style_t *s, theme_colour_t c) { (void)y, (void)t, (void)s, (void)c; return x; }
-bool fb_strip_hits(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; }
+bool fb_window_rows(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; }
 bool layout_row_drawn(const layout_row_t *r, int32_t over) { (void)over; return !r->removed; }
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *d) { (void)x, (void)y, (void)w, (void)h, (void)d; }
 void s_meter_draw(int32_t y, const s_meter_data_t *d) { (void)y, (void)d; }
 void s_meter_set_signal(s_meter_data_t *d, int dbm) { (void)d, (void)dbm; }
 uint32_t systime_get_ms(void) { return 1000; }
+uint32_t ui_frame_ms(void) { return 1000; }
 const char *text(text_id_t id) { (void)id; return ""; }
 uint16_t theme_colour(theme_colour_t c) { (void)c; return 0; }
 void tones_format(uint16_t t, char *o, size_t s) { (void)t; if (s) o[0] = 0; }

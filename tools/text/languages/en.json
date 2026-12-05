@@ -492,6 +492,7 @@
     "TEXT_P25_TRUNK_FOLLOW": "P25 trunking",
     "TEXT_KEY_MONITOR": "Monitor",
     "TEXT_MONITOR_ANALOG_ONLY": "FM, AM, SSB only",
-    "TEXT_KEY_MONITOR_HOLD": "Monitor (hold)"
+    "TEXT_KEY_MONITOR_HOLD": "Monitor (hold)",
+    "TEXT_P25_ID_LOOKUP": "P25 ID lookup"
   }
 }

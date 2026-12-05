@@ -48,8 +48,9 @@
 // ---- Cards (card.c): the true colour style (docs/ui-design.md) ----
 // The case's bezel may hide up to WIDGET_SAFE px on the left and right: nothing that must be seen nearer the edges
 #define WIDGET_SAFE        10
-#define CARD_RADIUS        10
-#define CARD_RADIUS_SLIM   8 // a slim card's (a frequency on one line)
+#define WIDGET_CORNER      3 // every corner cut: the cards, chips, tags, the mode box, the tiles, the notice
+#define CARD_RADIUS        WIDGET_CORNER
+#define CARD_RADIUS_SLIM   WIDGET_CORNER // a slim card's (a frequency on one line)
 #define CARD_EDGE          8 // the colour edge on a card's left (receive, transmit, the selected path)
 #define WIDGET_CHIP_HEIGHT 24
 
@@ -227,6 +228,8 @@ void s_meter_set_signal(s_meter_data_t *data, int dbm);
 void s_meter_draw(int32_t y, const s_meter_data_t *data);
 // The bar alone, w x h at x, y, on what is under it (a card: the dual watch's paths)
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data);
+// The bar upright, lit from the bottom (the satellite pass: beside the satellite's look)
+void s_meter_draw_column(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data);
 
 // ---- List: title bar, rows of an icon, a name and a value (menus, settings) ----
 #define LIST_VIEW_ROWS       7 // rows on the screen, the selected one in the middle (OpenGD77 menus)
@@ -299,6 +302,7 @@ typedef struct {
 extern const freq_style_t FREQ_STYLE_VFO;     // "433.50000": "433.500" large, "00" small
 extern const freq_style_t FREQ_STYLE_CHANNEL; // "462.66250": "462.662" (30 px), "50" small (the channel screen)
 extern const freq_style_t FREQ_STYLE_DUAL_WATCH; // all 17 px: RX and TX on one line of a path's card
+#define FREQ_UNIT_FONT (&font_roboto14) // the "MHz" on the frequency cards (12 px was hard to read)
 // The width of text's first at characters (where the character at starts)
 int32_t freq_text_width(const freq_style_t *style, const char *text, size_t at);
 // From x, y the large font's line top (the small on its baseline); returns the x after it

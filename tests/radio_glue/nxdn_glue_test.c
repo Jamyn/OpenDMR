@@ -127,9 +127,10 @@ static void rx_group_call(void)
     check("the speaker made ready once", fake_play_prepares == 1);
     check("heard within 200 ms", nxdn_radio_heard_within(200));
     check_int("last heard: one entry", last_heard_count(), 1);
-    check("last heard: the caller to the group, NXDN, named",
+    // NXDN has its own IDs: not looked up in the DMR IDs (#126), so the entry has the ID only (the fake knows 1234)
+    check("last heard: the caller to the group, NXDN, by its ID",
           last_heard_get(0, &e) && (e.id == 1234) && (e.tg_or_pc == 100) && (e.timeslot == LAST_HEARD_TS_NXDN) &&
-              (strcmp(e.text, "VE3NXD Nadia") == 0));
+              (e.text[0] == '\0'));
     air_end();
     channel_quiet(800); // 100 ms: under the 320 ms timeout
     glue_feed_audio();

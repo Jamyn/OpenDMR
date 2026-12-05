@@ -673,6 +673,10 @@ static bool path_caller(const codeplug_channel_t *ch, char *who, size_t size, ui
                 snprintf(who, size, "%s", text(TEXT_UNKNOWN)); // as the call panel (#324)
                 return true;
             }
+            if (!dmr_ids_lookup_for(CODEPLUG_MODE_P25)) { // its ID only (#126)
+                snprintf(who, size, "%lu", (unsigned long)p25.src);
+                return true;
+            }
             number = p25.src;
             break;
         case CODEPLUG_MODE_NXDN: // its own IDs: not looked up in the DMR ID list
@@ -729,7 +733,7 @@ static void draw_panel(int i, int tx)
     static const font_t *const name_fonts[] = {&font_roboto32_bold, &font_roboto24_bold};
     layout_row_t rows[ROWS];
 
-    if (!fb_strip_hits(top, top + CARD_H)) {
+    if (!fb_window_rows(top, top + CARD_H)) {
         return;
     }
     for (int r = 0; r < ROWS; r++) {
@@ -891,8 +895,8 @@ static void draw(void)
 
     status.state = frame_receiving() ? BARS_RECEIVING : BARS_IDLE;
     bars_draw_status(&status);
-    draw_panel(0, tx_path(systime_get_ms()));
-    draw_panel(1, tx_path(systime_get_ms()));
+    draw_panel(0, tx_path(ui_frame_ms()));
+    draw_panel(1, tx_path(ui_frame_ms()));
     if (typing) {
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_DELETE)); // as on the home screens
     } else {

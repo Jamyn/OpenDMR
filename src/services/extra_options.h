@@ -43,6 +43,8 @@
 // bit 5: P25 trunk following on RX-only P25 channels (develop only, never released): now a channel's own setting
 // (codeplug_channel_p25_trunk()); radios that ran it may have it set, so not reused
 #define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
+#define EXTRA_OPTION_NO_P25_ID_LOOKUP    (1UL << 7) // P25 callers shown by their ID only, not looked up in the DMR IDs
+                                                    // and contacts (#126; off: looked up, amateur P25 uses DMR IDs)
 
 // APRS "Send via" (aprs_via in the block)
 #define APRS_VIA_AFSK 0u

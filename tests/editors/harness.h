@@ -46,6 +46,7 @@ bool ui_unit_notice(text_id_t *line1, const char **line2);
 text_id_t ui_unit_notice_says(void); // the notice's second line, a text id (TEXT_COUNT: no notice, or its own text)
 int ui_unit_depth(void);
 bool ui_unit_redraw_asked(void); // a screen asked to be drawn again since the last call (then cleared)
+int ui_unit_draw_passes(void);   // the last ui_unit_draw(): the screen drawn to hash it, then once per window sent
 
 /* ---- checks (harness.c) ---- */
 extern int failures;
@@ -127,7 +128,9 @@ extern char fake_dstar_repeater[16];
 extern int fake_quick_key_contact;
 extern const int16_t *fake_sound; // sound_play() outside the key beeps
 extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
-void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call)
+void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call, not while drawing)
+extern bool fake_clock_held;        // set while ui_unit_draw() draws: systime_get_ms() moves no clock
+extern int fake_windows_sent;       // fb_flush() calls: the windows sent to the LCD
 uint32_t fake_now_ms(void);         // the clock, not moved
 extern uint32_t fake_keps_address;  // custom_data_find() of the satellites' keps: there in the flash; 0: none
 void fakes_reset(void);

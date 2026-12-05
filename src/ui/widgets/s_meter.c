@@ -71,7 +71,7 @@ void s_meter_draw(int32_t y, const s_meter_data_t *data)
     const int32_t bar_y = y + (data->compact ? 8 : 30); // compact: on the reading's caps
     char reading[12];
 
-    if (!fb_strip_hits(y, y + (data->compact ? S_METER_COMPACT_HEIGHT : S_METER_HEIGHT))) {
+    if (!fb_window_rows(y, y + (data->compact ? S_METER_COMPACT_HEIGHT : S_METER_HEIGHT))) {
         return;
     }
     draw_fill_rect(0, y, FB_WIDTH, (data->compact ? S_METER_COMPACT_HEIGHT : S_METER_HEIGHT), THEME_COLOUR_BACKGROUND);
@@ -105,10 +105,21 @@ void s_meter_draw(int32_t y, const s_meter_data_t *data)
 
 // The scale's 13 steps (S1 - S9, +10 - +40 dB) as one bar in the meter's colours, lit to the reading, the rest a faint
 // tint of the same (paint.h)
+// The steps lit of the 13
+static int32_t lit_steps(const s_meter_data_t *data)
+{
+    return (data->over_s9 > 0) ? MIN(SEGMENTS, 9 + ((data->over_s9 + 9) / 10)) : data->s_units;
+}
+
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data)
 {
-    int32_t lit = (data->over_s9 > 0) ? MIN(SEGMENTS, 9 + ((data->over_s9 + 9) / 10)) : data->s_units;
-
-    paint_meter_bar(x, y, w, h, (lit * w) / SEGMENTS, theme_dark() ? UNLIT_ALPHA_DARK : UNLIT_ALPHA_LIGHT,
+    paint_meter_bar(x, y, w, h, (lit_steps(data) * w) / SEGMENTS, theme_dark() ? UNLIT_ALPHA_DARK : UNLIT_ALPHA_LIGHT,
                     (9 * w) / SEGMENTS, theme_colour(THEME_COLOUR_TX));
+}
+
+void s_meter_draw_column(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data)
+{
+    paint_meter_column(x, y, w, h, (lit_steps(data) * h) / SEGMENTS,
+                       theme_dark() ? UNLIT_ALPHA_DARK : UNLIT_ALPHA_LIGHT, (9 * h) / SEGMENTS,
+                       theme_colour(THEME_COLOUR_TX));
 }

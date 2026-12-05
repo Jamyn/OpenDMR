@@ -30,8 +30,10 @@
  * OpenDMR, service: the radio, receive (radio_internal.h). After OpenDM32 functions/trx.c (trxSetModeAndBandwidth(),
  * trxSetFrequency(), trxActivateRx(), trxCheckAnalogSquelch()) and hardware/radioHardwareInterface.c (radioSetRx(),
  * radioAudioAmp(), radioReadRSSIAndNoiseFromRam()), DM32 branches: the channel set up, the FM / AM / SSB squelch, the
- * DMR signal, the S meter, the receive beeps, the audio switch and amplifier, the scan's readings. The squelch runs
- * from RAM, from when the FM audio went through the baseband (audio switch low) and bus activity was heard in it.
+ * DMR signal, the S meter, the receive beeps, the audio switch and amplifier, the scan's readings. The squelch ran
+ * from RAM while the FM audio went through the baseband and bus activity was heard in it; the FM audio has come
+ * straight from the FD6818 since (docs/architecture.md 7), so it runs from the flash. In RAM still: what the DMR
+ * interrupts call (radio_dmr_audio()).
  */
 
 #include <stdlib.h>
@@ -124,16 +126,25 @@ int radio_band_of(uint32_t frequency)
     return (frequency >= UHF_FROM) ? 2 : ((frequency >= B220_FROM) ? 1 : 0);
 }
 
-// The noise level the squelch opens under (trxCheckAnalogSquelch()); level 1 (0 %): open whatever the noise, as on
-// most radios (the noise reading is 8 bits, so it never reaches the level and the hysteresis over it)
-static int squelch_level(void)
+// The noise level a squelch setting opens under (trxCheckAnalogSquelch()); level 1 (0 %): open whatever the noise, as
+// on most radios (the noise reading is 8 bits, so it never reaches the level and the hysteresis over it)
+static int noise_level(int sql)
 {
-    int level = (rs.channel.sql != 0) ? rs.channel.sql : settings.squelch_defaults[radio_band_of(rs.channel.rx_freq)];
-
-    if (level <= 1) {
+    if (sql <= 1) {
         return SQUELCH_OPEN;
     }
-    return SQUELCH_MAX - ((level - 1) * SQUELCH_STEP);
+    return SQUELCH_MAX - ((sql - 1) * SQUELCH_STEP);
+}
+
+static int band_default_sql(void)
+{
+    return settings.squelch_defaults[radio_band_of(rs.channel.rx_freq)];
+}
+
+// The channel's (its 0: the band's default)
+static int squelch_level(void)
+{
+    return noise_level((rs.channel.sql != 0) ? rs.channel.sql : band_default_sql());
 }
 
 // A carrier by the noise against the squelch level, without the squelch's side effects (the speaker, the LED, the
@@ -150,7 +161,7 @@ bool rx_noise_busy(void)
 
 // AM and SSB: the FM noise reading means nothing there, the squelch is on the signal (raw RSSI, 1 dB a step): level 1
 // (0 %) always open, then from -128 dBm up by 3 dB a level (-71 dBm at 100 %). 0: open.
-static int RAM_CODE rssi_squelch_level(void)
+static int rssi_squelch_level(void)
 {
     int level = (rs.channel.sql != 0) ? rs.channel.sql : settings.squelch_defaults[radio_band_of(rs.channel.rx_freq)];
 
@@ -191,7 +202,7 @@ static void RAM_CODE audio_amp(bool on)
 
 /* Receive */
 
-void RAM_CODE post_signal(void)
+void post_signal(void)
 {
     ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
 
@@ -443,7 +454,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
 // too; the raw reading jumps a step or two all the time)
 static TickType_t signal_posted; // the last UI_DATA_SIGNAL of add_sample()
 
-static void RAM_CODE add_sample(uint8_t signal)
+static void add_sample(uint8_t signal)
 {
     uint32_t sum = 0;
 
@@ -622,12 +633,32 @@ void dmr_signal(void)
 }
 
 // The monitor on this channel (radio_monitor())
-static bool RAM_CODE monitored(void)
+static bool monitored(void)
 {
     return rs.monitor && (rs.channel.rx_freq == rs.monitor_freq) && (rs.channel.mode == rs.monitor_mode);
 }
 
-void RAM_CODE squelch_check(void)
+// Someone on the channel, for the listen before a beacon or a data burst (radio.c): the squelch. An FM squelch held
+// open (level 1, the monitor) is open whatever the noise and tells nothing: then the noise against the band's default
+// level, which says busy only for a carrier (an open squelch on a satellite's downlink sent nothing, #348)
+bool rx_carrier_busy(void)
+{
+    if (!is_fm() || (!monitored() && (squelch_level() < SQUELCH_OPEN))) {
+        return rs.has_carrier || rs.speaker_open;
+    }
+
+    int level = noise_level(band_default_sql());
+    uint8_t signal;
+    uint8_t noise;
+
+    if (level >= SQUELCH_OPEN) {
+        return false; // the default open as well: nothing to tell a carrier by
+    }
+    trx_read_signal(&signal, &noise);
+    return noise < level;
+}
+
+void squelch_check(void)
 {
     uint8_t signal;
     uint8_t noise;

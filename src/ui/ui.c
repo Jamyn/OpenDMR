@@ -382,13 +382,20 @@ static bool notice_event(const ui_event_t *ev)
     return false;
 }
 
-// The longest frame and the last one in microseconds (read over the cable; framebuffer.c: about 21 ms on average)
+// The longest frame and the last one in microseconds (read over the cable): about 4 ms when nothing changed (the
+// tiles hashed only), 3 - 4 ms for the transmit timer, a whole screen about 20 ms
 volatile uint32_t ui_frame_us[2];
 static uint32_t frame_number;
+static uint32_t frame_began_ms;
 
 uint32_t ui_frame(void)
 {
     return frame_number;
+}
+
+uint32_t ui_frame_ms(void)
+{
+    return frame_began_ms;
 }
 
 #define CAPTURE_HOLD_MS 10000 // a screenshot strip waits for the tool at most this long (30 KB at 115200: 3 s)
@@ -410,28 +417,46 @@ static uint32_t capture_hold(int32_t strip)
     return systime_get_us() - t0;
 }
 
-// The screen is drawn once per strip (framebuffer.h): each strip cleared, the screen and the notice drawn into it,
-// what changed sent. The screens' draw() functions only draw, so each call gives the same picture.
+// The screen and the notice over it, into the window (framebuffer.h)
+static void draw_screen(void)
+{
+    fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
+    if (top() && top()->draw) {
+        top()->draw();
+    }
+    if (notice.showing) {
+        ui_notice_draw(notice.line1, notice.line2, (notice.line2 == NOTICE_TEXT) ? notice_text : NULL, notice.kind);
+        if ((notice.kind <= UI_NOTICE_MAIL) && notice_actions[notice.kind]) {
+            bars_draw_keys(text(notice_labels[notice.kind]), text(TEXT_UI_CLOSE));
+        }
+    }
+}
+
+// The screen is drawn once with nothing written, to find the tiles that changed, then once per window around them
+// (framebuffer.h). The screens' draw() functions only draw, so each call gives the same picture. A screenshot: every
+// strip drawn and held for the tool.
 static void draw(void)
 {
     uint32_t t0 = systime_get_us();
     uint32_t held = 0;
 
     frame_number++;
-    for (int32_t strip = 0; strip < FB_STRIPS; strip++) {
-        fb_strip_begin(strip);
-        fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
-        if (top() && top()->draw) {
-            top()->draw();
+    frame_began_ms = systime_get_ms();
+    fb_hash_begin();
+    draw_screen();
+    fb_hash_end();
+    if (fb_capture_strip < FB_STRIPS) {
+        for (int32_t strip = 0; strip < FB_STRIPS; strip++) {
+            fb_strip_begin(strip);
+            draw_screen();
+            fb_flush();
+            held += capture_hold(strip);
         }
-        if (notice.showing) {
-            ui_notice_draw(notice.line1, notice.line2, (notice.line2 == NOTICE_TEXT) ? notice_text : NULL, notice.kind);
-            if ((notice.kind <= UI_NOTICE_MAIL) && notice_actions[notice.kind]) {
-                bars_draw_keys(text(notice_labels[notice.kind]), text(TEXT_UI_CLOSE));
-            }
+    } else {
+        while (fb_next_window()) {
+            draw_screen();
+            fb_flush();
         }
-        fb_flush();
-        held += capture_hold(strip);
     }
 
     ui_frame_us[1] = systime_get_us() - t0 - held;

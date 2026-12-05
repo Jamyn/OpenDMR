@@ -486,6 +486,12 @@ bool ui_post(const ui_event_t *ev)
     return true;
 }
 
+// dmr_ids.c's rule with the P25 lookup on (its default, #126): DMR and P25 callers looked up, the others not
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    return (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25);
+}
+
 void dmr_ids_caller_text(uint32_t id, char *text, size_t size)
 {
     if (id == 1234) {

@@ -306,6 +306,12 @@ static void caller_history(void)
           last_heard_count() == 0 && !last_heard_get(0, &entry) && last_heard_events == LAST_HEARD_MAX + 5);
 }
 
+// dmr_ids.c's rule with the P25 lookup on (its default, #126): DMR and P25 callers looked up, the others not
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    return (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {

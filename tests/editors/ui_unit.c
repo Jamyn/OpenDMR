@@ -88,9 +88,21 @@ uint32_t ui_unit_timer_due(void)
     return timer_due_ms;
 }
 
+static int draw_passes;
+
 void ui_unit_draw(void)
 {
+    int sent = fake_windows_sent;
+
+    fake_clock_held = true; // a frame is drawn at one instant (ui_frame_ms()), as on the radio
     draw();
+    fake_clock_held = false;
+    draw_passes = 1 + (fake_windows_sent - sent); // the hashing pass, then one per window of what changed
+}
+
+int ui_unit_draw_passes(void)
+{
+    return draw_passes;
 }
 
 bool ui_unit_notice(text_id_t *line1, const char **line2)

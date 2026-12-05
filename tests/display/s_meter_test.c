@@ -21,7 +21,7 @@
 static int background, scale_labels, bars;
 static char primary[16], excess[16];
 static int32_t bar_w, bar_lit, bar_over_x;
-static bool strip_hit = true;
+static int32_t window_top = 0, window_bottom = FB_HEIGHT; // the rows of the window drawn (framebuffer.h)
 const font_t font_roboto12, font_roboto14, font_roboto17, font_roboto20, font_roboto22;
 void draw_fill_rect(int32_t x, int32_t y, int32_t w, int32_t h, theme_colour_t colour)
 {
@@ -49,10 +49,9 @@ uint16_t theme_colour(theme_colour_t colour)
     return (uint16_t)colour;
 }
 bool theme_dark(void) { return true; }
-bool fb_strip_hits(int32_t y0, int32_t y1)
+bool fb_window_rows(int32_t y0, int32_t y1)
 {
-    (void)y0, (void)y1;
-    return strip_hit;
+    return (y0 < window_bottom) && (y1 > window_top);
 }
 void paint_meter_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lit, int32_t unlit_alpha, int32_t over_x,
                      uint16_t over)
@@ -62,6 +61,11 @@ void paint_meter_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lit, in
     bar_w = w;
     bar_lit = lit;
     bar_over_x = (over == THEME_COLOUR_TX) ? over_x : -1; // past S9 in the transmit colour
+}
+void paint_meter_column(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lit, int32_t unlit_alpha, int32_t over_h,
+                        uint16_t over)
+{
+    (void)x, (void)y, (void)w, (void)h, (void)lit, (void)unlit_alpha, (void)over_h, (void)over;
 }
 
 static int failures;
@@ -139,10 +143,18 @@ static void rendering(void)
     drawn(&m, true);
     expect("compact meter: the bar and its scale too", -53, (bars == 1) && (scale_labels == 7), 1);
 
-    strip_hit = false; // drawn once per strip (framebuffer.h): a strip it isn't in gets nothing
+    // the screen drawn once per window (framebuffer.h): a window above or below its rows (10 .. 75) gets nothing, one
+    // that reaches only its last row gets all of it
+    window_top = 0, window_bottom = 10;
     drawn(&m, false);
-    expect("another strip: nothing drawn", -53, background + bars + scale_labels + (primary[0] != '\0'), 0);
-    strip_hit = true;
+    expect("a window above it: nothing drawn", -53, background + bars + scale_labels + (primary[0] != '\0'), 0);
+    window_top = 10 + S_METER_HEIGHT, window_bottom = FB_HEIGHT;
+    drawn(&m, false);
+    expect("a window below it: nothing drawn", -53, background + bars + scale_labels + (primary[0] != '\0'), 0);
+    window_top = 10 + S_METER_HEIGHT - 1;
+    drawn(&m, false);
+    expect("a window on its last row: all drawn", -53, (background == 1) && (bars == 1) && (scale_labels == 7), 1);
+    window_top = 0;
 }
 
 int main(void)

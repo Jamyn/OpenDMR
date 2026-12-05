@@ -11,6 +11,7 @@
 #include "dmr_ids.h"
 #include "dmr_countries.h"
 #include "flash_window.h"
+#include "extra_options.h"
 
 #define CHECK(c)                                                                                                    \
     do {                                                                                                            \
@@ -28,6 +29,8 @@
 #define NEW_HEADER (FLASH_WINDOW_SIZE - FLASH_SECTOR_SIZE)
 
 settings_t settings;
+static uint32_t options; // extra_options.c's bits, as the Display options set them
+bool extra_option(uint32_t bit) { return (options & bit) != 0; }
 
 /* ---- fakes: the codeplug's contacts ---- */
 
@@ -391,6 +394,21 @@ static void caller_text(void)
     CHECK(got[0] == 0);
 }
 
+// Which modes' callers are looked up in the DMR IDs (#126): DMR always, P25 unless the option turns it off, never
+// NXDN (its IDs are another numbering) or the others
+static void lookup_modes(void)
+{
+    options = 0;
+    CHECK(dmr_ids_lookup_for(CODEPLUG_MODE_DMR));
+    CHECK(dmr_ids_lookup_for(CODEPLUG_MODE_P25));
+    CHECK(!dmr_ids_lookup_for(CODEPLUG_MODE_NXDN));
+    CHECK(!dmr_ids_lookup_for(CODEPLUG_MODE_FM));
+    options = EXTRA_OPTION_NO_P25_ID_LOOKUP;
+    CHECK(dmr_ids_lookup_for(CODEPLUG_MODE_DMR));
+    CHECK(!dmr_ids_lookup_for(CODEPLUG_MODE_P25));
+    options = 0;
+}
+
 static void country_builtin(void)
 {
     char c[64];
@@ -636,7 +654,7 @@ static void ours_bad_offsets(const char *image, const char *lookups)
 static const struct { const char *name; void (*run)(void); } plain[] = {
     {"legacy_sizes", legacy_sizes}, {"legacy_compressed", legacy_compressed}, {"legacy_two_areas", legacy_two_areas},
     {"legacy_empty", legacy_empty}, {"legacy_bad_header", legacy_bad_header}, {"legacy_text_cut", legacy_text_cut},
-    {"caller_text", caller_text}, {"country_builtin", country_builtin},
+    {"caller_text", caller_text}, {"country_builtin", country_builtin}, {"lookup_modes", lookup_modes},
 };
 
 static const struct { const char *name; void (*run)(const char *, const char *); } with_image[] = {

@@ -136,6 +136,7 @@ void apply_channel(void);
 void tune_channel(const codeplug_channel_t *next, bool valid);
 void p25_follow_apply(void);
 bool rx_noise_busy(void);
+bool rx_carrier_busy(void);
 void rx_settle(uint32_t ms);
 void rx_beep_cancel(void);
 void rx_beep_end_check(void);

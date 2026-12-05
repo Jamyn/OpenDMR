@@ -434,22 +434,24 @@ static void sat_in_pass(void)
     fake_sky_points = 0;
     screen();
     satellite_look(0, datetime_now(), &look);
-    check("in pass", screen_has(text(TEXT_UI_IN_PASS)));
+    // in the pass the header's time left says so, no tag of its own over the azimuth (bf94c35, #348)
     snprintf(want, sizeof(want), "%s %u:%02u", text(TEXT_UI_TIME_LEFT), (unsigned)((los - fake_utc) / 60),
              (unsigned)((los - fake_utc) % 60));
-    check("the time left", screen_has(want));
+    check("in pass: the time left", screen_has(want));
+    check("in pass: no tag of its own", !screen_has(text(TEXT_UI_IN_PASS)));
     snprintf(want, sizeof(want), "%d°", look.elevation);
     check("its elevation now", (look.elevation >= 0) && screen_has(want));
     check("#104: the track worked out on the first draw", fake_sky_points > 2);
     fake_sky_points = 0;
     screen();
-    // the screen drawn once per strip (framebuffer.h): the satellite's point placed in each, the track kept
-    check_int("#104: the next draw: the satellite's point alone", fake_sky_points, FB_STRIPS);
+    // the screen drawn to hash it, then once per window of what changed (framebuffer.h): the satellite's point placed
+    // in each pass, the track kept
+    check_int("#104: the next draw: the satellite's point alone", fake_sky_points, ui_unit_draw_passes());
     fake_utc += 5;
     timer();
     fake_sky_points = 0;
     screen();
-    check_int("#104: 5 s on, refreshed: still the point alone", fake_sky_points, FB_STRIPS);
+    check_int("#104: 5 s on, refreshed: still the point alone", fake_sky_points, ui_unit_draw_passes());
 
     int retunes = 0;
     uint32_t last = tuned()->rx_freq;

@@ -496,6 +496,7 @@ typedef enum {
     TEXT_KEY_MONITOR,
     TEXT_MONITOR_ANALOG_ONLY,
     TEXT_KEY_MONITOR_HOLD,
+    TEXT_P25_ID_LOOKUP,
     TEXT_COUNT
 } text_id_t;
 

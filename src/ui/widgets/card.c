@@ -40,7 +40,7 @@
 #include "text.h"
 
 #define CHIP_PADDING 9
-#define CHIP_RADIUS  3 // a small cut, as the cards'
+#define CHIP_RADIUS  WIDGET_CORNER
 #define CHIP_GAP     6
 #define CHIP_TINT    3 // of FB_ALPHA_OPAQUE: the chip's box, a tint of its colour
 
@@ -111,7 +111,7 @@ int32_t chip_draw_icon(int32_t x, int32_t y, icons_id_t icon, const char *text, 
     int32_t icon_w = icon_width(icon);
     int32_t w = chip_width(icon, text, font);
 
-    if (!fb_strip_hits(y, y + WIDGET_CHIP_HEIGHT)) {
+    if (!fb_window_rows(y, y + WIDGET_CHIP_HEIGHT)) {
         return x + w + CHIP_GAP;
     }
     paint_round_rect(x, y, w, WIDGET_CHIP_HEIGHT, CHIP_RADIUS, theme_colour(colour), CHIP_TINT);
@@ -160,7 +160,7 @@ int32_t tile_draw(int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius, ic
     return x + w;
 }
 
-#define MODE_BOX_RADIUS 3 // a small cut: the box is only 18 - 22 px high
+#define MODE_BOX_RADIUS WIDGET_CORNER
 #define MODE_BOX_PAD    8 // each side of the widest name
 
 int32_t mode_box_width(const font_t *font)
@@ -189,14 +189,35 @@ int32_t mode_box_width(const font_t *font)
     return width + (2 * MODE_BOX_PAD);
 }
 
+// How far in a row of the box's small cut corners starts (MODE_BOX_RADIUS 3: 2, 1, 0 from its top or its foot)
+static int32_t corner_inset(int32_t row, int32_t h)
+{
+    int32_t from_edge = (row < (h / 2)) ? row : (h - 1 - row);
+
+    return (from_edge < MODE_BOX_RADIUS) ? ((MODE_BOX_RADIUS - 1) - from_edge) : 0;
+}
+
+// Raised, as the bottom bar it sits on: the accent lighter at the top to darker at the foot, its top row lit, a
+// shadow row under it
 int32_t mode_box_draw(int32_t x, int32_t y, int32_t h, const char *mode, const font_t *font)
 {
     int32_t w = mode_box_width(font);
+    uint16_t accent = theme_colour(THEME_COLOUR_ACCENT);
+    uint16_t white = paint_rgb(0xFFFFFF);
+    uint16_t black = paint_rgb(0x000000);
+    uint16_t top = paint_mix(accent, white, 56);
+    uint16_t foot = paint_mix(accent, black, 56);
 
-    if (!fb_strip_hits(y, y + h)) {
+    if (!fb_window_rows(y, y + h + 1)) {
         return x + w;
     }
-    paint_round_rect(x, y, w, h, MODE_BOX_RADIUS, theme_colour(THEME_COLOUR_ACCENT), FB_ALPHA_OPAQUE);
+    for (int32_t row = 0; row < h; row++) {
+        int32_t in = corner_inset(row, h);
+
+        fb_blend_span(x + in, x + w - in, y + row, paint_mix(top, foot, (row * 256) / h), FB_ALPHA_OPAQUE);
+    }
+    fb_blend_span(x + MODE_BOX_RADIUS - 1, x + w - MODE_BOX_RADIUS + 1, y, white, 5);
+    fb_blend_span(x + MODE_BOX_RADIUS, x + w - MODE_BOX_RADIUS, y + h, black, 5);
     font_draw_text(x + (w / 2), y + ((h - font->line_height) / 2), mode, font, FONT_ALIGN_CENTER,
                    theme_colour(THEME_COLOUR_ON_ACCENT));
     return x + w;
@@ -251,7 +272,7 @@ void separator_draw(int32_t x, int32_t y, int32_t w)
     paint_fill(x, y, w, 1, theme_colour(THEME_COLOUR_TEXT_DIM), SEPARATOR_ALPHA);
 }
 
-#define TAG_RADIUS 3 // a small cut: a tag is about 20 px high
+#define TAG_RADIUS WIDGET_CORNER
 #define TAG_PAD    6
 
 int32_t tag_width(icons_id_t icon, const char *text, const font_t *font)
@@ -266,7 +287,7 @@ int32_t tag_draw(int32_t x, int32_t y, int32_t h, icons_id_t icon, const char *t
     int32_t w = tag_width(icon, text, font);
     int32_t cx = x + TAG_PAD;
 
-    if (!fb_strip_hits(y, y + h)) {
+    if (!fb_window_rows(y, y + h)) {
         return x + w;
     }
     paint_round_rect(x, y, w, h, TAG_RADIUS, theme_colour(fill), FB_ALPHA_OPAQUE);
@@ -283,7 +304,7 @@ void header_line_draw(int32_t y, const char *left, const char *right)
 {
     int32_t right_x = FB_WIDTH - WIDGET_SAFE;
 
-    if (!fb_strip_hits(y - 4, y + font_roboto17_bold.line_height + 4)) {
+    if (!fb_window_rows(y - 4, y + font_roboto17_bold.line_height + 4)) {
         return;
     }
     if (right && right[0]) {

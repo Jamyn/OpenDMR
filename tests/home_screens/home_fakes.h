@@ -38,8 +38,11 @@ typedef struct {
 } shown_t;
 extern shown_t shown[SHOWN_MAX];
 extern int shown_count;
-extern int frames;          // frames flushed to the LCD
-void shown_frame_done(void); // fb_flush(): the texts drawn since the last one are the frame's
+extern int frames;          // frames drawn (ui_unit.c after draw()), windows sent or not
+extern int frames_not_whole; // ui_unit.c: frames whose LCD is not the screen drawn whole (a tile left out)
+void shown_frame_done(void); // after draw(): the texts drawn since the last one are the frame's
+void shown_whole_begin(void); // a frame drawn whole: its texts noted, hashed and drawn in the windows
+int shown_whole_end(void);    // the texts hashed but drawn in no window
 #include "lcd_fake.h" // lcd_pixel(), lcd_pixels: tests/lib/c
 const shown_t *shown_find(const char *text); // drawn exactly so; NULL: not
 bool shown_contains(const char *part);       // in one of the texts

@@ -117,7 +117,7 @@ static const char *item_value(int item, char *buffer, size_t size)
 {
     datetime_fields_t now;
     int volts_x10 = battery_voltage_x10();
-    uint32_t minutes = systime_get_ms() / 60000UL;
+    uint32_t minutes = ui_frame_ms() / 60000UL;
 
     datetime_to_fields(datetime_shown(), &now);
     switch (item) {

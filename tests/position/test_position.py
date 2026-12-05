@@ -1,5 +1,6 @@
 """Position services: APRS beacons (src/services/aprs.c) decoded back from the AX.25 frame, the GPS module's NMEA
-parsing (gps.c) and the satellite predictions (satellite.c) against an independent orbit model. The C tests are
+parsing (gps.c), the satellite predictions (satellite.c) against an independent orbit model, and the automatic
+timezone (timezone_db.c) from the embedded database against IANA tzdb. The C tests are
 tests/position/*_test.c; the radio, codeplug, flash, UI and RTOS are fakes there."""
 import pytest
 
@@ -59,3 +60,14 @@ SATELLITE_SCENARIOS = ('reference_sanity', 'load_records', 'observer', 'look_ref
 @pytest.mark.parametrize('scenario', SATELLITE_SCENARIOS)
 def test_satellite(check_c, scenario):
     check_c(SATELLITE, args=(scenario,))
+
+
+TIMEZONE = CProgram('position_timezone', sources=('tests/position/timezone_test.c', 'src/services/timezone_db.c',
+                                                  'src/services/crc.c'), includes=('src/services',))
+
+TIMEZONE_SCENARIOS = ('offsets', 'window', 'coordinates', 'cache', 'refused', 'damaged')
+
+
+@pytest.mark.parametrize('scenario', TIMEZONE_SCENARIOS)
+def test_timezone(check_c, scenario):
+    check_c(TIMEZONE, args=(scenario,))

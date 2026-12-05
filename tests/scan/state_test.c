@@ -272,7 +272,13 @@ static void on_boot(const char *how)
 
 int main(int argc, char **argv)
 {
-    if ((argc == 2) && (strncmp(argv[1], "boot_", 5) == 0)) {
+    static const char *const boot[] = {"boot_on",    "boot_off", "boot_invalid", "boot_covered", "boot_later",
+                                       "boot_fm",    "boot_key", "boot_knob",    "boot_release"};
+    bool boot_named = false;
+    for (size_t i = 0; (argc == 2) && (i < sizeof(boot) / sizeof(boot[0])); i++) {
+        boot_named = boot_named || (strcmp(argv[1], boot[i]) == 0);
+    }
+    if (boot_named) { // on_boot() tells them apart by parts of the name: only these
         on_boot(argv[1]);
     } else if ((argc == 2) && (strcmp(argv[1], "analog") == 0)) {
         analog_modes();

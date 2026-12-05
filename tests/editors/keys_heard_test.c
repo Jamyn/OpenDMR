@@ -7,11 +7,12 @@
 #include "harness.h"
 #include "settings_fakes.h"
 
+#include "custom_data.h"
 #include "key_settings.h"
 #include "keymap.h"
 #include "last_heard.h"
 #include "last_heard_screen.h"
-#include "position.h"
+#include "settings.h"
 
 static char described[256];
 
@@ -204,14 +205,17 @@ static void ks_long_and_side(void)
     check("SK2 + 7", (b.key == UI_KEY_7) && (b.modifiers == UI_MODIFIER_SK2));
 }
 
-// The rows: around from the first to Defaults and back; the knob too; Defaults puts every key back (the one changed
-// and the one that lost its keys to it) and is saved so
+// The rows: around from the first to Defaults and back; the knob too. Defaults puts every key back (the one changed
+// and the one that lost its keys to it), over a changed map already saved, and is saved so
 static void ks_defaults(void)
 {
     open_keys();
     tap(UI_KEY_GREEN);
     sk2_with(UI_KEY_HASH);
     check("the contact list lost SK2+#", keymap_binding(KEYMAP_CONTACT_LIST).key == UI_KEY_COUNT);
+    tap(UI_KEY_RED);
+    check_int("the changed map saved", fake_custom_writes, 1);
+    ui_push(&key_settings_screen, (void *)1); // again, with that map
     tap(UI_KEY_UP);
     check_str("UP from the first: Defaults", field("row"), text(TEXT_KEY_DEFAULTS));
     check_str("Defaults has no keys shown", field("value"), "");
@@ -221,12 +225,16 @@ static void ks_defaults(void)
     check_str("the knob around to Defaults", field("row"), text(TEXT_KEY_DEFAULTS));
     tap(UI_KEY_GREEN);
     check("Defaults: the ACK", beep == SOUND_ACK);
+    uint32_t stored = 0;
     check_str("number entry back on #", formatted(KEYMAP_NUMBER_ENTRY), "#");
     check_str("the contact list back on SK2+#", formatted(KEYMAP_CONTACT_LIST), "SK2+#");
     tap(UI_KEY_RED);
-    check_int("Defaults saved", fake_custom_writes, 1);
+    check_int("Defaults saved", fake_custom_writes, 2);
+    check("a key map block stored", custom_data_find(CUSTOM_DATA_TYPE_KEYMAP, &stored) && (stored > 0));
     keymap_binding_t other = {.key = UI_KEY_9, .modifiers = UI_MODIFIER_SK2};
     keymap_set(KEYMAP_NUMBER_ENTRY, other); // RAM only: the restart reads the saved map
+    other.key = UI_KEY_8;
+    keymap_set(KEYMAP_CONTACT_LIST, other);
     keymap_load();
     check_str("after a restart: number entry on #", formatted(KEYMAP_NUMBER_ENTRY), "#");
     check_str("after a restart: the contact list on SK2+#", formatted(KEYMAP_CONTACT_LIST), "SK2+#");
@@ -268,6 +276,7 @@ static void lh_rows(void)
     uint32_t own = codeplug_get_dmr_id();
     char want[64];
 
+    settings.location_lat = 0x7F000000UL; // never set (position.c LOCATION_UNSET): a caller's place as coordinates
     ui_push(&last_heard_screen, NULL);
     screen();
     check("empty: said so", screen_has(text(TEXT_LIST_EMPTY)));
@@ -285,11 +294,11 @@ static void lh_rows(void)
                                                                      (y_of(want, NULL) < y2));
     snprintf(want, sizeof(want), "%s %s  TS2", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
     check("row 2: a private call to me, TS2", screen_has(want) && (y_of(want, NULL) > y2) && (y_of(want, NULL) < y3));
+    // the place as coordinates: list_view.c fit_text() cuts the line at the row's width, after the latitude here
     const char *line = "";
-    char place[24];
-    position_format_short(place, sizeof(place), 4365000, -7938000);
-    snprintf(want, sizeof(want), "%s 91  TS1  %s", text(TEXT_TG), place);
-    check("row 3: the talk group, its timeslot, the place", (y_of(want, &line) > y3) && (strcmp(line, want) == 0));
+    snprintf(want, sizeof(want), "%s 91  TS1  43.65N 79.", text(TEXT_TG));
+    check("row 3: the talk group, its timeslot, the place", (y_of(want, &line) > y3) &&
+                                                            (strncmp(line, want, strlen(want)) == 0));
 }
 
 // No wrapping; SK2 + DOWN the last, SK2 + UP the first; green transmits to its talk group (timeslot as heard),

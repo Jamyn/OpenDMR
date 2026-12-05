@@ -175,8 +175,8 @@ static void set_flash_fails(void)
     check("nothing on", !security_boot_pin_on() && !security_check_pin("1357"));
 }
 
-// The PIN written, then its switch not (the second flash write fails): the switch stays off, so no ACK, and the row
-// says off
+// The PIN written, then its switch not (the next flash write fails): the switch stays off, so the error, not the
+// ACK; after a restart the PIN is there and the switch off
 static void set_flag_write_fails(void)
 {
     int writes;
@@ -196,7 +196,9 @@ static void set_flag_write_fails(void)
     enter_pin("2580");
     flash_stub_fail_after = -1;
     check("the switch did not stay on", !security_boot_pin_on());
-    check("so no ACK", fake_sound != SOUND_ACK);
+    security_load();
+    check("after a restart: the PIN written, the switch off", security_check_pin("2580") && !security_boot_pin_on());
+    check("so the error, not the ACK", fake_sound == SOUND_ERROR);
 }
 
 /* ---- the power-on PIN ---- */

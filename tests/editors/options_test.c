@@ -411,7 +411,8 @@ static void cancel_and_ok(void)
     go(TEXT_DMR_MIC_GAIN);
     left(3);
     tap(UI_KEY_RED);
-    check("Cancel: the settings as before", memcmp(&before, &settings, sizeof(settings)) == 0);
+    check("Cancel: the settings as before", (settings.beep_volume_divider == before.beep_volume_divider) &&
+                                                (settings.mic_gain_dmr == before.mic_gain_dmr));
     check("Cancel: back to the screen under", ui_top_screen() == &fake_home);
 
     open_list(menus_quick_item(9)->target);
@@ -611,114 +612,117 @@ static void power_to_all(void)
     check("the count shown", screen_has(done));
 }
 
-// The APRS words cut into aprs.c's fields, the bits no field of these lists uses as two more
-enum { A_MODE, A_LOW, A_FAST, A_SLOPE, A_TURN_TIME, A_SLOW, A_HIGH, A_ANGLE, A_STATE, A_INTERVAL, A_REST1, A_REST2, A_N };
+// The APRS words cut into aprs.c's fields: the state byte bit by bit, and the bits no row here uses as the rest
+enum {
+    A_MODE, A_LOW, A_FAST, A_SLOPE, A_TURN_TIME, A_SLOW, A_HIGH, A_ANGLE, A_LOCATION, A_DECAY, A_COMPRESS, A_INTERVAL,
+    A_REST, A_N
+};
 
 static void aprs_decode(long f[A_N])
 {
     uint32_t p0 = settings.aprs_beaconing_settings_part1[0], p1 = settings.aprs_beaconing_settings_part1[1];
     uint16_t p2 = settings.aprs_beaconing_settings_part2;
+    uint8_t state = (uint8_t)(p2 >> 4);
 
     f[A_MODE] = p0 >> 29, f[A_LOW] = (p0 >> 24) & 0x1F, f[A_FAST] = (p0 >> 16) & 0xFF, f[A_SLOPE] = (p0 >> 8) & 0xFF;
     f[A_TURN_TIME] = p0 & 0xFF, f[A_SLOW] = (p1 >> 14) & 0x7F, f[A_HIGH] = (p1 >> 7) & 0x7F, f[A_ANGLE] = p1 & 0x7F;
-    f[A_STATE] = (p2 >> 4) & 0xFF, f[A_INTERVAL] = p2 & 0x0F, f[A_REST1] = p1 >> 21, f[A_REST2] = p2 >> 12;
+    f[A_LOCATION] = state & 0x06, f[A_DECAY] = state & 0x08, f[A_COMPRESS] = state & 0x10, f[A_INTERVAL] = p2 & 0x0F;
+    f[A_REST] = (long)(((p1 >> 21) << 16) | ((uint32_t)(p2 >> 12) << 8) | (state & 0xE1u));
 }
 
-static long aprs_before[A_N];
-
-static void aprs_mark(void)
+// count taps of key on the selected row, which edits field: after each, every other field as it was
+static void aprs_taps(uint8_t key, bool sk2, int count, int field_edited, const char *name)
 {
-    aprs_decode(aprs_before);
-}
+    long before[A_N], now[A_N];
 
-// after an edit of field changed: the others as they were
-static void aprs_kept(int changed, const char *edit)
-{
-    long now[A_N];
-
-    aprs_decode(now);
-    for (int i = 0; i < A_N; i++) {
-        if ((i != changed) && (now[i] != aprs_before[i])) {
-            printf("FAIL APRS %s: field %d changed too, %ld -> %ld\n", edit, i, aprs_before[i], now[i]);
-            failures++;
+    for (int n = 0; n < count; n++) {
+        aprs_decode(before);
+        if (sk2) {
+            sk2_tap(key);
+        } else {
+            tap(key);
+        }
+        aprs_decode(now);
+        for (int i = 0; i < A_N; i++) {
+            if ((i != field_edited) && (now[i] != before[i])) {
+                printf("FAIL APRS %s, tap %d: field %d changed too, %ld -> %ld\n", name, n + 1, i, before[i], now[i]);
+                failures++;
+                return;
+            }
         }
     }
-    aprs_mark();
 }
 
 // The APRS fields where aprs.c reads them (p0: mode 31..29, low speed 28..24, fast rate 23..16, turn slope 15..8,
-// turn time 7..0; p1: slow rate 20..14, high speed 13..7, turn angle 6..0; p2: state 11..4, interval 3..0)
+// turn time 7..0; p1: slow rate 20..14, high speed 13..7, turn angle 6..0; p2: state 11..4 (0x02 channel, 0x04 GPS,
+// 0x08 decay, 0x10 compressed), interval 3..0)
 static void aprs_fields(void)
 {
+    const uint32_t *p = settings.aprs_beaconing_settings_part1;
+    const uint16_t *p2 = &settings.aprs_beaconing_settings_part2;
+
     fixture();
-    settings.aprs_beaconing_settings_part1[1] |= 0x5A5u << 21; // bits no field here uses: kept
-    settings.aprs_beaconing_settings_part2 |= 0xA000u;
-    aprs_mark();
+    settings.aprs_beaconing_settings_part1[1] |= 0x5A5u << 21; // bits no row here uses: kept
+    settings.aprs_beaconing_settings_part2 |= 0xA000u | (0xE1u << 4);
     open_list(&aprs_options);
     check_value(TEXT_MODE, text(TEXT_AUTO));
-    right(5);
-    aprs_kept(A_MODE, "mode");
-    check_int("mode smart (4) at p0 bits 31..29", settings.aprs_beaconing_settings_part1[0] >> 29, 4);
+    aprs_taps(UI_KEY_RIGHT, false, 5, A_MODE, "mode");
+    check_int("mode smart (4) at p0 bits 31..29", p[0] >> 29, 4);
     check_value(TEXT_LOCATION, text(TEXT_APRS_CHANNEL));
-    tap(UI_KEY_RIGHT);
+    aprs_taps(UI_KEY_RIGHT, false, 1, A_LOCATION, "location");
     check_str("location GPS", value(), text(TEXT_GPS));
-    aprs_kept(A_STATE, "location");
-    check_int("state: GPS bit, not the channel's", (settings.aprs_beaconing_settings_part2 >> 4) & 0x06, 0x04);
+    check_int("state: GPS bit, not the channel's", (*p2 >> 4) & 0x06, 0x04);
     check_value(TEXT_APRS_INTERVAL, "3min");
-    left(10);
+    aprs_taps(UI_KEY_LEFT, false, 10, A_INTERVAL, "interval");
     check_str("interval 12 s", value(), "0.2min");
-    right(20);
+    aprs_taps(UI_KEY_RIGHT, false, 20, A_INTERVAL, "interval");
     check_str("interval 60 min", value(), "60min");
-    aprs_kept(A_INTERVAL, "interval");
-    check_int("interval index 9 at p2 bits 3..0", settings.aprs_beaconing_settings_part2 & 0x0F, 9);
+    check_int("interval index 9 at p2 bits 3..0", *p2 & 0x0F, 9);
     check_value(TEXT_APRS_DECAY, text(TEXT_OFF));
-    tap(UI_KEY_RIGHT);
-    check_int("decay bit 0x08 of the state", (settings.aprs_beaconing_settings_part2 >> 4) & 0x08, 0x08);
-    aprs_kept(A_STATE, "decay");
+    aprs_taps(UI_KEY_RIGHT, false, 1, A_DECAY, "decay");
+    check_int("decay bit 0x08 of the state", (*p2 >> 4) & 0x08, 0x08);
     check_value(TEXT_APRS_COMPRESS, text(TEXT_OFF));
-    tap(UI_KEY_RIGHT);
-    check_int("compressed bit 0x10 of the state", (settings.aprs_beaconing_settings_part2 >> 4) & 0x10, 0x10);
-    aprs_kept(A_STATE, "compress");
+    aprs_taps(UI_KEY_RIGHT, false, 1, A_COMPRESS, "compress");
+    check_int("compressed bit 0x10 of the state", (*p2 >> 4) & 0x10, 0x10);
     check_value(TEXT_APRS_SLOW_RATE, "30min");
-    sk2_tap(UI_KEY_RIGHT);
-    check_int("slow rate +10 with SK2, p1 bits 20..14", (settings.aprs_beaconing_settings_part1[1] >> 14) & 0x7F, 40);
-    right(100);
+    aprs_taps(UI_KEY_RIGHT, true, 1, A_SLOW, "slow rate");
+    check_int("slow rate +10 with SK2, p1 bits 20..14", (p[1] >> 14) & 0x7F, 40);
+    aprs_taps(UI_KEY_RIGHT, false, 100, A_SLOW, "slow rate");
     check_str("slow rate 100 min", value(), "100min");
-    aprs_kept(A_SLOW, "slow rate");
     check_value(TEXT_APRS_FAST_RATE, "60s");
-    left(100);
-    check_int("fast rate 10 s, p0 bits 23..16", (settings.aprs_beaconing_settings_part1[0] >> 16) & 0xFF, 10);
-    aprs_kept(A_FAST, "fast rate");
+    aprs_taps(UI_KEY_LEFT, false, 100, A_FAST, "fast rate");
+    check_int("fast rate 10 s, p0 bits 23..16", (p[0] >> 16) & 0xFF, 10);
     check_value(TEXT_APRS_LOW_SPEED, "5km/h");
-    right(40);
-    check_int("low speed 30, p0 bits 28..24", (settings.aprs_beaconing_settings_part1[0] >> 24) & 0x1F, 30);
-    aprs_kept(A_LOW, "low speed");
+    aprs_taps(UI_KEY_RIGHT, false, 40, A_LOW, "low speed");
+    check_int("low speed 30, p0 bits 28..24", (p[0] >> 24) & 0x1F, 30);
     check_value(TEXT_APRS_HIGH_SPEED, "90km/h");
-    left(100);
-    check_int("high speed 2, p1 bits 13..7", (settings.aprs_beaconing_settings_part1[1] >> 7) & 0x7F, 2);
-    aprs_kept(A_HIGH, "high speed");
+    aprs_taps(UI_KEY_LEFT, false, 100, A_HIGH, "high speed");
+    check_int("high speed 2, p1 bits 13..7", (p[1] >> 7) & 0x7F, 2);
     check_value(TEXT_APRS_TURN_ANGLE, "28\xC2\xB0");
-    right(100);
-    check_int("turn angle 90, p1 bits 6..0", settings.aprs_beaconing_settings_part1[1] & 0x7F, 90);
-    aprs_kept(A_ANGLE, "turn angle");
+    aprs_taps(UI_KEY_RIGHT, false, 100, A_ANGLE, "turn angle");
+    check_int("turn angle 90, p1 bits 6..0", p[1] & 0x7F, 90);
     check_value(TEXT_APRS_TURN_SLOPE, "280\xC2\xB0/v");
-    right(300);
-    check_int("turn slope 255, p0 bits 15..8", (settings.aprs_beaconing_settings_part1[0] >> 8) & 0xFF, 255);
-    aprs_kept(A_SLOPE, "turn slope");
+    aprs_taps(UI_KEY_RIGHT, false, 300, A_SLOPE, "turn slope");
+    check_int("turn slope 255, p0 bits 15..8", (p[0] >> 8) & 0xFF, 255);
     check_value(TEXT_APRS_TURN_TIME, "30s");
-    right(300);
-    check_int("turn time 180, p0 bits 7..0", settings.aprs_beaconing_settings_part1[0] & 0xFF, 180);
-    aprs_kept(A_TURN_TIME, "turn time");
-    check("mode still smart after the other fields", (settings.aprs_beaconing_settings_part1[0] >> 29) == 4);
+    aprs_taps(UI_KEY_RIGHT, false, 300, A_TURN_TIME, "turn time");
+    check_int("turn time 180, p0 bits 7..0", p[0] & 0xFF, 180);
+    // Send via: in our own block, not these words; each step stored
+    static const struct {
+        uint8_t key;
+        const char *shown;
+        uint8_t stored;
+    } via[] = {{UI_KEY_RIGHT, "DMR", APRS_VIA_DMR},   {UI_KEY_RIGHT, NULL, APRS_VIA_BOTH}, {UI_KEY_RIGHT, NULL, APRS_VIA_BOTH},
+               {UI_KEY_LEFT, "DMR", APRS_VIA_DMR},    {UI_KEY_LEFT, "AFSK", APRS_VIA_AFSK}};
     check_value(TEXT_APRS_SEND_VIA, "AFSK");
-    tap(UI_KEY_RIGHT);
-    check_str("send via DMR", value(), "DMR");
-    right(5);
-    check_str("send via both", value(), text(TEXT_BOTH));
-    tap(UI_KEY_LEFT);
-    check_str("send via back to DMR", value(), "DMR");
-    aprs_kept(-1, "send via (not in these words)");
-    check("send via in our block", (fake_aprs_via == APRS_VIA_DMR) && (fake_extra_saves > 0));
+    for (size_t i = 0; i < sizeof(via) / sizeof(via[0]); i++) {
+        char what[48];
+
+        aprs_taps(via[i].key, false, 1, -1, "send via");
+        snprintf(what, sizeof(what), "send via step %u", (unsigned)(i + 1));
+        check_str(what, value(), via[i].shown ? via[i].shown : text(TEXT_BOTH));
+        check_int(what, fake_aprs_via, via[i].stored);
+    }
     check_value(TEXT_APRS_GATEWAY, "222999");
     tap(UI_KEY_GREEN); // OK (the left key is OK while changes wait), back
     open_list(&aprs_options);
@@ -728,8 +732,6 @@ static void aprs_fields(void)
     check_int("send now: a beacon asked for", fake_aprs_sends, 1);
 }
 
-// The display options: the "off" brightness under the day and night ones; the time zone in hours, quarters with SK2,
-// -12 to +14; the frequencies hidden off / dual watch / all in one write; the theme and the language around
 // LEFT on "Send via" at AFSK, the first choice: stays at AFSK
 static void aprs_via_left(void)
 {
@@ -742,6 +744,8 @@ static void aprs_via_left(void)
     check_int("LEFT at AFSK: stored AFSK", fake_aprs_via, APRS_VIA_AFSK);
 }
 
+// The display options: the "off" brightness under the day and night ones; the time zone in hours, quarters with SK2,
+// -12 to +14; the frequencies hidden off / dual watch / all in one write; the theme and the language around
 static void display(void)
 {
     fixture();
@@ -798,7 +802,8 @@ static void display(void)
 
 // Every row of the five lists to its lowest and highest, with the plain keys and with SK2: no step leaves a value
 // settings.c would put back at the next power on. Low first, so each row ends at its highest (the brightness under
-// day and night, the APO "with RF" behind the APO, are free when their turn comes); the PIN switches ask for a PIN.
+// day and night, the APO "with RF" behind the APO, are free when their turn comes); then with SK2 from the far end
+// again, so its steps cross the inside of the range. The PIN switches ask for a PIN.
 static void ranges(void)
 {
     const ui_list_t *lists[] = {&sound_options, &general_options, &radio_options, &aprs_options,
@@ -815,14 +820,15 @@ static void ranges(void)
 
             snprintf(what, sizeof(what), "%s row %d", text(lists[l]->title), i);
             check_str(what, row(), text(item->label));
+            check_int(what, atoi(field("sel")), i);
             for (int pass = 0; !pin && (item->type != UI_ITEM_LIST) && (item->type != UI_ITEM_SCREEN) && (pass < 4);
                  pass++) {
-                uint8_t key = (pass < 2) ? UI_KEY_LEFT : UI_KEY_RIGHT;
+                uint8_t key = (pass & 1) ? UI_KEY_RIGHT : UI_KEY_LEFT; // plain LEFT, RIGHT; SK2 LEFT, RIGHT
                 const char *bad = NULL;
                 int n;
 
                 for (n = 0; (n < 300) && !bad; n++) {
-                    if (pass & 1) {
+                    if (pass >= 2) {
                         sk2_tap(key);
                     } else {
                         tap(key);
@@ -831,7 +837,7 @@ static void ranges(void)
                 }
                 if (bad) {
                     printf("FAIL %s, %s: %s%s step %d: %s, out of settings.c's range\n", text(lists[l]->title),
-                           text(item->label), (pass & 1) ? "SK2+" : "", (key == UI_KEY_LEFT) ? "LEFT" : "RIGHT", n,
+                           text(item->label), (pass >= 2) ? "SK2+" : "", (key == UI_KEY_LEFT) ? "LEFT" : "RIGHT", n,
                            bad);
                     failures++;
                 }

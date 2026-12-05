@@ -269,10 +269,7 @@ uint32_t custom_data_find(uint32_t type, uint32_t *length)
             return 0x1000u + (uint32_t)i;
         }
     }
-    if (length) {
-        *length = 0;
-    }
-    return 0;
+    return 0; // *length untouched, as custom_data.c
 }
 bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
 {
@@ -292,6 +289,9 @@ bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
         if (!custom[i].length || (custom[i].type == type)) {
             slot = i;
         }
+    }
+    if ((slot >= 0) && custom[slot].length && (custom[slot].length != length)) {
+        return false; // a block keeps its size
     }
     if ((slot < 0) || (length == 0) || (length > sizeof(custom[0].data)) || flash_stub_fails) {
         return false;

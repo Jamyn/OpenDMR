@@ -43,7 +43,7 @@ EDITORS = CProgram(
               'src/freertos/include', 'src/freertos/portable/CK803'),
     # unused parameters: channel_details.c change() and quick_menu.c row_empty() keep theirs;
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
-    # aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* enum (unsigned to gcc)
+    # aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned macros
     flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-Wno-sign-compare', '-Wno-type-limits'),
 )
 
@@ -96,55 +96,84 @@ def test_contacts(check_c, scenario):
     check_c(EDITORS, args=(scenario,))
 
 
+class KnownFault(Exception):
+    """A scenario failed exactly at the checks its firmware fault breaks (and nowhere else)."""
+
+
+def fault(scenario, reason, *checks):
+    """A strict xfail met only by KnownFault: a crash, a build error or another check failing still fails."""
+    return pytest.param(scenario, checks, id=scenario,
+                        marks=pytest.mark.xfail(strict=True, raises=KnownFault, reason=reason))
+
+
+def plain(names):
+    return [pytest.param(name, (), id=name) for name in names]
+
+
+def run(check_c, scenario, checks=()):
+    if not checks:
+        check_c(EDITORS, args=(scenario,))
+        return
+    try:
+        check_c(EDITORS, args=(scenario,))
+    except pytest.fail.Exception as e:
+        out = str(e)
+        failed = [line[5:] for line in out.splitlines() if line.startswith('FAIL ')]
+        ours = lambda line: any(line == c or line.startswith(c + ':') for c in checks)
+        if (' exit 1\n' in out) and failed and all(ours(line) for line in failed) and \
+                all(any(line == c or line.startswith(c + ':') for line in failed) for c in checks):
+            raise KnownFault(out) from None
+        raise
+
+
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
            'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',
            'op_main_menu_keys', 'op_quick_ids')
 OPTIONS_BUGS = (
-    pytest.param('op_aprs_via_left', marks=pytest.mark.xfail(
-        strict=True, reason='aprs_options.c via_change(): CLAMP() of an int against the unsigned APRS_VIA_* bounds: '
-                            '-1 compares as a large unsigned value, so LEFT at AFSK jumps to Both')),
+    fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
+                              'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to Both',
+          'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
 )
 
 
-@pytest.mark.parametrize('scenario', OPTIONS + OPTIONS_BUGS)
-def test_options(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario,checks', plain(OPTIONS) + list(OPTIONS_BUGS))
+def test_options(check_c, scenario, checks):
+    run(check_c, scenario, checks)
 
 
 PIN_LOCK = ('pl_set_boot', 'pl_set_cancel', 'pl_set_flash_fails', 'pl_boot_tries', 'pl_boot_wait_again',
             'pl_lock_plain', 'pl_lock_with_pin', 'pl_lock_at_start')
 PIN_LOCK_BUGS = (
-    pytest.param('pl_set_back', marks=pytest.mark.xfail(
-        strict=True, reason='pin_screen.c handle(): Back closes the page on the key press, so its release reaches the '
-                            'screen under it: the options list goes back too (or cancels its changes)')),
-    pytest.param('pl_set_flag_write_fails', marks=pytest.mark.xfail(
-        strict=True, reason='pin_screen.c take(): security_set_boot_pin() / security_set_lock_pin() return nothing, so '
-                            'when the PIN is written but its switch is not, the page still plays the ACK')),
-    pytest.param('pl_boot_wrong_wraps', marks=pytest.mark.xfail(
-        strict=True, reason='pin_screen.c: the wrong PIN count is a uint8_t; after 255 wrong tries (about 2 h of '
-                            '30 s waits) it wraps to 0 and the next 4 go through without a wait')),
+    fault('pl_set_back', 'pin_screen.c handle(): Back closes the page on the key press, so its release reaches the '
+                         'screen under it: the options list goes back too (or cancels its changes)',
+          'back: the list', 'LEFT on the row: off stays off, no PIN page'),
+    fault('pl_set_flag_write_fails', 'pin_screen.c take(): security_set_boot_pin() / security_set_lock_pin() return '
+                                     'nothing, so when the PIN is written but its switch is not, the page still plays '
+                                     'the ACK',
+          'so the error, not the ACK'),
+    fault('pl_boot_wrong_wraps', 'pin_screen.c: the wrong PIN count is a uint8_t; after 255 wrong tries (about 2 h of '
+                                 '30 s waits) it wraps to 0 and the next 4 go through without a wait',
+          'the 256th wrong PIN: a wait', 'the right PIN refused during it'),
 )
 
 
-@pytest.mark.parametrize('scenario', PIN_LOCK + PIN_LOCK_BUGS)
-def test_pin_lock(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario,checks', plain(PIN_LOCK) + list(PIN_LOCK_BUGS))
+def test_pin_lock(check_c, scenario, checks):
+    run(check_c, scenario, checks)
 
 
 KEYS_HEARD = ('ks_capture', 'ks_refused', 'ks_long_and_side', 'ks_defaults', 'ks_power_off', 'lh_rows',
               'lh_moves_and_tx', 'lh_clear')
-
-
 KEYS_HEARD_BUGS = (
-    pytest.param('ks_refused_ptt_beep', marks=pytest.mark.xfail(
-        strict=True, reason='key_settings.c take(): a refused PTT sets its error with ui_key_beep(), which ui.c never '
-                            'plays for the PTT: it is heard on the next key')),
-    pytest.param('ks_refused_side_beep', marks=pytest.mark.xfail(
-        strict=True, reason='key_settings.c capture(): a side key held alone is refused on its long release, where ui.c '
-                            'plays no key beep: its ui_key_beep(SOUND_ERROR) is heard on the next key')),
+    fault('ks_refused_ptt_beep', 'key_settings.c take(): a refused PTT sets its error with ui_key_beep(), which ui.c '
+                                 'never plays for the PTT: it is heard on the next key',
+          'PTT refused: the error then, not on the next key'),
+    fault('ks_refused_side_beep', 'key_settings.c capture(): a side key held alone is refused on its long release, '
+                                  'where ui.c plays no key beep: its ui_key_beep(SOUND_ERROR) is heard on the next key',
+          'SK1 held alone: the error then, not on the next key'),
 )
 
 
-@pytest.mark.parametrize('scenario', KEYS_HEARD + KEYS_HEARD_BUGS)
-def test_keys_heard(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario,checks', plain(KEYS_HEARD) + list(KEYS_HEARD_BUGS))
+def test_keys_heard(check_c, scenario, checks):
+    run(check_c, scenario, checks)

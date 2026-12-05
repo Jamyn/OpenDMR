@@ -118,7 +118,9 @@ EMPTY_SCREEN(fm_radio_screen);
 EMPTY_SCREEN(gps_screen);
 EMPTY_SCREEN(radio_info_screen);
 EMPTY_SCREEN(rssi_screen);
+#if !defined(SATELLITE_SCREEN_ONLY) // its program has the real one
 EMPTY_SCREEN(satellite_screen);
+#endif
 
 static int no_names(void) { return 0; }
 const ui_pick_list_t lockouts_list = {.count = no_names};

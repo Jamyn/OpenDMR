@@ -128,6 +128,7 @@ extern const int16_t *fake_sound; // sound_play() outside the key beeps
 extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
 void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call)
 uint32_t fake_now_ms(void);         // the clock, not moved
+extern uint32_t fake_keps_address;  // custom_data_find() of the satellites' keps: there in the flash; 0: none
 void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
@@ -145,5 +146,6 @@ extern const scenario_t keys_heard_scenarios[];
 extern const scenario_t sms_scenarios[];
 extern const scenario_t qso_panel_scenarios[];
 extern const scenario_t tx_screen_scenarios[];
+extern const scenario_t satellite_screen_scenarios[];
 
 #endif

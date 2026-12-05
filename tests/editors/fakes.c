@@ -261,8 +261,15 @@ static struct {
     uint8_t data[512];
 } custom[4];
 int fake_custom_writes;
+uint32_t fake_keps_address;
 uint32_t custom_data_find(uint32_t type, uint32_t *length)
 {
+    if ((type == CUSTOM_DATA_TYPE_SATELLITE_TLE) && fake_keps_address) { // the satellites' keps in the stub flash
+        if (length) {
+            *length = 2500;
+        }
+        return fake_keps_address;
+    }
     for (int i = 0; i < 4; i++) {
         if (custom[i].length && (custom[i].type == type)) {
             if (length) {
@@ -332,6 +339,7 @@ void fakes_reset(void)
     fake_own_id = -1;
     fake_dtmf_ok = true;
     memset(fake_dtmf, 0, sizeof(fake_dtmf));
+    fake_keps_address = 0;
     fake_dtmf_sends = 0;
     fake_nxdn_id = 0;
     fake_nxdn_sets = 0;

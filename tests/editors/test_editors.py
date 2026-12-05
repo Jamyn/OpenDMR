@@ -189,3 +189,18 @@ TX = ('tx_fm_ptt', 'tx_refused', 'tx_latch', 'tx_latch_refused', 'tx_latch_quick
 @pytest.mark.parametrize('scenario', TX)
 def test_tx_screen(check_c, scenario):
     check_c(TX_SCREEN, args=(scenario,))
+
+
+# The satellite screen: the editors' program with the real satellite_screen.c and satellite.c
+SATELLITE_SCREEN = CProgram(
+    'satellite_screen', sources=EDITORS.sources + ('tests/editors/satellite_screen_test.c',
+                                                   'tests/editors/satellite_fakes.c', 'src/app/satellite_screen.c',
+                                                   'src/services/satellite.c'),
+    includes=EDITORS.includes + ('tests/position',), flags=EDITORS.flags + ('-DSATELLITE_SCREEN_ONLY',),
+)
+SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes')
+
+
+@pytest.mark.parametrize('scenario', SATELLITE)
+def test_satellite_screen(check_c, scenario):
+    check_c(SATELLITE_SCREEN, args=(scenario,))

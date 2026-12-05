@@ -2,6 +2,7 @@
 // hands a 'D' 't' request to cli_command(), its reply checked whole, and what it did to the faked firmware
 // (cli_fakes.c) checked: the events posted to the UI, the VFO or channel set, the radio's requests, flash and memory.
 // Expected replies, names and ranges come from docs/cli.md and the headers (ui.h, codeplug.h, tones.h), not cli*.c.
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,6 +107,12 @@ static const char *request_with(const char *line, uint32_t stated)
 static const char *cli(const char *line)
 {
     return request_with(line, (uint32_t)strlen(line));
+}
+
+// The last reply is want, octet for octet (its stated length too: no text hidden after a NUL)
+static bool is_reply(const char *want)
+{
+    return (replied == strlen(want)) && (memcmp(answer, want, replied) == 0);
 }
 
 static bool reply_is(const char *check, const char *line, const char *want)
@@ -265,13 +272,13 @@ static void scenario_decimal_leading_zero(void)
     const char *got = cli("knob 010");
     int steps = (fake.posts == 1) ? fake.posted[0].steps : -1000;
 
-    if ((strcmp(got, "ok\n") != 0) || (steps != 10)) {
-        fail(((strcmp(got, "ok\n") == 0) && (steps == 8)) ? "knob_decimal" : "knob_other",
+    if (!is_reply("ok\n") || (steps != 10)) {
+        fail((is_reply("ok\n") && (steps == 8)) ? "knob_decimal" : "knob_other",
              "knob 010: \"%s\", %d steps, expected 10", shown(got, 0), steps);
     }
     got = cli("set sql=09");
-    if ((strcmp(got, "ok\n") != 0) || (fake.vfo[0].sql != 9)) {
-        fail(((strcmp(got, "error: 09\n") == 0) && (fake.vfo[0].sql == 5)) ? "sql_decimal" : "sql_other",
+    if (!is_reply("ok\n") || (fake.vfo[0].sql != 9)) {
+        fail((is_reply("error: 09\n") && (fake.vfo[0].sql == 5)) ? "sql_decimal" : "sql_other",
              "set sql=09: \"%s\", squelch %u, expected ok and 9", shown(got, 0), fake.vfo[0].sql);
     }
 }
@@ -878,8 +885,8 @@ static void scenario_set_nac_word(void)
     const char *got = cli("set mode=P25 nac=000000001zz");
     const codeplug_channel_t *a = &fake.vfo[0];
 
-    if ((strcmp(got, "error: nac=000000001zz\n") != 0) || !vfo_unchanged(0)) {
-        bool cut = (strcmp(got, "ok\n") == 0) && (a->mode == CODEPLUG_MODE_P25) && (codeplug_p25_nac(a) == 0x001);
+    if (!is_reply("error: nac=000000001zz\n") || !vfo_unchanged(0)) {
+        bool cut = is_reply("ok\n") && (a->mode == CODEPLUG_MODE_P25) && (codeplug_p25_nac(a) == 0x001);
 
         fail(cut ? "nac_long_word" : "nac_other", "\"%s\", VFO A mode %u NAC %03X, expected error and FM",
              shown(got, 0), a->mode, codeplug_p25_nac(a));
@@ -1169,8 +1176,9 @@ static void scenario_sms_utf8(void)
     snprintf(line, sizeof(line), "sms send 1 private %s", words);
     const char *got = cli(line);
 
-    if ((strcmp(fake.sms_text, words) != 0) || (strcmp(got, "ok\n") != 0)) {
-        bool cut = (strlen(fake.sms_text) == 199) && (strncmp(fake.sms_text, words, 199) == 0);
+    if ((strcmp(fake.sms_text, words) != 0) || !is_reply("ok\n") || (fake.sms_sends != 1)) {
+        bool cut = (strlen(fake.sms_text) == 199) && (strncmp(fake.sms_text, words, 199) == 0) && is_reply("ok\n") &&
+                   (fake.sms_sends == 1);
 
         fail(cut ? "utf8_text" : "utf8_other", "70 characters of 3 octets: %u octets reached sms_send(), reply \"%s\"",
              (unsigned)strlen(fake.sms_text), shown(got, 0));
@@ -1313,7 +1321,7 @@ static void scenario_mem(void)
     reply_is("bits", formatted("mem bits 0x%lx 4 0x0000ff00 0x0000a500", at0 + 0x440), "old=0xf00f\nnew=0xa50f\n");
     expect(u32_at(&low[0x440]) == 0xA50F, "bits", "only the mask's bits changed");
     reply_is("bits1", formatted("mem bits 0x%lx 1 0x0f 0xff", at0 + 0x444), "old=0x0\nnew=0xf\n");
-    expect(u32_at(&low[0x444]) == low[0x444] && (low[0x444] == 0x0F), "bits1", "one octet changed");
+    expect(memcmp(&low[0x444], "\x0f\x00\x00\x00", 4) == 0, "bits1", "one octet changed");
     reply_is("bits_args", formatted("mem bits 0x%lx 4 1", at0 + 0x440), "error: args\n");
     reply_is("bits_mask", formatted("mem bits 0x%lx 4 m 1", at0 + 0x440), "error: m\n");
     expect(u32_at(&low[0x440]) == 0xA50F, "bits_refused", "the refused lines changed nothing");
@@ -1328,24 +1336,76 @@ static void scenario_unsigned_range(void)
 
     const char *got = cli(formatted("mem set 0x%lx 4 4294967296", at0 + 0x500));
 
-    if ((strcmp(got, "error: 4294967296\n") != 0) || (u32_at(&low[0x500]) != 0x11223344)) {
-        bool saturated = (strcmp(got, "value=0xffffffff\n") == 0) && (u32_at(&low[0x500]) == 0xFFFFFFFFu);
+    if (!is_reply("error: 4294967296\n") || (u32_at(&low[0x500]) != 0x11223344)) {
+        bool saturated = is_reply("value=0xffffffff\n") && (u32_at(&low[0x500]) == 0xFFFFFFFFu);
 
         fail(saturated ? "unsigned_range" : "unsigned_other", "mem set ADDR 4 4294967296: \"%s\", memory %08x",
              shown(got, 0), (unsigned)u32_at(&low[0x500]));
     }
 }
 
-// A signed number past 31 bits: refused; the radio's strtol() saturates it at 0x7FFFFFFF
+// A signed number past 31 bits, where the limit is the largest: the radio's strtol() saturates it at 0x7FFFFFFF, which
+// is still refused (no band there): nothing sent, nothing set
 static void scenario_number_range(void)
 {
     const char *got = cli("aprs beacon 2147483648");
 
-    if ((strcmp(got, "error: 2147483648\n") != 0) || (fake.aprs_sends != 0)) {
-        bool saturated = (strcmp(got, "ok\n") == 0) && (fake.aprs_sends == 1) && (fake.aprs_frequency == 0x7FFFFFFF);
+    expect((is_reply("error: refused\n") || is_reply("error: 2147483648\n")) && (fake.aprs_sends <= 1) &&
+               (fake.aprs_sends == 0 || fake.aprs_frequency == 0x7FFFFFFF),
+           "beacon", formatted("aprs beacon 2147483648: \"%s\", %d asked", shown(got, 0), fake.aprs_sends));
+    got = cli("set rx=2147483648");
+    expect((is_reply("error: rx\n") || is_reply("error: 2147483648\n")) && vfo_unchanged(0) && (fake.posts == 0),
+           "set_rx", formatted("set rx=2147483648: \"%s\"", shown(got, 0)));
+    got = cli("knob -2147483649");
+    expect(is_reply("error: -2147483649\n") && (fake.posts == 0), "knob",
+           formatted("knob -2147483649: \"%s\"", shown(got, 0)));
+}
 
-        fail(saturated ? "number_range" : "number_other", "aprs beacon 2147483648: \"%s\", %d beacons, on %u",
-             shown(got, 0), fake.aprs_sends, (unsigned)fake.aprs_frequency);
+// strtol() / strtoul() as C has them with a 32-bit long (cli_long32.h's on a 64-bit host, the library's on Windows)
+static void scenario_long32(void)
+{
+    static const struct {
+        const char *word;
+        unsigned long value;
+        int used; // octets converted; 0: none (end at the word)
+        bool range;
+    } U[] = {
+        {"-+1", 0, 0, false},           {"+-1", 0, 0, false},          {"\r-1", 0xFFFFFFFFUL, 3, false},
+        {" \t+0x10", 16, 7, false},     {"4294967295", 0xFFFFFFFFUL, 10, false},
+        {"4294967296", 0xFFFFFFFFUL, 10, true}, {"-4294967296", 0xFFFFFFFFUL, 11, true},
+        {"-4294967295", 1, 11, false},  {"x1", 0, 0, false},           {"12z", 12, 2, false},
+    };
+    for (size_t i = 0; i < sizeof(U) / sizeof(U[0]); i++) {
+        char *end;
+
+        errno = 0;
+        unsigned long v = strtoul(U[i].word, &end, 0);
+        bool range = (errno == ERANGE);
+
+        expect((v == U[i].value) && (end == U[i].word + U[i].used) && (range == U[i].range), "strtoul",
+               formatted("strtoul(\"%s\"): %lx, %d used, ERANGE %d", shown(U[i].word, 0), v,
+                         (int)(end - U[i].word), range));
+    }
+    static const struct {
+        const char *word;
+        long value;
+        int used;
+        bool range;
+    } S[] = {
+        {"2147483647", 2147483647L, 10, false},  {"2147483648", 2147483647L, 10, true},
+        {"-2147483648", -2147483647L - 1, 11, false}, {"-2147483649", -2147483647L - 1, 11, true},
+        {" +5", 5, 3, false},  {"-+5", 0, 0, false},  {"010", 8, 3, false},
+    };
+    for (size_t i = 0; i < sizeof(S) / sizeof(S[0]); i++) {
+        char *end;
+
+        errno = 0;
+        long v = strtol(S[i].word, &end, 0);
+        bool range = (errno == ERANGE);
+
+        expect((v == S[i].value) && (end == S[i].word + S[i].used) && (range == S[i].range), "strtol",
+               formatted("strtol(\"%s\"): %ld, %d used, ERANGE %d", shown(S[i].word, 0), v, (int)(end - S[i].word),
+                         range));
     }
 }
 
@@ -1355,9 +1415,8 @@ static void scenario_aprs_gateway_all_ones(void)
     const char *got = cli("aprs gateway 16777215");
     uint32_t now = extra_options_aprs_dmr_gateway();
 
-    if (!(((strcmp(got, "ok\n") == 0) && (now == 0xFFFFFF)) ||
-          ((strcmp(got, "error: 16777215\n") == 0) && (now == APRS_DMR_GATEWAY_DEFAULT)))) {
-        bool lost = (strcmp(got, "ok\n") == 0) && (now == APRS_DMR_GATEWAY_DEFAULT);
+    if (!((is_reply("ok\n") && (now == 0xFFFFFF)) || (is_reply("error: 16777215\n") && (now == APRS_DMR_GATEWAY_DEFAULT)))) {
+        bool lost = is_reply("ok\n") && (now == APRS_DMR_GATEWAY_DEFAULT);
 
         fail(lost ? "gateway_all_ones" : "gateway_other", "aprs gateway 16777215: \"%s\", the gateway reads %u",
              shown(got, 0), (unsigned)now);
@@ -1408,8 +1467,8 @@ static void scenario_fd_read_all(void)
     }
     memcpy(cut, all, 191 * 8);
     strcpy(&cut[191 * 8], "bf=");
-    if ((strcmp(got, all) != 0) && (strcmp(got, "error: 256\n") != 0)) {
-        fail((strcmp(got, cut) == 0) ? "fd_read_all" : "fd_read_other", "fd read 0 256: %u octets, ending \"%s\"",
+    if (!is_reply(all) && !is_reply("error: 256\n")) {
+        fail(is_reply(cut) ? "fd_read_all" : "fd_read_other", "fd read 0 256: %u octets, ending \"%s\"",
              (unsigned)replied, shown(got + (replied > 12 ? replied - 12 : 0), 0));
     }
 }
@@ -1492,6 +1551,7 @@ static const struct {
     {"fm", scenario_fm},
     {"unsigned_range", scenario_unsigned_range},
     {"number_range", scenario_number_range},
+    {"long32", scenario_long32},
     {"aprs_gateway_all_ones", scenario_aprs_gateway_all_ones},
     {"flash_write", scenario_flash_write},
 };

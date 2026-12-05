@@ -11,6 +11,7 @@
 #include "keymap.h"
 #include "last_heard.h"
 #include "last_heard_screen.h"
+#include "position.h"
 
 static char described[256];
 
@@ -141,23 +142,38 @@ static void ks_refused(void)
     check_int("nothing changed: nothing saved", fake_custom_writes, 0);
 }
 
-// The error of a refused PTT or side key held alone is heard when it is refused: ui.c plays the key beep on a short
-// release only (none for the PTT, none after a long press), so ui_key_beep(SOUND_ERROR) waits for the next key
-static void ks_refused_beeps(void)
+// The error of a refused key is heard when it is refused, not on the next key: either as the key beep of that event
+// or played by the page itself. ui.c plays the key beep on a short release, a long press or a knob step, never for
+// the PTT: the page's ui_key_beep(SOUND_ERROR) for the PTT, or for a side key's long release, waits for the next key.
+static bool error_heard(void)
+{
+    return (beep == SOUND_ERROR) || (fake_sound == SOUND_ERROR);
+}
+
+static void ks_refused_ptt_beep(void)
 {
     open_keys();
     tap(UI_KEY_GREEN);
+    fake_sound = NULL;
     tap(UI_KEY_PTT);
-    const int16_t *ptt = beep;
+    bool now = error_heard();
+    fake_sound = NULL;
     tap(UI_KEY_DOWN);
-    check("PTT refused: the error then, not on the next key", (ptt == SOUND_ERROR) && (beep != SOUND_ERROR));
+    check("PTT refused: the error then, not on the next key", now && !error_heard());
+}
+
+static void ks_refused_side_beep(void)
+{
+    open_keys();
     tap(UI_KEY_GREEN);
+    fake_sound = NULL;
     send_key(UI_EVENT_KEY_PRESS, UI_KEY_SK1, 0, false);
     send_key(UI_EVENT_KEY_LONG, UI_KEY_SK1, 0, false);
     send_key(UI_EVENT_KEY_RELEASE, UI_KEY_SK1, 0, true);
-    const int16_t *side = beep;
+    bool now = error_heard();
+    fake_sound = NULL;
     tap(UI_KEY_DOWN);
-    check("SK1 held alone: the error then, not on the next key", (side == SOUND_ERROR) && (beep != SOUND_ERROR));
+    check("SK1 held alone: the error then, not on the next key", now && !error_heard());
 }
 
 // A long press and a side key alone are taken as such; a digit with SK2 too
@@ -168,7 +184,9 @@ static void ks_long_and_side(void)
     send_key(UI_EVENT_KEY_PRESS, UI_KEY_STAR, 0, false);
     send_key(UI_EVENT_KEY_LONG, UI_KEY_STAR, 0, false);
     send_key(UI_EVENT_KEY_RELEASE, UI_KEY_STAR, 0, true);
-    check_str("* held", formatted(KEYMAP_NUMBER_ENTRY), field("value"));
+    char held[32];
+    snprintf(held, sizeof(held), "* %s", text(TEXT_KEY_HELD));
+    check_str("* held, as shown", field("value"), held);
     keymap_binding_t b = keymap_binding(KEYMAP_NUMBER_ENTRY);
     check("a long press of *", (b.key == UI_KEY_STAR) && b.long_press && !b.modifiers);
     check("the timeslot clear (* held) lost it", keymap_binding(KEYMAP_TS_CLEAR).key == UI_KEY_COUNT);
@@ -186,12 +204,14 @@ static void ks_long_and_side(void)
     check("SK2 + 7", (b.key == UI_KEY_7) && (b.modifiers == UI_MODIFIER_SK2));
 }
 
-// The rows: around from the first to Defaults and back; the knob too; Defaults puts every key back and is saved
+// The rows: around from the first to Defaults and back; the knob too; Defaults puts every key back (the one changed
+// and the one that lost its keys to it) and is saved so
 static void ks_defaults(void)
 {
     open_keys();
     tap(UI_KEY_GREEN);
-    sk2_with(UI_KEY_9);
+    sk2_with(UI_KEY_HASH);
+    check("the contact list lost SK2+#", keymap_binding(KEYMAP_CONTACT_LIST).key == UI_KEY_COUNT);
     tap(UI_KEY_UP);
     check_str("UP from the first: Defaults", field("row"), text(TEXT_KEY_DEFAULTS));
     check_str("Defaults has no keys shown", field("value"), "");
@@ -202,8 +222,14 @@ static void ks_defaults(void)
     tap(UI_KEY_GREEN);
     check("Defaults: the ACK", beep == SOUND_ACK);
     check_str("number entry back on #", formatted(KEYMAP_NUMBER_ENTRY), "#");
+    check_str("the contact list back on SK2+#", formatted(KEYMAP_CONTACT_LIST), "SK2+#");
     tap(UI_KEY_RED);
     check_int("Defaults saved", fake_custom_writes, 1);
+    keymap_binding_t other = {.key = UI_KEY_9, .modifiers = UI_MODIFIER_SK2};
+    keymap_set(KEYMAP_NUMBER_ENTRY, other); // RAM only: the restart reads the saved map
+    keymap_load();
+    check_str("after a restart: number entry on #", formatted(KEYMAP_NUMBER_ENTRY), "#");
+    check_str("after a restart: the contact list on SK2+#", formatted(KEYMAP_CONTACT_LIST), "SK2+#");
 }
 
 // Switched off on the page after a change: saved by the power off, once
@@ -222,15 +248,18 @@ static void ks_power_off(void)
 
 /* ---- last heard ---- */
 
-static const char *row_text(int y_row, const char *starts)
+// Where a drawn text starting so is: its y (-1: not drawn), the whole text
+static int y_of(const char *starts, const char **whole)
 {
-    (void)y_row;
     for (int i = 0; i < shown_count; i++) {
         if (strncmp(shown[i].text, starts, strlen(starts)) == 0) {
-            return shown[i].text;
+            if (whole) {
+                *whole = shown[i].text;
+            }
+            return shown[i].y;
         }
     }
-    return "";
+    return -1;
 }
 
 // The rows: the most recent first, the talk group and timeslot, a private call to me or to another, the place
@@ -248,14 +277,19 @@ static void lh_rows(void)
     last_heard_set_location(3101111, 4365000, -7938000);
     screen();
     check("the title counts them", screen_has("1/3"));
-    check("most recent first: the unnamed one's ID", screen_has("ID:3103333"));
-    snprintf(want, sizeof(want), "%s %s  TS2", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
-    check("a private call to me, TS2", screen_has(want));
+    // each caller, then its line under it, the most recent at the top
+    int y1 = y_of("ID:3103333", NULL), y2 = y_of("VE3BBB", NULL), y3 = y_of("VE3AAA", NULL);
+    check("most recent first: the unnamed one, by its ID, then Bob, then Ann", (y1 >= 0) && (y1 < y2) && (y2 < y3));
     snprintf(want, sizeof(want), "%s 3109999", text(TEXT_PRIVATE_CALL));
-    check("a private call to another, no timeslot (P25)", screen_has(want));
-    snprintf(want, sizeof(want), "%s 91  TS1", text(TEXT_TG));
-    check("the talk group with its place after it", strncmp(row_text(2, want), want, strlen(want)) == 0 &&
-                                                        strlen(row_text(2, want)) > strlen(want));
+    check("row 1: a private call to another, no timeslot (P25)", screen_has(want) && (y_of(want, NULL) > y1) &&
+                                                                     (y_of(want, NULL) < y2));
+    snprintf(want, sizeof(want), "%s %s  TS2", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
+    check("row 2: a private call to me, TS2", screen_has(want) && (y_of(want, NULL) > y2) && (y_of(want, NULL) < y3));
+    const char *line = "";
+    char place[24];
+    position_format_short(place, sizeof(place), 4365000, -7938000);
+    snprintf(want, sizeof(want), "%s 91  TS1  %s", text(TEXT_TG), place);
+    check("row 3: the talk group, its timeslot, the place", (y_of(want, &line) > y3) && (strcmp(line, want) == 0));
 }
 
 // No wrapping; SK2 + DOWN the last, SK2 + UP the first; green transmits to its talk group (timeslot as heard),
@@ -316,7 +350,8 @@ static void lh_clear(void)
 const scenario_t keys_heard_scenarios[] = {
     {"ks_capture", ks_capture},
     {"ks_refused", ks_refused},
-    {"ks_refused_beeps", ks_refused_beeps},
+    {"ks_refused_ptt_beep", ks_refused_ptt_beep},
+    {"ks_refused_side_beep", ks_refused_side_beep},
     {"ks_long_and_side", ks_long_and_side},
     {"ks_defaults", ks_defaults},
     {"ks_power_off", ks_power_off},

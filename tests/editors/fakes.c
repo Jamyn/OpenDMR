@@ -263,19 +263,23 @@ uint32_t custom_data_find(uint32_t type, uint32_t *length)
 {
     for (int i = 0; i < 4; i++) {
         if (custom[i].length && (custom[i].type == type)) {
-            *length = custom[i].length;
+            if (length) {
+                *length = custom[i].length;
+            }
             return 0x1000u + (uint32_t)i;
         }
     }
-    *length = 0;
+    if (length) {
+        *length = 0;
+    }
     return 0;
 }
 bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length)
 {
     for (int i = 0; i < 4; i++) {
-        if (custom[i].length && (custom[i].type == type)) {
-            memcpy(data, custom[i].data, (length < custom[i].length) ? length : custom[i].length);
-            return length <= custom[i].length;
+        if (custom[i].length && (custom[i].type == type) && (custom[i].length == length)) { // as custom_data.c: the size
+            memcpy(data, custom[i].data, length);
+            return true;
         }
     }
     return false;

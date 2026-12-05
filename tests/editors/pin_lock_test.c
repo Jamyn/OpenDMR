@@ -144,6 +144,7 @@ static void set_then_cancel(void)
     check("Cancel: lock PIN off again", !security_lock_pin_on() && !security_has_pin());
     security_load();
     check("Cancel: off after a restart too", !security_lock_pin_on());
+    check("the PIN itself kept (Cancel puts back the switches)", security_check_pin("0007"));
 }
 
 // Back on the new PIN page: nothing set, the flag stays off, the options list under it still there
@@ -172,6 +173,30 @@ static void set_flash_fails(void)
     flash_stub_fails = false;
     check("the error", on(&pin_screen) && shows(text(TEXT_ERROR)) && shows(text(TEXT_UI_NEW_PIN)));
     check("nothing on", !security_boot_pin_on() && !security_check_pin("1357"));
+}
+
+// The PIN written, then its switch not (the second flash write fails): the switch stays off, so no ACK, and the row
+// says off
+static void set_flag_write_fails(void)
+{
+    int writes;
+
+    setup();
+    writes = flash_stub_writes;
+    check("a PIN alone written", security_set_pin("2580"));
+    writes = flash_stub_writes - writes; // what writing a PIN takes
+    flash_stub_erase();
+    setup();
+    ui_push(&list_screen, (void *)&general_options);
+    go(TEXT_BOOT_PIN);
+    tap(UI_KEY_RIGHT);
+    enter_pin("2580");
+    fake_sound = NULL;
+    flash_stub_fail_after = writes;
+    enter_pin("2580");
+    flash_stub_fail_after = -1;
+    check("the switch did not stay on", !security_boot_pin_on());
+    check("so no ACK", fake_sound != SOUND_ACK);
 }
 
 /* ---- the power-on PIN ---- */
@@ -246,10 +271,11 @@ static void boot_wrong_wraps(void)
         fake_advance_ms(30000);
     }
     enter_pin("1111"); // the 256th
-    enter_pin("1112");
     char wait[48];
     snprintf(wait, sizeof(wait), text(TEXT_UI_PIN_WAIT), 30u);
-    check("a wrong PIN right after another, past 255 tries: still a wait", shows(wait));
+    check("the 256th wrong PIN: a wait", shows(wait));
+    enter_pin("2468");
+    check("the right PIN refused during it", security_boot_locked());
 }
 
 /* ---- the lock ---- */
@@ -324,6 +350,7 @@ const scenario_t pin_lock_scenarios[] = {
     {"pl_set_cancel", set_then_cancel},
     {"pl_set_back", set_back},
     {"pl_set_flash_fails", set_flash_fails},
+    {"pl_set_flag_write_fails", set_flag_write_fails},
     {"pl_boot_tries", boot_tries},
     {"pl_boot_wait_again", boot_wait_again},
     {"pl_boot_wrong_wraps", boot_wrong_wraps},

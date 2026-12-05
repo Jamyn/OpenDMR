@@ -99,9 +99,14 @@ def test_contacts(check_c, scenario):
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
            'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',
            'op_main_menu_keys', 'op_quick_ids')
+OPTIONS_BUGS = (
+    pytest.param('op_aprs_via_left', marks=pytest.mark.xfail(
+        strict=True, reason='aprs_options.c via_change(): CLAMP() of an int against the unsigned APRS_VIA_* bounds: '
+                            '-1 compares as a large unsigned value, so LEFT at AFSK jumps to Both')),
+)
 
 
-@pytest.mark.parametrize('scenario', OPTIONS)
+@pytest.mark.parametrize('scenario', OPTIONS + OPTIONS_BUGS)
 def test_options(check_c, scenario):
     check_c(EDITORS, args=(scenario,))
 
@@ -112,6 +117,9 @@ PIN_LOCK_BUGS = (
     pytest.param('pl_set_back', marks=pytest.mark.xfail(
         strict=True, reason='pin_screen.c handle(): Back closes the page on the key press, so its release reaches the '
                             'screen under it: the options list goes back too (or cancels its changes)')),
+    pytest.param('pl_set_flag_write_fails', marks=pytest.mark.xfail(
+        strict=True, reason='pin_screen.c take(): security_set_boot_pin() / security_set_lock_pin() return nothing, so '
+                            'when the PIN is written but its switch is not, the page still plays the ACK')),
     pytest.param('pl_boot_wrong_wraps', marks=pytest.mark.xfail(
         strict=True, reason='pin_screen.c: the wrong PIN count is a uint8_t; after 255 wrong tries (about 2 h of '
                             '30 s waits) it wraps to 0 and the next 4 go through without a wait')),
@@ -128,9 +136,12 @@ KEYS_HEARD = ('ks_capture', 'ks_refused', 'ks_long_and_side', 'ks_defaults', 'ks
 
 
 KEYS_HEARD_BUGS = (
-    pytest.param('ks_refused_beeps', marks=pytest.mark.xfail(
-        strict=True, reason='key_settings.c: the error for a refused PTT or a side key held alone is set with '
-                            'ui_key_beep(), which ui.c plays on a short release only: it is heard on the next key')),
+    pytest.param('ks_refused_ptt_beep', marks=pytest.mark.xfail(
+        strict=True, reason='key_settings.c take(): a refused PTT sets its error with ui_key_beep(), which ui.c never '
+                            'plays for the PTT: it is heard on the next key')),
+    pytest.param('ks_refused_side_beep', marks=pytest.mark.xfail(
+        strict=True, reason='key_settings.c capture(): a side key held alone is refused on its long release, where ui.c '
+                            'plays no key beep: its ui_key_beep(SOUND_ERROR) is heard on the next key')),
 )
 
 

@@ -39,6 +39,7 @@ extern int shown_count;
 void ui_unit_reset(const ui_screen_t *home);
 const int16_t *ui_unit_event(const ui_event_t *ev);
 bool ui_unit_timer_running(void);
+uint32_t ui_unit_timer_due(void); // systime_get_ms() when the running timer is due
 void ui_unit_draw(void);
 bool ui_unit_notice(text_id_t *line1, const char **line2);
 text_id_t ui_unit_notice_says(void); // the notice's second line, a text id (TEXT_COUNT: no notice, or its own text)
@@ -126,6 +127,7 @@ extern int fake_quick_key_contact;
 extern const int16_t *fake_sound; // sound_play() outside the key beeps
 extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
 void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call)
+uint32_t fake_now_ms(void);         // the clock, not moved
 void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
@@ -142,5 +144,6 @@ extern const scenario_t pin_lock_scenarios[];
 extern const scenario_t keys_heard_scenarios[];
 extern const scenario_t sms_scenarios[];
 extern const scenario_t qso_panel_scenarios[];
+extern const scenario_t tx_screen_scenarios[];
 
 #endif

@@ -65,6 +65,11 @@ bool ui_unit_timer_running(void)
     return timer_running;
 }
 
+uint32_t ui_unit_timer_due(void)
+{
+    return timer_due_ms;
+}
+
 void ui_unit_draw(void)
 {
     draw();

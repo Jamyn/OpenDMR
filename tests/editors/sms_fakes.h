@@ -23,6 +23,7 @@ extern int fake_sms_deletes;
 extern bool fake_radio_has_channel;
 extern codeplug_channel_t fake_radio_channel;
 extern uint32_t fake_tx_target_id;
+extern uint8_t fake_tx_target_timeslot;
 
 void fake_sms_reset(void);
 void fake_sms_add(int box, const sms_t *m); // the newest from now on (index 0)

@@ -174,3 +174,18 @@ QSO_PANEL = ('qp_dmr_known', 'qp_dmr_lookup', 'qp_dmr_alias_order', 'qp_dmr_call
 @pytest.mark.parametrize('scenario', QSO_PANEL)
 def test_qso_panel(check_c, scenario):
     check_c(EDITORS, args=(scenario,))
+
+
+# The transmit screen: the editors' program with the real tx_screen.c in place of its tx_screen_send_dtmf() fake
+TX_SCREEN = CProgram(
+    'tx_screen', sources=EDITORS.sources + ('tests/editors/tx_screen_test.c', 'tests/editors/tx_fakes.c',
+                                            'src/app/tx_screen.c'),
+    includes=EDITORS.includes, flags=EDITORS.flags + ('-DTX_SCREEN_ONLY',),
+)
+TX = ('tx_fm_ptt', 'tx_refused', 'tx_latch', 'tx_latch_refused', 'tx_latch_quick_tap', 'tx_timeout', 'tx_timeout_beeps',
+      'tx_dmr_beep', 'tx_no_repeater', 'tx_signal_keys', 'tx_dtmf_sequence')
+
+
+@pytest.mark.parametrize('scenario', TX)
+def test_tx_screen(check_c, scenario):
+    check_c(TX_SCREEN, args=(scenario,))

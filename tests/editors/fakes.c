@@ -173,12 +173,14 @@ void tx_target_set(uint32_t id, bool private_call)
     fake_tx_sets++;
 }
 void tx_target_set_timeslot(int timeslot) { fake_tx_timeslot = timeslot; }
+#if !defined(TX_SCREEN_ONLY) // the transmit screen's program has the real one
 bool tx_screen_send_dtmf(const uint8_t *code)
 {
     memcpy(fake_dtmf, code, sizeof(fake_dtmf));
     fake_dtmf_sends++;
     return fake_dtmf_ok;
 }
+#endif
 void dmr_set_own_id(uint32_t id) { fake_own_id = (int)id; }
 uint16_t nxdn_id_stored(void) { return fake_nxdn_id; }
 uint16_t nxdn_id_get(void) { return fake_nxdn_id ? fake_nxdn_id : 1; }
@@ -222,6 +224,7 @@ void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }
 static uint32_t now_ms;
 uint32_t systime_get_ms(void) { return now_ms += 10; }
 void fake_advance_ms(uint32_t ms) { now_ms += ms; }
+uint32_t fake_now_ms(void) { return now_ms; }
 int battery_percent(void) { return 80; }
 bool battery_is_low(void) { return false; }
 bool datetime_format_local_time(char *buffer, size_t size)

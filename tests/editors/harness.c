@@ -358,10 +358,14 @@ void codeplug_fixture(void)
 
 /* ---- main ---- */
 
+#if defined(TX_SCREEN_ONLY) // the transmit screen's program (test_editors.py TX_SCREEN): the real tx_screen.c
+static const scenario_t *const tables[] = {tx_screen_scenarios};
+#else
 static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
                                            contacts_scenarios, options_scenarios, pin_lock_scenarios,
                                            keys_heard_scenarios, sms_scenarios,
                                            qso_panel_scenarios};
+#endif
 
 int main(int argc, char **argv)
 {

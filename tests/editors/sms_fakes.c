@@ -26,6 +26,7 @@ int fake_sms_deletes;
 bool fake_radio_has_channel = true;
 codeplug_channel_t fake_radio_channel;
 uint32_t fake_tx_target_id;
+uint8_t fake_tx_target_timeslot;
 
 void fake_sms_reset(void)
 {
@@ -203,6 +204,7 @@ void tx_target_get(const codeplug_channel_t *channel, tx_target_t *out)
     (void)channel;
     memset(out, 0, sizeof(*out));
     out->id = fake_tx_target_id;
+    out->timeslot = fake_tx_target_timeslot;
 }
 
 // dmr_ids.c: a name for a few IDs, "" for the rest

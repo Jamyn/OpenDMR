@@ -15,7 +15,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | Folder | What it covers |
 |---|---|
 | `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings and NXDN ID), blank and full channel banks, zone append, DTMF timing, CTCSS and DCS picker, the bands |
-| `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, extra options migration and preservation during CPS writes |
+| `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, extra options migration and preservation during CPS writes, the power-on and lock PINs |
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
 | `display/` | what the screen shows from the receiver: the S meter scale, bars, and full, compact and thin drawing output |
 | `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
@@ -24,7 +24,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart; P25 talk groups locked out of trunk following (the lists, a write that fails, * on a call followed, the rows, what a restart loads) |
 | `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits; the APRS beacon: what is refused, its own frequency tuned and the channel back, the AFSK tones and timing |
 | `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, the monitor (#313), channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
-| `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout |
+| `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout; the MDC1200 packet decoded back |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement), DMR text messages against captured radios, and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |
@@ -37,7 +37,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `editors/` | the editor screens on the real UI stack and codeplug: channel details, the channel and VFO quick menus, number entry (TG / PC / own ID / DTMF) and contacts; what each save writes to the flash |
 | `home_screens/` | the channel and VFO screens: keys, zones and their last channel, frequency typing and steps, scan and tone scan, calls, the monitor keys, * on a P25 call followed, what is drawn |
-| `position/` | APRS beacons and frames (position format, smart beaconing, manual beacons), GPS NMEA parsing and clock, satellite pass prediction |
+| `position/` | APRS beacons and frames (position format, smart beaconing, manual beacons), GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone from the embedded database against IANA tzdb |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |

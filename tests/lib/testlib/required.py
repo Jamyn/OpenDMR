@@ -58,6 +58,7 @@ REQUIRED = {
     'tests/settings/test_aprs_via.py': 'APRS Send via apart from the recent callers (#261)',
     'tests/settings/test_options_restart.py': 'options kept over a power cycle (#176)',
     'tests/settings/test_save_flash.py': 'settings save retry after a flash timeout and no erase on identical writes',
+    'tests/settings/test_pin.py': 'the power-on and lock PINs: kept, refused, failed writes, another radio, CPS writes',
     'tests/tools/test_release.py': 'the release package',
     'tests/messaging/test_sms_store.py':
         'text messages kept in flash over reloads, full box, delete, send and acknowledgement',
@@ -79,6 +80,7 @@ REQUIRED = {
         'codeplug writes stay inside their own record; blank and corrupt records stay bounded',
     'tests/tx_core/test_dmr_l2_more.py':
         'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
+    'tests/tx_core/test_mdc1200.py': 'the MDC1200 PTT ID packet a receiver can decode: sync, interleave, code, CRC',
     'tests/radio_rx/test_radio_rx.py':
         "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, "
         "PTT through the task",
@@ -89,7 +91,7 @@ REQUIRED = {
     'tests/home_screens/test_home_screens.py':
         'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn',
     'tests/position/test_position.py':
-        'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction',
+        'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone',
 }
 
 

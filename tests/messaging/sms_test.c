@@ -316,7 +316,7 @@ static void read_marks(void)
     CHECK(sms_unread() == 2);
     sms_mark_read(0);
     CHECK(sms_unread() == 1);
-    unsigned w = fw_writes;
+    int w = fw_writes;
     sms_mark_read(0); // already read: no write
     sms_mark_read(7); // none
     CHECK(fw_writes == w && sms_unread() == 1);

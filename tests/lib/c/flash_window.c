@@ -1,0 +1,164 @@
+// The data flash window as an array (flash_window.h). flash_batch_start() / flash_batch_end() do not defer the
+// writes as flash.c does: each write is kept at once.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "flash.h"
+#include "flash_window.h"
+#include "power.h"
+
+static uint8_t flash[FLASH_WINDOW_SIZE];
+bool fw_fails;
+int fw_fail_after = -1;
+int fw_refused, fw_writes;
+unsigned fw_stray_reads, fw_empty_reads;
+bool fw_quiet;
+void (*fw_on_write)(uint32_t address, uint32_t length);
+
+static struct { uint32_t from, to; } allowed[8];
+static int allowed_count;
+static void (*savers[POWER_OFF_SAVERS])(void);
+
+static bool in_window(uint32_t address, uint32_t length)
+{
+    return (address < sizeof(flash)) && (length <= sizeof(flash) - address);
+}
+
+// The test's own accesses, and flash_write(): flash.c refuses a write past the window, which no firmware path asks
+// for, so one stops the test rather than pass unseen
+static void in_array(const char *what, uint32_t address, uint32_t length)
+{
+    if (!in_window(address, length)) {
+        printf("FAIL %s of %u octets at 0x%X: past the flash window\n", what, (unsigned)length, (unsigned)address);
+        exit(1);
+    }
+}
+
+void fw_erase(void)
+{
+    memset(flash, 0xFF, sizeof(flash));
+    fw_fails = false;
+    fw_fail_after = -1;
+    fw_refused = fw_writes = 0;
+    fw_stray_reads = fw_empty_reads = 0;
+    allowed_count = 0;
+}
+
+void fw_put(uint32_t address, const void *data, uint32_t length)
+{
+    in_array("fw_put()", address, length);
+    memcpy(&flash[address], data, length);
+}
+
+void fw_get(uint32_t address, void *data, uint32_t length)
+{
+    in_array("fw_get()", address, length);
+    memcpy(data, &flash[address], length);
+}
+
+uint8_t *fw_at(uint32_t address)
+{
+    in_array("fw_at()", address, 1);
+    return &flash[address];
+}
+
+void fw_allow(uint32_t from, uint32_t to)
+{
+    if (allowed_count >= (int)(sizeof(allowed) / sizeof(allowed[0]))) {
+        printf("FAIL fw_allow(): more than %d ranges\n", allowed_count);
+        exit(1);
+    }
+    allowed[allowed_count].from = from;
+    allowed[allowed_count].to = to;
+    allowed_count++;
+}
+
+static void stray(const char *where, uint32_t address, uint32_t length)
+{
+    if (!fw_quiet) {
+        printf("stray read of %u octets at 0x%X%s\n", (unsigned)length, (unsigned)address, where);
+    }
+    fw_stray_reads++;
+}
+
+// flash.c: false for 0 octets (flash_read_raw()) and outside the window (in_window())
+bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
+{
+    if (length == 0) {
+        fw_empty_reads++;
+        return false;
+    }
+    if (!in_window(address, length)) {
+        stray(": past the window", address, length);
+        return false;
+    }
+    if (fw_fails) {
+        return false;
+    }
+    if (allowed_count > 0) {
+        bool inside = false;
+        for (int i = 0; i < allowed_count; i++) {
+            inside = inside || ((address >= allowed[i].from) && ((uint64_t)address + length <= allowed[i].to));
+        }
+        if (!inside) {
+            stray("", address, length);
+        }
+    }
+    memcpy(data, &flash[address], length);
+    return true;
+}
+
+// flash.c: true for 0 octets inside the window, nothing written
+bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
+{
+    in_array("flash_write()", address, length);
+    if (length == 0) {
+        return true;
+    }
+    if (fw_on_write) {
+        fw_on_write(address, length);
+    }
+    if (fw_fails) {
+        return false;
+    }
+    if (fw_fail_after == 0) {
+        fw_refused++;
+        return false;
+    }
+    if (fw_fail_after > 0) {
+        fw_fail_after--;
+    }
+    memcpy(&flash[address], data, length);
+    fw_writes++;
+    return true;
+}
+
+void flash_batch_start(void) {}
+
+// flash.c programs the batch's last sector here: an injected failure shows here too
+bool flash_batch_end(void)
+{
+    return !fw_fails && (fw_fail_after != 0);
+}
+
+// power.c's: each saver once (codeplug_init() registers its own again at every call)
+void power_off_save_register(void (*save)(void))
+{
+    for (int i = 0; i < POWER_OFF_SAVERS; i++) {
+        if ((savers[i] == save) || (savers[i] == NULL)) {
+            savers[i] = save;
+            return;
+        }
+    }
+}
+
+int fw_power_off(void)
+{
+    int i;
+
+    for (i = 0; (i < POWER_OFF_SAVERS) && savers[i]; i++) {
+        savers[i]();
+    }
+    return i;
+}

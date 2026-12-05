@@ -15,6 +15,9 @@ OURS = ('ours_lookup', 'ours_header', 'ours_damaged', 'ours_garbled')
 OURS_FAULTS = (
     fault('ours_bad_offsets', 'dmr_ids.c ours_u32() trusts the header: an offset past the database reads outside it',
           'header offset at 32 read outside the database'),
+    fault('ours_empty_suffix', 'CPS-022: dmr_ids.c list_entry_bytes() reads the new characters of a front coded entry '
+          'even when there are none; flash_read() refuses 0 octets, so that entry and the rest of its chunk are not '
+          'found', 'an entry that adds no characters not read'),
 )
 
 _TOOLS = str(ROOT / 'tools' / 'ids')

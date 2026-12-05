@@ -442,6 +442,9 @@ static void country_builtin(void)
 
 /* ---- ours ---- */
 
+// An ID of test_dmr_ids.py's database whose entries are read without a read of 0 octets (CPS-022, ours_empty_suffix)
+#define WHOLE_ID 3100001
+
 static uint32_t image_base;
 
 static void load_image(const char *path)
@@ -475,8 +478,9 @@ static char *field(char **p)
     return s;
 }
 
-// each line: id, callsign, name, city, state, country (or "-" and an id that is not there)
-static unsigned check_lookups(const char *path)
+// each line: id, callsign, name, city, state, country (or "-" and an id that is not there). An ID not found after a
+// read of 0 octets is CPS-022 (ours_empty_suffix), counted in *skipped; every other ID is checked in full
+static unsigned check_lookups(const char *path, unsigned *skipped)
 {
     FILE *f = fopen(path, "r");
     char line[512];
@@ -501,7 +505,14 @@ static unsigned check_lookups(const char *path)
         char text[200], want[200];
 
         memset(&info, 0xAA, sizeof(info));
+        unsigned empty_reads = fw_empty_reads;
         if (!dmr_ids_info(id, &info)) {
+            if (fw_empty_reads != empty_reads) {
+                CHECK(fw_stray_reads == 0);
+                (*skipped)++;
+                n++;
+                continue;
+            }
             printf("FAIL %u not found\n", (unsigned)id);
             stop();
         }
@@ -525,16 +536,18 @@ static void ours_lookup(const char *image, const char *lookups)
 {
     load_image(image);
     CHECK(dmr_ids_count() > 1000);
-    unsigned n = check_lookups(lookups);
+    unsigned skipped = 0;
+    unsigned n = check_lookups(lookups, &skipped);
     CHECK(n > 1000);
     CHECK(fw_stray_reads == 0);
+    printf("%u IDs checked, %u not found for CPS-022\n", n - skipped, skipped);
     // callers' text comes from it too
     char text[64];
     contact_id = 0;
     settings.contact_display_priority = 1;
     dmr_ids_info_t info;
-    CHECK(dmr_ids_info(3100000, &info));
-    dmr_ids_caller_text(3100000, text, sizeof(text));
+    CHECK(dmr_ids_info(WHOLE_ID, &info));
+    dmr_ids_caller_text(WHOLE_ID, text, sizeof(text));
     CHECK(!strncmp(text, info.callsign, strlen(info.callsign)));
     // the countries from its prefix map
     char c[64];
@@ -591,16 +604,16 @@ static void ours_damaged(const char *image, const char *lookups)
     dmr_ids_info_t info;
     uint8_t keep = *fw_at(image_base);
     CHECK(keep == 0xD1);
-    CHECK(dmr_ids_info(3100000, &info));
+    CHECK(dmr_ids_info(WHOLE_ID, &info) && (fw_empty_reads == 0));
     *fw_at(image_base) = 0;
-    CHECK(!dmr_ids_info(3100000, &info));
+    CHECK(!dmr_ids_info(WHOLE_ID, &info));
     *fw_at(image_base) = keep;
-    CHECK(dmr_ids_info(3100000, &info));
+    CHECK(dmr_ids_info(WHOLE_ID, &info));
     // the flash not readable
     fw_fails = true;
-    CHECK(!dmr_ids_info(3100000, &info));
+    CHECK(!dmr_ids_info(WHOLE_ID, &info));
     char text[64];
-    CHECK(!dmr_ids_lookup(3100000, text, sizeof(text)));
+    CHECK(!dmr_ids_lookup(WHOLE_ID, text, sizeof(text)));
     fw_fails = false;
     // an ID below the first and one beyond the ids of 7 digits
     CHECK(!dmr_ids_info(0, &info) && !dmr_ids_info(999999, &info) && !dmr_ids_info(10000000, &info));
@@ -632,6 +645,21 @@ static void ours_garbled(const char *image, const char *lookups)
         (void)dmr_ids_info(3020000, &info);
         CHECK(fw_stray_reads == 0);
     }
+}
+
+// CPS-022: a name that adds no characters to the one before it (front coded: shared length, 0 new) is a read of
+// 0 octets, which flash.c refuses; 3100005's name is empty (test_dmr_ids.py)
+static void ours_empty_suffix(const char *image, const char *lookups)
+{
+    (void)lookups;
+    load_image(image);
+    dmr_ids_info_t info;
+    if (!dmr_ids_info(3100005, &info)) {
+        printf("FAIL an entry that adds no characters not read: 3100005 not found\n");
+        stop();
+    }
+    CHECK(!strcmp(info.callsign, "W1AWX") && !info.name[0] && !info.city[0]);
+    CHECK(fw_stray_reads == 0);
 }
 
 // The offsets in the header lead to tables inside the database, or the ID is not found
@@ -666,7 +694,7 @@ static const struct { const char *name; void (*run)(void); } plain[] = {
 
 static const struct { const char *name; void (*run)(const char *, const char *); } with_image[] = {
     {"ours_lookup", ours_lookup}, {"ours_header", ours_header}, {"ours_damaged", ours_damaged},
-    {"ours_garbled", ours_garbled}, {"ours_bad_offsets", ours_bad_offsets},
+    {"ours_garbled", ours_garbled}, {"ours_bad_offsets", ours_bad_offsets}, {"ours_empty_suffix", ours_empty_suffix},
 };
 
 int main(int argc, char **argv)

@@ -342,6 +342,8 @@ void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
 static int16_t play_frame[VOICE_PLAY_SAMPLES];
 int fake_decoded_in_place;
 
+bool fake_is_play_frame(const int16_t *pcm) { return pcm == play_frame; }
+
 void vocoderDecodeFrame(const uint8_t *in9, int16_t *pcm)
 {
     fake_decoded_in_place += pcm == play_frame;
@@ -475,7 +477,6 @@ void sms_m17_text(const char *src, const char *dst, const char *text)
 /* ---- the UI, the IDs, the delay log, the flash ---- */
 
 int fake_signal_posts;
-int fake_ev_logs;
 
 bool ui_post(const ui_event_t *ev)
 {
@@ -492,13 +493,6 @@ void dmr_ids_caller_text(uint32_t id, char *text, size_t size)
     } else if (size) {
         text[0] = '\0';
     }
-}
-
-void p25_ev_log(uint16_t event, uint16_t arg)
-{
-    (void)event;
-    (void)arg;
-    fake_ev_logs++;
 }
 
 bool flash_read(uint32_t address, uint8_t *data, uint32_t length)

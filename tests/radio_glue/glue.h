@@ -1,4 +1,4 @@
-// The receivers' glue (src/services/{nxdn,m17,ysf,dstar}_radio.c) on the PC: afrx.c faked as its task runs them
+// The receivers' glue (src/services/{nxdn,m17,ysf,dstar,p25}_radio.c) on the PC: afrx.c faked as its task runs them
 // (afrx.h: rx_init, the recorded halves into samples(), poll(), the PTT's transmit(), end_call()), the layers below
 // faked (the vocoder, the playback, the physical layer's transmit FIFO, the mic, the clock, the UI's events); the
 // cores (nxdn_core.c ...) and last heard are the firmware's own.
@@ -73,6 +73,7 @@ extern bool fake_play_full; // voice_play_frame() NULL: the queue full
 extern int fake_play_silent;     // frames put all 0 (the decoders' fakes write no 0: silence written in place of voice)
 extern int fake_play_untouched;  // frames put with something of voice_play_frame()'s marker left: not written whole
 extern int fake_decoded_in_place; // decodings straight into the frame voice_play_frame() gave
+bool fake_is_play_frame(const int16_t *pcm); // the frame voice_play_frame() gave (a decoder fake counts its own)
 // every decoding into the playback's frame and put, every frame put written whole
 void check_playback(const char *what, int decoded);
 
@@ -90,9 +91,8 @@ extern const char *fake_radio_name; // codeplug_get_radio_name()'s: "VE3OWN"
 extern char fake_sms_src[16], fake_sms_dst[16], fake_sms_text[200];
 extern int fake_sms_n;
 
-/* ---- the UI's events and the delay log ---- */
+/* ---- the UI's events (the delay log is p25_radio.c's own) ---- */
 extern int fake_signal_posts; // UI_EVENT_DATA / UI_DATA_SIGNAL posted
-extern int fake_ev_logs;
 
 /* ---- the channel: symbols to 8 kHz discriminator samples (+3 = 9000), a little noise ---- */
 #define AUDIO_MAX 400000

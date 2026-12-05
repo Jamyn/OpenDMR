@@ -1,4 +1,4 @@
-"""The receivers' glue (src/services/{nxdn,m17,ysf,dstar}_radio.c) on the PC: afrx.c and the layers below faked
+"""The receivers' glue (src/services/{nxdn,m17,ysf,dstar,p25}_radio.c) on the PC: afrx.c and the layers below faked
 (tests/radio_glue/fakes.c), the protocol cores the firmware's own. Receive from calls made with each core's
 transmitter; transmit decoded with each core's receiver, not the glue's."""
 import pytest
@@ -19,7 +19,11 @@ GLUE = CProgram(
              # ysf_core.c's AMBE+2 and FEC (as tests/ysf)
              'vocoder/c/ambe/ambe_frame.c', 'vocoder/c/ambe/ambe_tables.c', 'p25/c/p25/p25_fec.c',
              'p25/c/imbe/imbe_frame.c',
-             'src/services/dstar_radio.c', 'src/services/dstar_core.c', 'src/services/dstar_demod.c'),
+             'src/services/dstar_radio.c', 'src/services/dstar_core.c', 'src/services/dstar_demod.c',
+             'tests/radio_glue/p25_glue_test.c', 'src/services/p25_radio.c', 'p25/c/p25/p25_frame.c',
+             'p25/c/p25/p25_tsbk.c', 'p25/c/p25/p25_trunking.c',
+             # the test tone's cosine (imbe_fx.h cos_q12)
+             'p25/c/imbe/imbe_tables.c'),
     includes=('tests/radio_glue', 'src/services', 'src/dmr', 'src/ui', 'src/ui/text', 'src/hal', 'src/drivers', 'src/config',
               'src/freertos/include', 'src/freertos/portable/CK803', 'vocoder/c/ambe', 'p25/c/p25', 'p25/c/imbe'),
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC;
@@ -69,4 +73,23 @@ DSTAR_BUGS = ()
 
 @pytest.mark.parametrize('scenario,checks', plain(DSTAR) + list(DSTAR_BUGS))
 def test_dstar_glue(check_c, scenario, checks):
+    run_known(check_c, GLUE, scenario, checks)
+
+
+P25 = ('p25_rx_call', 'p25_rx_late', 'p25_rx_frames_early', 'p25_rx_timeout', 'p25_rx_short_gap',
+       'p25_rx_tdulc', 'p25_rx_other_nac', 'p25_rx_encrypted', 'p25_rx_late_encrypted', 'p25_rx_unit_call', 'p25_rx_lc_bad', 'p25_rx_repeat', 'p25_rx_playback_full',
+       'p25_rx_retune', 'p25_rx_stop_start', 'p25_trunk_follow', 'p25_trunk_no_voice', 'p25_trunk_drop',
+       'p25_trunk_off', 'p25_trunk_lockout', 'p25_trunk_encrypted', 'p25_trunk_voice_encrypted',
+       'p25_trunk_filter_tg', 'p25_trunk_filter_rxg', 'p25_trunk_refused', 'p25_trunk_return_refused', 'p25_tx_call', 'p25_tx_partial',
+       'p25_tx_rf_after', 'p25_tx_lead', 'p25_tx_fifo_full', 'p25_tx_key_fails', 'p25_tx_test_frames', 'p25_tx_tone', 'p25_tx_target',
+       'p25_tx_ptt', 'p25_loopback')
+P25_BUGS = (
+    fault('p25_rx_no_tdu', "p25_radio.c call_begin(): an HDU while the last call is still on (its TDU lost) keeps that "
+          "call: the new talk group shown with the last caller, and last heard given the last caller on the new talk "
+          "group, until the LDU1's link control", "not 1234's", 'last heard: 1234 never on 200'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(P25) + list(P25_BUGS))
+def test_p25_glue(check_c, scenario, checks):
     run_known(check_c, GLUE, scenario, checks)

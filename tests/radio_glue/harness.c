@@ -33,9 +33,10 @@ void check_playback(const char *what, int decoded)
     check_int(line, fake_play_puts - fake_play_silent, decoded);
 }
 
-extern const scenario_t nxdn_scenarios[], m17_scenarios[], ysf_scenarios[], dstar_scenarios[];
+extern const scenario_t nxdn_scenarios[], m17_scenarios[], ysf_scenarios[], dstar_scenarios[], p25_scenarios[];
 
-static const scenario_t *const tables[] = {nxdn_scenarios, m17_scenarios, ysf_scenarios, dstar_scenarios};
+static const scenario_t *const tables[] = {nxdn_scenarios, m17_scenarios, ysf_scenarios, dstar_scenarios,
+                                           p25_scenarios};
 
 int main(int argc, char **argv)
 {

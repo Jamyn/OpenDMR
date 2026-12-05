@@ -44,6 +44,7 @@ REQUIRED = {
     'tests/ysf/test_ysf_header.py': 'YSF header vector, FICH error correction and receiver recovery',
     'tests/dstar/test_dstar.py':
         'D-STAR header coding, receiver and GMSK demodulator against the standard, the X.25 CRC and 802.11 PN',
+    'tests/codec2/test_codec2.py': 'Codec 2 3200 encoder and decoder against libcodec2',
     'tests/cable/test_cable_link.py': 'cable requests cut short refused, whole ones answered (#323)',
     'tests/dual_watch/test_scan.py': 'the dual watch back after a scan started from it (#198)',
     'tests/scan/test_scan_state.py': 'scan timing, keypad lockouts and saved VFO lockouts across restarts',

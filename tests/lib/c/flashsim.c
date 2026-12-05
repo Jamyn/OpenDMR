@@ -57,10 +57,12 @@ void spi0_init(void) {}
 void spi0_write(const uint8_t *data, uint32_t size)
 {
     if (command == 0x02) { // page program
-        assert(enabled && (size == FLASH_PAGE_SIZE) && ((address % size) == 0));
+        // 1 to 256 bytes from any address; past the page's end the chip wraps to its start (25Q128 datasheet)
+        assert(enabled && (size > 0) && (size <= FLASH_PAGE_SIZE));
         if (powered()) {
+            uint32_t page = address - (address % FLASH_PAGE_SIZE);
             for (unsigned i = 0; i < size; i++) {
-                flashsim_memory[address + i] &= data[i];
+                flashsim_memory[page + ((address + i) % FLASH_PAGE_SIZE)] &= data[i];
             }
             flashsim_pages++;
         }
@@ -113,10 +115,13 @@ BaseType_t xQueueGiveMutexRecursive(QueueHandle_t m) { (void)m; assert(false); r
 void vPortEnterCritical(void) {}
 void vPortExitCritical(void) {}
 
-// debug_log.c's: the lines custom_data.c prints where it fails or repairs, not kept here
+// debug_log.c's: the lines custom_data.c prints where it fails or repairs, not kept here (a program with the real
+// debug_log.c defines FLASHSIM_REAL_DEBUG_LOG)
+#ifndef FLASHSIM_REAL_DEBUG_LOG
 void debug_log_line(const char *file, int line, const char *format, ...)
 {
     (void)file;
     (void)line;
     (void)format;
 }
+#endif

@@ -17,6 +17,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `codeplug/` | what the firmware reads from and keeps in the codeplug flash: custom data (key settings and NXDN ID), blank and full channel banks, zone append, DTMF timing, CTCSS and DCS picker, the bands |
 | `settings/` | the radio's own settings: kept over a power cycle, flash timeout and retry, unchanged saves, extra options migration and preservation during CPS writes, the power-on and lock PINs |
 | `calibration/` | startup selection of factory, backup and default tables, including a flash timeout |
+| `debug_log/` | the debug log on the production flash driver over the SPI flash simulator: its formatter against the C library's `vsnprintf()` (20 000 seeded specs), the ring of sectors (text going on after a power off, the oldest given up, a capture's sector, stock data, a power cut, a full queue), and what the owner's reader `tools/debug/debug_log.py` prints from it |
 | `display/` | what the screen shows from the receiver: the S meter scale, bars, and full, compact and thin drawing output |
 | `behavior/` | position, clock, VOX, YSF keypad gesture, caller history, and caller and codeplug text with host fakes |
 | `dual_watch/` | the dual watch: scheduling, hold on a signal, PTT path, on/off, keys and panels; back after a scan started from it (#198); P25 paths (#290): their dwell, a grant followed as the signal, NAC and 16-bit talk group, the monitored path |

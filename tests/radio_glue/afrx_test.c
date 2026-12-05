@@ -587,6 +587,13 @@ static void a_fifo(void)
     check(line, (tx_end_us >= drained_us + 60000) && (tx_end_us <= drained_us + 66000));
     check_int("finished: the deviation as calibrated", mod_scale, MODEM_MOD_SCALE_ONE);
 
+    // one short of giving up (9 underruns): still waited for, the FIFO sent out and its two empty interrupts counted
+    fifo_fill(TX_BLOCK_DIBITS * 20);
+    p25_phy_tx_underrun = 9;
+    uint32_t t9 = now_us;
+    check_int("9 underruns: waited for, its underruns", afrx_fifo_finish(true), 11);
+    check("9 underruns: the FIFO sent out first (20 blocks, 600 ms)", now_us - t9 >= 600000);
+
     // the stream broken down already (10 underruns): not waited for, the blocks left not sent
     fifo_fill(TX_BLOCK_DIBITS * 20);
     p25_phy_tx_underrun = 10;

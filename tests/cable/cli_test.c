@@ -923,6 +923,7 @@ static void scenario_set_channel(void)
     expect(vfo_unchanged(0) && vfo_unchanged(1), "channel_vfos", "the VFOs untouched");
 
     codeplug_channel_t after;
+    memset(&after, 0, sizeof(after)); // as stored: memcmp() compares the struct's padding too
 
     expect(codeplug_get_channel(9, &after) && (memcmp(&after, &stored, sizeof(after)) == 0), "codeplug_kept",
            "the codeplug never written (docs/cli.md: in RAM only)");

@@ -1,0 +1,626 @@
+// The prompt FIFO's writer (src/services/voice_play.c) on the PC: its task run one round a tick, the modem's prompt
+// FIFO a model that plays a block (16 samples) every 2 ms, the path and amplifier switches recorded with their tick.
+// What is checked comes from voice_play.c's header (PATH_SETTLE_MS, AMP_START_MS, AMP_STOP_MS as its comments give
+// them, one block a tick, #107) and voice_play.h.
+#include <setjmp.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
+#include "modem.h"
+#include "voice_play.h"
+#include "scenario.h"
+
+#define PATH_SETTLE 10 // ms, voice_play.c header: silence after the path switched, before the amplifier
+#define AMP_START   75 // ms, the amplifier on before the sound (DELAYED_BEEP_DURATION_MS)
+#define AMP_STOP    20 // ms, the amplifier off before the path switches back
+#define FIFO_BLOCKS 4  // the modem's prompt FIFO: 4 blocks (8 ms)
+#define FRAMES      8
+
+/* ---- time and the task ---- */
+
+static TickType_t now;
+static TaskFunction_t feed_fn;
+static int tasks_created;
+static bool in_round;
+static int round_delays;
+static jmp_buf round_jmp;
+static void (*on_tick)(void); // another task's doing, each tick before the feed task's round
+static bool in_hook;
+
+TickType_t xTaskGetTickCount(void) { return now; }
+
+TaskHandle_t xTaskCreateStatic(TaskFunction_t code, const char *const name, const configSTACK_DEPTH_TYPE depth,
+                               void *const arg, UBaseType_t priority, StackType_t *const stack, StaticTask_t *const tcb)
+{
+    (void)name, (void)depth, (void)arg, (void)priority, (void)stack;
+    feed_fn = code;
+    tasks_created++;
+    return (TaskHandle_t)tcb;
+}
+
+static void tick(void);
+
+// The feed task's vTaskDelay(1) at the top of its loop: the tick went by (tick()); its next one ends the round
+void vTaskDelay(const TickType_t ticks)
+{
+    if (in_round) {
+        if (round_delays++ == 0) {
+            return;
+        }
+        longjmp(round_jmp, 1);
+    }
+    for (TickType_t i = 0; i < ticks; i++) {
+        tick();
+    }
+}
+
+static void feed_round(void)
+{
+    in_round = true;
+    round_delays = 0;
+    if (setjmp(round_jmp) == 0) {
+        feed_fn(NULL);
+    }
+    in_round = false;
+}
+
+/* ---- the modem's prompt FIFO, the switches ---- */
+
+static int fifo_level;
+static bool fifo_held_full;     // the FIFO's full flag set (the modem late)
+static int writes_this_tick, ticks_with_two_writes, fifo_overflows;
+#define OUT_MAX 200000
+static int16_t out[OUT_MAX]; // every sample written, in order
+static TickType_t out_t[OUT_MAX / 16]; // each block's tick
+static uint8_t out_raw[OUT_MAX / 16][MODEM_BEEP_BLOCK];
+static int out_n; // samples
+
+static void tick(void)
+{
+    now++;
+    writes_this_tick = 0;
+    if (((now % 2) == 0) && (fifo_level > 0) && !fifo_held_full) {
+        fifo_level--; // a block played
+    }
+    if (on_tick && !in_hook) {
+        in_hook = true;
+        on_tick();
+        in_hook = false;
+    }
+    if (feed_fn) {
+        feed_round();
+    }
+}
+
+static void run(int ms)
+{
+    vTaskDelay((TickType_t)ms);
+}
+
+bool modem_beep_fifo_full(void) { return fifo_held_full || (fifo_level >= FIFO_BLOCKS); }
+
+void modem_beep_write(const uint8_t data[MODEM_BEEP_BLOCK])
+{
+    if (++writes_this_tick == 2) {
+        ticks_with_two_writes++;
+    }
+    if (++fifo_level > FIFO_BLOCKS) {
+        fifo_overflows++;
+    }
+    if (out_n + 16 > OUT_MAX) {
+        return;
+    }
+    out_t[out_n / 16] = now;
+    memcpy(out_raw[out_n / 16], data, MODEM_BEEP_BLOCK);
+    for (int i = 0; i < 16; i++) {
+        out[out_n++] = (int16_t)(data[2 * i] | (data[2 * i + 1] << 8));
+    }
+}
+
+enum { SW_RADIO_PATH, SW_MODEM_BEEP, SW_DMR_AUDIO, SW_LED, SW_BEEP_AMP, SW_KINDS };
+static struct {
+    TickType_t t;
+    int kind;
+    bool on;
+} sw[2000];
+static int sw_n;
+static bool sw_state[SW_KINDS];
+
+static void record(int kind, bool on)
+{
+    if (sw_n < (int)(sizeof(sw) / sizeof(sw[0]))) {
+        sw[sw_n].t = now;
+        sw[sw_n].kind = kind;
+        sw[sw_n].on = on;
+        sw_n++;
+    }
+    sw_state[kind] = on;
+}
+
+void modem_beep(bool on) { record(SW_MODEM_BEEP, on); }
+void radio_beep_path(bool on) { record(SW_RADIO_PATH, on); }
+void radio_dmr_audio(bool on) { record(SW_DMR_AUDIO, on); }
+void leds_green(bool on) { record(SW_LED, on); }
+void radio_beep_amp(bool on) { record(SW_BEEP_AMP, on); }
+void p25_ev_log(uint16_t event, uint16_t arg) { (void)event, (void)arg; }
+
+// the tick of the n-th (0: first) switch of kind to on, at or after from; -1: none
+static long when(int kind, bool on, TickType_t from)
+{
+    for (int i = 0; i < sw_n; i++) {
+        if ((sw[i].kind == kind) && (sw[i].on == on) && (sw[i].t >= from)) {
+            return (long)sw[i].t;
+        }
+    }
+    return -1;
+}
+
+static int switched(int kind, bool on, TickType_t from, TickType_t to)
+{
+    int n = 0;
+    for (int i = 0; i < sw_n; i++) {
+        n += (sw[i].kind == kind) && (sw[i].on == on) && (sw[i].t >= from) && (sw[i].t < to);
+    }
+    return n;
+}
+
+/* ---- a receiver's queue ---- */
+
+static int16_t frames[FRAMES][VOICE_PLAY_SAMPLES];
+static volatile uint32_t underruns, writes;
+static long tapped;
+static void tap(const int16_t *x, int n)
+{
+    (void)x;
+    tapped += n;
+}
+static voice_play_cfg_t cfg = {frames, FRAMES, 3, 60, &underruns, &writes, tap};
+
+static int16_t voice_sample(int seq, int i) { return (int16_t)(seq * 200 + i + 1); } // never 0: not silence
+
+static int frames_put;
+static bool put_frame(void)
+{
+    int16_t *f = voice_play_frame();
+    if (!f) {
+        return false;
+    }
+    for (int i = 0; i < VOICE_PLAY_SAMPLES; i++) {
+        f[i] = voice_sample(frames_put, i);
+    }
+    frames_put++;
+    voice_play_put();
+    return true;
+}
+
+// where frame seq's first sample was written; -1: never
+static int find_frame(int seq)
+{
+    for (int i = 0; i < out_n; i++) {
+        if (out[i] == voice_sample(seq, 0)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// frames first .. first + n - 1 written one after the other, every sample, nothing between them
+static bool voice_in_order(int first, int n, int16_t added)
+{
+    int at = find_frame(first);
+    if ((at < 0) || ((at + (n * VOICE_PLAY_SAMPLES)) > out_n)) {
+        return false;
+    }
+    for (int seq = first; seq < first + n; seq++) {
+        for (int i = 0; i < VOICE_PLAY_SAMPLES; i++) {
+            int16_t got = out[at++];
+            if ((got != voice_sample(seq, i)) && (got != (int16_t)(voice_sample(seq, i) + added))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static long nonzero_from(int from)
+{
+    long n = 0;
+    for (int i = from; i < out_n; i++) {
+        n += out[i] != 0;
+    }
+    return n;
+}
+
+static void setup(void)
+{
+    now = 1000;
+    voice_play_start(&cfg);
+    run(5);
+}
+
+// a frame every 20 ms, as a receiver decodes them, until feed_until frames; then the call's end
+static int feed_until;
+static bool feed_ends;
+static void feed_realtime(void)
+{
+    if ((frames_put < feed_until) && ((now % 20) == 0)) {
+        put_frame();
+        if (feed_ends && (frames_put == feed_until)) {
+            voice_play_end();
+        }
+    }
+}
+
+/* ---- the scenarios ---- */
+
+// A call: the header turns the speaker on (path, then the amplifier 10 ms later, silence meanwhile), the voice once 3
+// frames are queued and 60 ms after the first, every frame in order, one block a tick; at its end the queue is played
+// out, the amplifier off, the path back 20 ms later
+static void vp_call(void)
+{
+    check_int("the playback's task created once", tasks_created, 1);
+    TickType_t t0 = now;
+    voice_play_prepare();
+    run(2);
+    long path_on = when(SW_RADIO_PATH, true, t0);
+    check("a call's header: the audio switch to the prompt path", path_on >= 0);
+    check("a call's header: the prompt path on", when(SW_MODEM_BEEP, true, t0) == path_on);
+    check("the amplifier not on with the path", !sw_state[SW_DMR_AUDIO]);
+    run(120);
+    long amp_on = when(SW_DMR_AUDIO, true, t0);
+    check("the amplifier on after the path settled", amp_on >= path_on + PATH_SETTLE);
+    check("the green LED with the voice's amplifier", when(SW_LED, true, t0) == amp_on);
+    check("no beep amplifier for the voice", when(SW_BEEP_AMP, true, t0) < 0);
+    check("silence written while the path settles and the amplifier starts", (out_n > 0) && (nonzero_from(0) == 0));
+
+    TickType_t first_at = now;
+    for (int i = 0; i < 3; i++) {
+        put_frame();
+    }
+    run(40);
+    check("no voice 40 ms after the first frame (start_ms 60)", nonzero_from(0) == 0);
+    feed_until = 12;
+    feed_ends = true;
+    on_tick = feed_realtime;
+    run(400);
+    on_tick = NULL;
+    int at = find_frame(0);
+    check("the voice begins", at >= 0);
+    check("the voice 60 ms after the call's first frame", (at >= 0) && (out_t[at / 16] >= first_at + 60));
+    check("each frame played in order, none lost, no silence between", voice_in_order(0, 12, 0));
+    check_int("underruns", (long)underruns, 0);
+    check_int("voice blocks counted", (long)writes, 12 * VOICE_PLAY_SAMPLES / 16);
+    check_int("voice samples tapped", tapped, 12 * VOICE_PLAY_SAMPLES);
+    check_int("ticks with two blocks written (the FIFO overrun, 2026-11)", ticks_with_two_writes, 0);
+    check_int("blocks written into a full FIFO", fifo_overflows, 0);
+
+    long amp_off = when(SW_DMR_AUDIO, false, t0);
+    long path_off = when(SW_MODEM_BEEP, false, t0);
+    long last_voice = out_t[(find_frame(11) + VOICE_PLAY_SAMPLES - 1) / 16];
+    check("the amplifier off once the queue played out", amp_off >= last_voice);
+    check("the green LED off with it", when(SW_LED, false, t0) == amp_off);
+    check("the path back 20 ms after the amplifier off (the pop, 2026-11-20)", path_off >= amp_off + AMP_STOP);
+    check("the audio switch back with the prompt path", when(SW_RADIO_PATH, false, t0) == path_off);
+    int written = out_n;
+    run(100);
+    check_int("nothing written with the speaker off", out_n, written);
+}
+
+// The playback starts with both: start frames queued, start_ms after the first
+static void vp_threshold(void)
+{
+    TickType_t t0 = now;
+    put_frame();
+    put_frame();
+    run(200);
+    check("two frames of three: the speaker stays off", when(SW_RADIO_PATH, true, t0) < 0);
+    check("two frames of three: no voice", nonzero_from(0) == 0);
+    put_frame();
+    run(200);
+    check("the third frame, 200 ms on: the voice", voice_in_order(0, 3, 0));
+    long amp_on = when(SW_DMR_AUDIO, true, t0);
+    check("the voice after the amplifier started", out_t[find_frame(0) / 16] >= (TickType_t)(amp_on + AMP_START));
+    voice_play_end();
+    run(150);
+
+    voice_play_start(&cfg);
+    out_n = 0;
+    frames_put = 0;
+    TickType_t first_at = now;
+    put_frame();
+    put_frame();
+    put_frame();
+    run(55);
+    check("three frames at once: nothing before 60 ms", nonzero_from(0) == 0);
+    check("three frames at once, no header: the speaker on only once they play", !sw_state[SW_RADIO_PATH]);
+    run(200);
+    int at = find_frame(0);
+    check("three frames at once: played", voice_in_order(0, 3, 0));
+    check("three frames at once: from 60 ms on", (at >= 0) && (out_t[at / 16] >= first_at + 60));
+}
+
+// The queue full: the next frame refused (to be dropped); stopped, nothing taken; started again, empty
+static void vp_queue_full(void)
+{
+    voice_play_cfg_t never = cfg;
+    never.start = FRAMES + 1; // never enough: nothing plays
+    voice_play_start(&never);
+    for (int i = 0; i < FRAMES; i++) {
+        check("a frame while the queue has room", put_frame());
+    }
+    check("the queue full: no frame to fill", voice_play_frame() == NULL);
+    voice_play_stop();
+    check("stopped: no frame to fill", voice_play_frame() == NULL);
+    voice_play_start(&cfg);
+    for (int i = 0; i < FRAMES; i++) {
+        check("started again: the queue empty", put_frame());
+    }
+    voice_play_end();
+}
+
+// Stopped in a call: no voice after voice_play_stop() returns, the queue dropped, the speaker off as at a call's end
+static void vp_stop(void)
+{
+    TickType_t t0 = now;
+    voice_play_prepare();
+    feed_until = 30;
+    on_tick = feed_realtime;
+    run(400);
+    on_tick = NULL;
+    check("the call playing", (find_frame(0) >= 0) && sw_state[SW_DMR_AUDIO]);
+    voice_play_stop();
+    int after = out_n;
+    run(100);
+    check("no voice written once stopped", nonzero_from(after) == 0);
+    long amp_off = when(SW_DMR_AUDIO, false, t0);
+    check("stopped: the amplifier off", amp_off >= 0);
+    check("stopped: the path back 20 ms later", when(SW_MODEM_BEEP, false, t0) >= amp_off + AMP_STOP);
+    voice_play_start(&cfg);
+    frames_put = 100;
+    put_frame();
+    put_frame();
+    put_frame();
+    run(250);
+    int at = find_frame(100);
+    check("the next call: its own frames first", (at >= 0) && voice_in_order(100, 3, 0));
+    check("the next call: none of the stopped call's frames", (at >= 0) && (nonzero_from(after) == nonzero_from(at)));
+    voice_play_end();
+}
+
+// Out of voice in a call: silence, counted, the speaker on; after the call's end no longer counted
+static void vp_underrun(void)
+{
+    voice_play_cfg_t c = cfg;
+    c.start = 2;
+    c.start_ms = 0;
+    voice_play_start(&c);
+    put_frame();
+    put_frame();
+    run(300);
+    check("the two frames played", voice_in_order(0, 2, 0));
+    check("out of voice in the call: counted", underruns > 0);
+    check("out of voice in the call: the speaker stays on", sw_state[SW_DMR_AUDIO] && sw_state[SW_MODEM_BEEP]);
+    int at = find_frame(1) + VOICE_PLAY_SAMPLES;
+    check("out of voice in the call: silence written", (out_n > at + 64) && (nonzero_from(at) == 0));
+    put_frame();
+    run(60);
+    check("the voice going on after the gap", voice_in_order(2, 1, 0));
+    voice_play_end();
+    uint32_t n = underruns;
+    run(200);
+    check_int("the call over: no more underruns", (long)underruns, (long)n);
+    check("the call over: the speaker off", !sw_state[SW_DMR_AUDIO] && !sw_state[SW_MODEM_BEEP]);
+}
+
+static void beep_block(int16_t x[16], int k)
+{
+    for (int i = 0; i < 16; i++) {
+        x[i] = (int16_t)(1000 + k);
+    }
+}
+
+// A beep alone: the speaker on with the beep's amplifier (no LED), ready once started, 8 blocks ahead at most, each
+// block in order without holes, the speaker off after its end
+static void vp_beep(void)
+{
+    int16_t x[16];
+    TickType_t t0 = now;
+    voice_play_beep_begin();
+    beep_block(x, 0);
+    check("a block before the speaker is ready: refused", !voice_play_beep_put(x));
+    check("not ready at once", !voice_play_beep_ready());
+    while (!voice_play_beep_ready() && (now < t0 + 500)) {
+        run(1);
+    }
+    long path_on = when(SW_MODEM_BEEP, true, t0);
+    long amp_on = when(SW_BEEP_AMP, true, t0);
+    check("ready once the amplifier started", (path_on >= 0) && (amp_on >= path_on + PATH_SETTLE) &&
+                                                  (now >= (TickType_t)(amp_on + AMP_START)));
+    check("a beep: no voice amplifier, no LED", !sw_state[SW_DMR_AUDIO] && !sw_state[SW_LED]);
+    int k = 0;
+    for (; k < 8; k++) {
+        beep_block(x, k);
+        check("eight blocks queued ahead", voice_play_beep_put(x));
+    }
+    beep_block(x, k);
+    check("a ninth refused (the FIFO paces them)", !voice_play_beep_put(x));
+    int first = out_n;
+    while (k < 60) { // the sound task: a block each time one is taken
+        beep_block(x, k);
+        if (voice_play_beep_put(x)) {
+            k++;
+        } else {
+            run(1);
+        }
+    }
+    voice_play_beep_end();
+    run(100);
+    int at = first;
+    while ((at < out_n) && (out[at] == 0)) {
+        at++;
+    }
+    bool in_order = (out_n - at) >= 60 * 16;
+    for (int b = 0; in_order && (b < 60); b++) {
+        for (int i = 0; i < 16; i++) {
+            in_order = in_order && (out[at + (b * 16) + i] == 1000 + b);
+        }
+    }
+    check("each beep block written in order, no hole between them", in_order);
+    check("each sample low byte first (1000: E8 03)", (at % 16 == 0) && (out_raw[at / 16][0] == 0xE8) &&
+                                                          (out_raw[at / 16][1] == 0x03));
+    long amp_off = when(SW_BEEP_AMP, false, t0);
+    check("the beep done: its amplifier off", amp_off >= 0);
+    check("the beep done: the path back 20 ms later", when(SW_MODEM_BEEP, false, t0) >= amp_off + AMP_STOP);
+    check_int("ticks with two blocks written", ticks_with_two_writes, 0);
+}
+
+// #107: a key beep during a call is added to the voice; the voice goes on whole and the path stays on after the beep
+static int beep_blocks_put;
+static bool beeping;
+static void call_and_beep(void)
+{
+    feed_realtime();
+    if (beeping) {
+        int16_t x[16];
+        for (int i = 0; i < 16; i++) {
+            x[i] = 5000;
+        }
+        if ((beep_blocks_put < 20) && voice_play_beep_put(x)) {
+            beep_blocks_put++;
+        }
+        if (beep_blocks_put == 20) {
+            voice_play_beep_end();
+            beeping = false;
+        }
+    }
+}
+
+static void vp_beep_in_call(void)
+{
+    voice_play_cfg_t c = cfg;
+    c.underruns = NULL; // the counters are optional
+    c.writes = NULL;
+    c.tap = NULL;
+    voice_play_start(&c);
+    TickType_t t0 = now;
+    voice_play_prepare();
+    feed_until = 20;
+    on_tick = call_and_beep;
+    run(250);
+    check("the call's voice playing", find_frame(0) >= 0);
+    TickType_t beep_at = now;
+    voice_play_beep_begin();
+    check("a beep in a call: ready at once (the amplifier on)", voice_play_beep_ready());
+    beeping = true;
+    run(300);
+    voice_play_end();
+    run(150);
+    on_tick = NULL;
+    check_int("the beep's blocks taken", beep_blocks_put, 20);
+    check("the voice whole and in order through the beep", voice_in_order(0, 20, 5000));
+    int at = find_frame(0);
+    long mixed = 0;
+    for (int i = at; i < at + 20 * VOICE_PLAY_SAMPLES; i++) {
+        int seq = (i - at) / VOICE_PLAY_SAMPLES;
+        mixed += out[i] == (int16_t)(voice_sample(seq, (i - at) % VOICE_PLAY_SAMPLES) + 5000);
+    }
+    check_int("voice samples with the beep added", mixed, 20 * 16);
+    check("the beep's amplifier on for the beep", when(SW_BEEP_AMP, true, beep_at) >= 0);
+    long beep_off = when(SW_BEEP_AMP, false, beep_at);
+    long call_amp_off = when(SW_DMR_AUDIO, false, t0);
+    check("the beep's amplifier off before the call's end", (beep_off >= 0) && (beep_off < call_amp_off));
+    check_int("the path not switched off by the beep (#107)", switched(SW_MODEM_BEEP, false, t0, call_amp_off), 0);
+    check_int("the voice's amplifier not switched off by the beep", switched(SW_DMR_AUDIO, false, t0, call_amp_off), 0);
+}
+
+// Voice and beep summed, clipped to 16 bits (not wrapped)
+static void vp_mix(void)
+{
+    voice_play_cfg_t c = cfg;
+    c.start = 1;
+    c.start_ms = 0;
+    voice_play_start(&c);
+    for (int f = 0; f < 2; f++) {
+        int16_t *p = voice_play_frame();
+        for (int i = 0; i < VOICE_PLAY_SAMPLES; i++) {
+            p[i] = (f == 0) ? 30000 : -30000;
+        }
+        voice_play_put();
+    }
+    voice_play_beep_begin();
+    TickType_t t0 = now;
+    while (!voice_play_beep_ready() && (now < t0 + 500)) {
+        run(1);
+    }
+    int16_t x[16];
+    int put = 0;
+    while (put < 20) {
+        for (int i = 0; i < 16; i++) {
+            x[i] = (put < 10) ? 10000 : -10000;
+        }
+        if (voice_play_beep_put(x)) {
+            put++;
+        } else {
+            run(1);
+        }
+    }
+    voice_play_beep_end();
+    voice_play_end();
+    run(200);
+    long high = 0, low = 0, wrapped = 0;
+    for (int i = 0; i < out_n; i++) {
+        high += out[i] == 32767;
+        low += out[i] == -32768;
+        wrapped += (out[i] == 30000 + 10000 - 65536) || (out[i] == -30000 - 10000 + 65536);
+    }
+    check("30000 + 10000: the largest sample", high > 0);
+    check("-30000 - 10000: the smallest sample", low > 0);
+    check_int("sums wrapped around", wrapped, 0);
+}
+
+// The FIFO full for a while: nothing written meanwhile, the voice then going on without a sample lost
+static void hold_fifo(void)
+{
+    feed_realtime();
+    fifo_held_full = (now >= 1400) && (now < 1430);
+}
+
+static void vp_fifo_full(void)
+{
+    voice_play_prepare();
+    feed_until = 25;
+    on_tick = hold_fifo;
+    run(700);
+    voice_play_end();
+    run(200);
+    on_tick = NULL;
+    long during = 0;
+    for (int b = 0; b < out_n / 16; b++) {
+        during += (out_t[b] > 1400) && (out_t[b] < 1430);
+    }
+    check_int("blocks written while the FIFO was full", during, 0);
+    check("the voice whole after the FIFO had room again", voice_in_order(0, 25, 0));
+}
+
+static const scenario_t scenarios[] = {
+    {"vp_call", vp_call},
+    {"vp_threshold", vp_threshold},
+    {"vp_queue_full", vp_queue_full},
+    {"vp_stop", vp_stop},
+    {"vp_underrun", vp_underrun},
+    {"vp_beep", vp_beep},
+    {"vp_beep_in_call", vp_beep_in_call},
+    {"vp_mix", vp_mix},
+    {"vp_fifo_full", vp_fifo_full},
+    {NULL, NULL},
+};
+
+int main(int argc, char **argv)
+{
+    return check_main(argc, argv, scenarios, setup);
+}
+
+void vPortEnterCritical(void) {}
+void vPortExitCritical(void) {}

@@ -27,6 +27,8 @@ REQUIRED = {
     'tests/codeplug/test_dcs_codes.py': 'the DCS code list and D345 read as D346 (#206)',
     'tests/codeplug/test_dtmf_timing.py': 'DTMF timing from the codeplug (#177)',
     'tests/display/test_s_meter.py': 'the S meter scale and bars (#42)',
+    'tests/display/test_backlight.py': 'the backlight modes and timeout, day and night by the sun, the auto theme',
+    'tests/audio/test_audio.py': 'beeps and voice mixed, the speaker switched in order (#107), melodies, DMR call audio',
     'tests/dmr/test_channel_id.py': "a channel's own DMR ID when transmitting (#194)",
     'tests/dmr/test_lc.py': 'DMR Voice LC header and terminator bursts against ETSI TS 102 361-1 Annex B',
     'tests/messaging/test_dmr_sms.py': 'DMR text messages against captured radios',

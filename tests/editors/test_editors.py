@@ -270,3 +270,25 @@ def test_radio_info(check_c, scenario):
 @pytest.mark.parametrize('scenario,checks', RADIO_INFO_BUGS)
 def test_radio_info_known_faults(check_c, scenario, checks):
     run_known(check_c, RADIO_INFO, scenario, checks)
+
+
+# The UI task's own loop (src/ui/ui.c ui_task()): its queue, frames, timer, notices and key beeps, the screens and
+# the services below faked. The C test is tests/editors/ui_loop_test.c, one scenario a run
+UI_LOOP = CProgram(
+    'ui_loop',
+    sources=('tests/editors/ui_loop_test.c', 'tests/lib/c/scenario.c', 'src/ui/ui.c'),
+    includes=('tests/lib/c', 'src/ui', 'src/ui/text', 'src/ui/widgets', 'src/services', 'src/graphics',
+              'src/graphics/fonts', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',
+              'src/freertos/portable/CK803'),
+    # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
+    flags=('-Wno-asm-operand-widths',),
+)
+
+UI_LOOP_SCENARIOS = ('u_start', 'u_frames', 'u_data_merge', 'u_timer', 'u_timer_repeat', 'u_flood', 'u_notice',
+                     'u_beeps', 'u_tune', 'u_under', 'u_capture')
+UI_LOOP_BUGS = ()
+
+
+@pytest.mark.parametrize('scenario,checks', plain(UI_LOOP_SCENARIOS) + list(UI_LOOP_BUGS))
+def test_ui_loop(check_c, scenario, checks):
+    run_known(check_c, UI_LOOP, scenario, checks)

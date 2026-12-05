@@ -93,3 +93,23 @@ P25_BUGS = (
 @pytest.mark.parametrize('scenario,checks', plain(P25) + list(P25_BUGS))
 def test_p25_glue(check_c, scenario, checks):
     run_known(check_c, GLUE, scenario, checks)
+
+
+# The receivers' task itself (src/services/afrx.c, faked in GLUE above): the recording's halves to a receiver, the PTT,
+# data, the samples' clock, the transmit FIFO. The C test is tests/radio_glue/afrx_test.c
+AFRX = CProgram(
+    'afrx',
+    sources=('tests/radio_glue/afrx_test.c', 'tests/lib/c/scenario.c', 'src/services/afrx.c'),
+    includes=('tests/lib/c', 'src/services', 'src/dmr', 'src/ui', 'src/ui/text', 'src/hal', 'src/drivers', 'src/config',
+              'src/freertos/include', 'src/freertos/portable/CK803'),
+    # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
+    flags=('-Wno-asm-operand-widths',),
+)
+
+AFRX_SCENARIOS = ('a_start_stop', 'a_halves', 'a_missed', 'a_ptt', 'a_data', 'a_clock', 'a_fifo')
+AFRX_BUGS = ()
+
+
+@pytest.mark.parametrize('scenario,checks', plain(AFRX_SCENARIOS) + list(AFRX_BUGS))
+def test_afrx(check_c, scenario, checks):
+    run_known(check_c, AFRX, scenario, checks)

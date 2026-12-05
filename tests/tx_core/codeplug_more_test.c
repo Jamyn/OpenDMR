@@ -9,6 +9,7 @@
 
 #include "flash.h"
 #include "codeplug.h"
+#include "flash_window.h"
 
 static int failures;
 
@@ -27,68 +28,36 @@ static void check(bool ok, const char *fmt, ...)
     failures++;
 }
 
-/* The flash window as far as the codeplug goes (the RX group lists end at 0xAEB20); past it reads erased */
+/* The flash window: tests/lib/c/flash_window.c. The codeplug ends with the RX group lists at 0xAEB20: a write past
+   FLASH_BYTES stops the test, and the snapshots cover up to it */
 
 #define FLASH_BYTES 0xB0000
-static uint8_t flash[FLASH_BYTES];
+static uint8_t *flash; // fw_at(0)
 static uint8_t before[FLASH_BYTES];
-static bool flash_fails;
-static int fail_after = -1; // writes that succeed before every one fails
-static int batch_depth;
-static void (*power_off_save)(void);
 
-bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
+static void in_codeplug(uint32_t address, uint32_t length)
 {
-    if (flash_fails) {
-        return false;
-    }
-    for (uint32_t i = 0; i < length; i++) {
-        data[i] = ((address + i) < FLASH_BYTES) ? flash[address + i] : 0xFF;
-    }
-    return true;
-}
-
-bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
-{
-    if (flash_fails || (fail_after == 0)) {
-        return false;
-    }
-    if (fail_after > 0) {
-        fail_after--;
-    }
     if ((address > FLASH_BYTES) || (length > (FLASH_BYTES - address))) {
         printf("FAIL a write of %u octets at 0x%X, past the codeplug\n", (unsigned)length, (unsigned)address);
         exit(1);
     }
-    memcpy(&flash[address], data, length);
-    return true;
 }
-
-void flash_batch_start(void) { batch_depth++; }
-bool flash_batch_end(void)
-{
-    batch_depth--;
-    return !flash_fails && (fail_after != 0);
-}
-void power_off_save_register(void (*save)(void)) { power_off_save = save; }
-void vPortEnterCritical(void) {}
-void vPortExitCritical(void) {}
 
 static void erase(void)
 {
-    memset(flash, 0xFF, sizeof(flash));
-    flash_fails = false;
-    fail_after = -1;
+    fw_erase();
+    flash = fw_at(0);
+    fw_on_write = in_codeplug;
 }
 
 static void put(uint32_t address, const void *data, uint32_t length)
 {
-    memcpy(&flash[address], data, length);
+    fw_put(address, data, length);
 }
 
 static void snapshot(void)
 {
-    memcpy(before, flash, sizeof(flash));
+    memcpy(before, flash, FLASH_BYTES);
 }
 
 // Every byte changed since snapshot() inside [from, from + length) (several ranges: pairs, ended by length 0)
@@ -130,7 +99,7 @@ static void expect_changes_within(const char *label, ...)
 
 static void expect_unchanged(const char *label)
 {
-    check(memcmp(before, flash, sizeof(flash)) == 0, "%s: the flash changed", label);
+    check(memcmp(before, flash, FLASH_BYTES) == 0, "%s: the flash changed", label);
 }
 
 /* The layout (OpenGD77 codeplug, DM-32 build): the "flash" part from 128 KB */
@@ -266,8 +235,7 @@ static void blank(void)
     }
     // power off with nothing changed: nothing written
     snapshot();
-    check(power_off_save != NULL, "no power off save registered");
-    power_off_save();
+    check(fw_power_off() > 0, "no power off save registered");
     expect_unchanged("power off without a change");
 }
 
@@ -344,9 +312,9 @@ static void zones16(void)
     check(codeplug_get_zone(3, &zone) && zone.channel_count == 3 && zone.channels[2] == 5 &&
               memcmp(zone.name, "Zone H", 6) == 0,
           "place 7 append not read back");
-    flash_fails = true;
+    fw_fails = true;
     check(!codeplug_add_channel_to_zone(0, 2), "an append reported done when the flash failed");
-    flash_fails = false;
+    fw_fails = false;
 }
 
 // 80 channels a zone (OpenGD77 format, 176 octets): told by the high byte of a channel number at 0x806F
@@ -477,9 +445,9 @@ static void channels(void)
     check(codeplug_get_channel(401, &r) && r.mode == CODEPLUG_MODE_DMR && r.sql == 21 && r.rx_tone == 0xC123 &&
               r.tx_tone == 1000,
           "a digital record: mode %d sql %d tones %04x %u", r.mode, r.sql, r.rx_tone, r.tx_tone);
-    flash_fails = true;
+    fw_fails = true;
     check(!codeplug_get_channel(1, &r) && !codeplug_write_channel(1, &c), "a failed flash read reported");
-    flash_fails = false;
+    fw_fails = false;
 }
 
 // A new channel: the first free number in any bank, its bit set in its bank's table; nothing else touched
@@ -534,10 +502,10 @@ static void new_channel(void)
     erase();
     clear_tables();
     codeplug_init();
-    fail_after = 1; // the record is written, its bit is not
+    fw_fail_after = 1; // the record is written, its bit is not
     check(codeplug_write_new_channel(&c) == 0, "a channel without its table bit given a number");
     check(!codeplug_channel_in_use(1) && codeplug_channel_count() == 0, "a failed save counted");
-    fail_after = -1;
+    fw_fail_after = -1;
 }
 
 // The VFOs: A and B side by side after channel 128's bank; erased or invalid ones read as 144 MHz FM
@@ -593,9 +561,9 @@ static void vfo(void)
     c.tx_freq = 60000000;
     codeplug_write_vfo(CODEPLUG_VFO_A, &c);
     check(codeplug_read_vfo(CODEPLUG_VFO_A, &r) && r.tx_freq == 14400000, "an invalid VFO tx frequency kept");
-    flash_fails = true;
+    fw_fails = true;
     check(!codeplug_read_vfo(CODEPLUG_VFO_A, &r) && r.rx_freq == 14400000, "a failed read not the default");
-    flash_fails = false;
+    fw_fails = false;
 
     // the frequencies the radio has: the aviation band receive only, gaps between the bands
     static const struct {
@@ -628,7 +596,7 @@ static void power_all(void)
     codeplug_init();
     snapshot();
     check(codeplug_set_all_power(7) == 6, "not 6 channels");
-    check(batch_depth == 0, "the batch not ended");
+    check(fw_batch_depth == 0, "the batch not ended");
     CHANGES_WITHIN("power", channel_at(1) + POWER_OFFSET, (uint32_t)1, channel_at(77) + POWER_OFFSET, (uint32_t)1,
                    channel_at(128) + POWER_OFFSET, (uint32_t)1, channel_at(129) + POWER_OFFSET, (uint32_t)1,
                    channel_at(500) + POWER_OFFSET, (uint32_t)1, channel_at(1024) + POWER_OFFSET, (uint32_t)1,
@@ -639,10 +607,10 @@ static void power_all(void)
     }
     check(flash[VFO_A + POWER_OFFSET] == 7 && flash[VFO_A + CHANNEL_SIZE + POWER_OFFSET] == 7, "VFO power not set");
     check(flash[channel_at(2) + POWER_OFFSET] != 7, "a deleted channel's power set");
-    fail_after = 2;
+    fw_fail_after = 2;
     check(codeplug_set_all_power(3) == -1, "a failed write not reported");
-    fail_after = -1;
-    check(batch_depth == 0, "the batch not ended after a failure");
+    fw_fail_after = -1;
+    check(fw_batch_depth == 0, "the batch not ended after a failure");
 }
 
 static void put_contact(int index, const char *name, uint32_t id_bcd, uint8_t type, uint8_t ts)
@@ -749,20 +717,20 @@ static void contacts(void)
     check(!codeplug_save_contact(0, &c) && !codeplug_save_contact(1025, &c) && !codeplug_delete_contact(0),
           "a contact out of range saved");
     expect_unchanged("contact out of range");
-    flash_fails = true;
+    fw_fails = true;
     int before_count = codeplug_contact_count(-1);
     check(!codeplug_save_contact(7, &c) && codeplug_contact_count(-1) == before_count,
           "a failed save counted or reported");
-    flash_fails = false;
+    fw_fails = false;
     // read back after a restart
     codeplug_init();
     check(codeplug_contact_count(CODEPLUG_CALL_PRIVATE) == 3 && codeplug_contact_count(CODEPLUG_CALL_GROUP) == 2 &&
               codeplug_contact_count(CODEPLUG_CALL_ALL) == 1,
           "the counts after a restart");
     // the contact table unreadable: all free
-    flash_fails = true;
+    fw_fails = true;
     codeplug_contacts_init();
-    flash_fails = false;
+    fw_fails = false;
     check(codeplug_contact_count(-1) == 0, "an unreadable flash gave contacts");
 }
 
@@ -819,9 +787,9 @@ static void lists(void)
               codeplug_contact_in_rx_group(77),
           "a member not found in its group");
     check(!codeplug_contact_in_rx_group(2) && !codeplug_contact_in_rx_group(132), "a contact found in no group");
-    flash_fails = true;
+    fw_fails = true;
     codeplug_contacts_init();
-    flash_fails = false;
+    fw_fails = false;
     check(!codeplug_get_rx_group(1, &g) && codeplug_dtmf_contact_count() == 0, "an unreadable flash gave lists");
 }
 
@@ -853,27 +821,27 @@ static void last_used(void)
     codeplug_set_last_used_channel(5, -1);
     codeplug_set_last_used_channel(-1, 300);
     codeplug_set_last_used_channel(-1, 0);
-    power_off_save();
+    fw_power_off();
     expect_unchanged("the same values set again");
     codeplug_set_last_used_channel(5, 200);
     codeplug_set_last_used_channel(99, 7); // the last place
     codeplug_set_last_used_channel(-1, 1);
     expect_unchanged("written before power off");
-    power_off_save();
+    fw_power_off();
     CHANGES_WITHIN("power off", (uint32_t)LAST_USED, (uint32_t)sizeof(table));
     check(flash[LAST_USED + 4 + 5] == 200 && flash[LAST_USED + 4 + 67] == 7 && flash[LAST_USED + 4 + 68] == 0 &&
               flash[LAST_USED + 4 + 69] == 0,
           "the table written wrong");
     snapshot();
-    power_off_save();
+    fw_power_off();
     expect_unchanged("written twice");
     // a write that fails is tried again at the next power off
     codeplug_set_last_used_channel(6, 1);
-    flash_fails = true;
-    power_off_save();
-    flash_fails = false;
+    fw_fails = true;
+    fw_power_off();
+    fw_fails = false;
     snapshot();
-    power_off_save();
+    fw_power_off();
     check(flash[LAST_USED + 4 + 6] == 1, "a failed save not tried again");
     // All channels on a channel not in use: channel 1
     flash[LAST_USED + 4 + 68] = (uint8_t)(998 & 0xFF);
@@ -928,9 +896,9 @@ static void misc(void)
         check(codeplug_get_aprs_config((int)i + 1, &a) == aprs[i].valid, "APRS config %u", (unsigned)i + 1);
     }
     check(!codeplug_get_aprs_config(0, &a) && !codeplug_get_aprs_config(9, &a), "APRS config out of range");
-    flash_fails = true;
+    fw_fails = true;
     check(!codeplug_get_aprs_config(1, &a), "an unreadable APRS config valid");
-    flash_fails = false;
+    fw_fails = false;
 
     static const uint8_t order[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_AM, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB,
                                     CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17,
@@ -961,10 +929,10 @@ static void misc(void)
               "DTMF durations case %u: %u %u %u %u %u", (unsigned)i, d.first_digit_delay, d.first_duration,
               d.other_duration, d.rate, d.tail);
     }
-    flash_fails = true;
+    fw_fails = true;
     codeplug_dtmf_durations_t d;
     codeplug_get_dtmf_durations(&d);
-    flash_fails = false;
+    fw_fails = false;
     check(d.rate == 5 && d.tail == 0 && d.first_digit_delay == 0, "unreadable DTMF durations");
 
     // the 80 channel format told only by a channel number's high byte (0 - 4)
@@ -994,6 +962,8 @@ int main(int argc, char **argv)
     }
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
         if (strcmp(argv[1], scenarios[i].name) == 0) {
+            flash = fw_at(0);
+            fw_on_write = in_codeplug;
             scenarios[i].run();
             return failures ? 1 : 0;
         }

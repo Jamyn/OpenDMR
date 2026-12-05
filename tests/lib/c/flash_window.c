@@ -13,6 +13,7 @@ bool fw_fails;
 int fw_fail_after = -1;
 int fw_refused, fw_writes;
 unsigned fw_stray_reads, fw_empty_reads;
+int fw_batch_depth;
 bool fw_quiet;
 void (*fw_on_write)(uint32_t address, uint32_t length);
 
@@ -134,11 +135,15 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
     return true;
 }
 
-void flash_batch_start(void) {}
+void flash_batch_start(void)
+{
+    fw_batch_depth++;
+}
 
 // flash.c programs the batch's last sector here: an injected failure shows here too
 bool flash_batch_end(void)
 {
+    fw_batch_depth--;
     return !fw_fails && (fw_fail_after != 0);
 }
 

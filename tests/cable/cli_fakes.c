@@ -417,14 +417,15 @@ long cli_strtol32(const char *word, char **end, int base)
 // As strtoul(): a minus sign negates the value in the type's width; ERANGE when the digits pass 32 bits
 unsigned long cli_strtoul32(const char *word, char **end, int base)
 {
-    char *stop;
+    char *stop = (char *)word; // a base strtoull() refuses may leave it unset
     int before = errno;
 
     errno = 0;
     unsigned long long v = strtoull(word, &stop, base);
-    bool over = (errno == ERANGE); // past 64 bits
+    int error = errno;
+    bool over = (error == ERANGE); // past 64 bits
 
-    errno = before;
+    errno = (error == EINVAL) ? EINVAL : before; // an invalid base: as strtoul() says it
 
     if (end) {
         *end = stop;

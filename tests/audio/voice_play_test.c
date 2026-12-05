@@ -690,6 +690,7 @@ static void vp_tail(void)
     on_tick = feed_realtime;
     run(500);
     on_tick = NULL;
+    check("the voice written whole, its last blocks as fed", voice_in_order(0, 10, 0));
     long played = last_voice_played();
     long amp_off = when(SW_DMR_AUDIO, false, t0);
     char line[120];
@@ -716,9 +717,16 @@ static void vp_tail(void)
     }
     voice_play_beep_end();
     run(100);
+    int whole = 0;
     for (int b = 0; b < out_n / 16; b++) {
+        bool beep = true;
+        for (int i = 0; i < 16; i++) {
+            beep = beep && (out[b * 16 + i] == 3000);
+        }
+        whole += beep;
         last = (out[b * 16] == 3000) ? b : last;
     }
+    check_int("the beep written whole: its 20 blocks, the last ones too", whole, 20);
     played = (last < 0) ? -1 : played_t[last];
     amp_off = when(SW_BEEP_AMP, false, t1);
     snprintf(line, sizeof(line), "the beep's last block played before its amplifier off: it plays from %ld for 2 ms, off at %ld", played,

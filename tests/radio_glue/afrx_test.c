@@ -262,19 +262,33 @@ void modem_set_mod_scale(uint32_t scale)
 void sound_mic_start(void) { note("mic_start"); }
 void soundStopMicCapture(void) { note("mic_stop"); }
 volatile uint32_t p25_phy_tx_underrun;
-// The transmit FIFO (p25_phy.c), its level in dibits: the transmit timeslot interrupt takes a whole block (144 dibits,
-// TX_BLOCK_DIBITS) every 30 ms into the modem's other half, which sends it during the next 30 ms
+// The transmit FIFO (p25_phy.c), its level in dibits: the transmit timeslot interrupt every 30 ms takes a whole block
+// (144 dibits, TX_BLOCK_DIBITS) into the modem's other half, which sends it during the next 30 ms; one that finds less
+// than a block sends zeros and counts an underrun (p25_phy.c next_block()). Interrupts from the fill to tx_end().
 #define TX_BLOCK_DIBITS (P25_PHY_BLOCK_BYTES * 4)
 #define ISR_US          30000
 #define ISR_PHASE_US    7000 // the first interrupt after the fill
-static uint32_t fifo_filled, fifo_filled_us;
-static uint32_t isr_at(uint32_t k) { return fifo_filled_us + ISR_PHASE_US + k * ISR_US; } // the k-th, from 0
-static bool fifo_stuck; // the modem no longer takes blocks (underruns)
+static uint32_t fifo_level, fifo_filled_us, isr_next;
+static bool fifo_keyed;
 static uint32_t tx_end_us;
+static uint32_t isr_at(uint32_t k) { return fifo_filled_us + ISR_PHASE_US + k * ISR_US; } // the k-th, from 0
+static void isr_run(void)
+{
+    while (fifo_keyed && (isr_at(isr_next) <= now_us)) {
+        if (fifo_level >= TX_BLOCK_DIBITS) {
+            fifo_level -= TX_BLOCK_DIBITS;
+        } else {
+            p25_phy_tx_underrun++;
+        }
+        isr_next++;
+    }
+}
 static void fifo_fill(uint32_t dibits)
 {
-    fifo_filled = dibits;
+    fifo_level = dibits;
     fifo_filled_us = now_us;
+    isr_next = 0;
+    fifo_keyed = true;
 }
 static int key_result;
 static bool key_low_power;
@@ -294,16 +308,13 @@ int p25_phy_tx_begin_at(bool low_power, uint32_t at)
 void p25_phy_tx_pad(void) { note("tx_pad"); }
 uint32_t p25_phy_tx_level(void)
 {
-    if (fifo_stuck) {
-        p25_phy_tx_underrun++;
-        return fifo_filled;
-    }
-    uint32_t taken = (now_us < isr_at(0)) ? 0 : (now_us - isr_at(0)) / ISR_US + 1;
-    uint32_t out = taken * TX_BLOCK_DIBITS;
-    return (out >= fifo_filled) ? 0 : fifo_filled - out;
+    isr_run();
+    return fifo_level;
 }
 void p25_phy_tx_end(void)
 {
+    isr_run();
+    fifo_keyed = false;
     note("tx_end");
     tx_end_us = now_us;
 }
@@ -564,7 +575,8 @@ static void a_fifo(void)
     fifo_fill(TX_BLOCK_DIBITS * 20);
     p25_phy_tx_underrun = 2;
     log_text[0] = 0;
-    check_int("finished: its underruns", afrx_fifo_finish(true), 2);
+    // the 2 before, and the two interrupts in the 60 ms wait that find the FIFO empty
+    check_int("finished: its underruns", afrx_fifo_finish(true), 4);
     check("finished: padded, sent out, the transmitter off", logged("tx_pad tx_end scale_one mic_stop"));
     // under a block left once the 20th interrupt took the last one into the modem; the transmitter off 60 ms after
     // that (+ the 5 ms poll that saw it)
@@ -575,12 +587,12 @@ static void a_fifo(void)
     check(line, (tx_end_us >= drained_us + 60000) && (tx_end_us <= drained_us + 66000));
     check_int("finished: the deviation as calibrated", mod_scale, MODEM_MOD_SCALE_ONE);
 
+    // the stream broken down already (10 underruns): not waited for, the blocks left not sent
     fifo_fill(TX_BLOCK_DIBITS * 20);
-    fifo_stuck = true;
-    p25_phy_tx_underrun = 0;
+    p25_phy_tx_underrun = 10;
     uint32_t t0 = now_us;
-    check("the modem taking nothing: given up at 10 underruns", afrx_fifo_finish(true) >= 10);
-    check("the modem taking nothing: not stuck", now_us - t0 < 200000);
+    check("10 underruns already: given up", afrx_fifo_finish(true) >= 10);
+    check("10 underruns already: the FIFO not waited for, 60 ms only", now_us - t0 < 61000);
 
     log_text[0] = 0;
     check_int("never keyed: nothing to send", afrx_fifo_finish(false), 0);

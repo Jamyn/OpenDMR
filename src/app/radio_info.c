@@ -190,6 +190,7 @@ static bool set_entry(void)
         }
         settings.location_lat = ((uint32_t)lat_deg << 23) + ((uint32_t)value_of(2, 4) * 10) + (south ? LOCATION_SOUTH : 0);
         settings.location_lon = ((uint32_t)lon_deg << 23) + ((uint32_t)value_of(9, 4) * 10) + (west ? LOCATION_SOUTH : 0);
+        settings_changed(); // kept over power off
         settings_save_if_changed();
         return true;
     }

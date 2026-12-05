@@ -1,0 +1,60 @@
+"""The cable command line (src/app/cli.c, cli_ui.c, cli_radio.c, cli_debug.c; docs/cli.md): each 'D' 't' line as the
+cable link hands it over, its whole reply, and what it did: the UI events posted, the VFO or channel set (in the UI
+task's turn, never later), the radio's requests, the options saved, memory, the chips' registers, the flash. The
+codeplug, its text and the English texts are the firmware's own; the rest is faked in tests/cable/cli_fakes.c. The C
+test is tests/cable/cli_test.c."""
+import pytest
+
+from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run as run_known
+
+CLI = CProgram(
+    'cli',
+    sources=('tests/cable/cli_test.c', 'tests/cable/cli_fakes.c', 'tests/cable/cli_low_memory.c',
+             'src/app/cli.c', 'src/app/cli_ui.c', 'src/app/cli_radio.c', 'src/app/cli_debug.c',
+             'src/services/codeplug.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
+             'tests/codeplug/flash_stub.c'),
+    includes=('tests/cable', 'tests/codeplug', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
+              'src/graphics', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',
+              'src/freertos/portable/CK803'),
+    # cli_debug.c: a 32-bit address cast to a pointer (the radio's); clang: the CK803 port's inline asm, never run here
+    flags=('-Wno-int-to-pointer-cast', '-Wno-asm-operand-widths'),
+)
+
+SCENARIOS = (
+    # the line, its words and numbers, help, version, the state groups
+    'framing', 'numbers', 'help', 'version', 'state_groups', 'state_ui', 'state_channel_vfo', 'state_channel_memory',
+    'state_dual', 'state_radio', 'state_aprs_sms',
+    # keys, the knob, the PTT, a redraw, a notice; set and dual through the UI task
+    'key_names', 'key_kinds', 'key_busy', 'ptt', 'redraw', 'notice', 'set_vfo', 'set_refusals', 'set_channel',
+    'set_not_home', 'set_vfo_named', 'dual',
+    # the radio's: APRS, text messages, a data burst; the debug ones
+    'aprs', 'sms', 'data', 'mem', 'call', 'fd_read', 'fm', 'flash_write',
+)
+
+
+# Firmware faults these scenarios show, each a strict xfail met only by its own checks failing
+FAULTS = [
+    fault('decimal_leading_zero',
+          'cli.c cli_number(): strtol() base 0 reads a word with a leading 0 as octal, where docs/cli.md and cli.h '
+          'say decimal or 0x hex: knob 010 turns 8 steps, set sql=09 is error: 09',
+          'knob_decimal', 'sql_decimal'),
+    fault('set_nac_word',
+          'cli_ui.c parse_set(): the NAC word is copied after "0x" into a 12 octet buffer, so only its first 9 '
+          'characters are read: set mode=P25 nac=000000001zz replies ok and sets NAC 001',
+          'nac_long_word'),
+    fault('sms_utf8',
+          'cli_radio.c run_sms_send(): the text is joined into a 200 octet buffer, so a message of 70 three-octet '
+          'characters (sms.h SMS_CHARS: up to 140) reaches sms_send() cut to 199 octets, in the middle of a '
+          'character',
+          'utf8_text'),
+    fault('fd_read_all',
+          'cli.c vput(): a reply longer than the cable buffer is cut without an error: fd read 0 256 (FIRST 0, '
+          'COUNT up to 0x100 accepted by cli_debug.c run_fd_read()) ends after 191 lines with a partial "bf="',
+          'fd_read_all'),
+]
+
+
+@pytest.mark.parametrize('scenario,checks', plain(SCENARIOS) + FAULTS)
+def test_cli(check_c, scenario, checks):
+    run_known(check_c, CLI, scenario, checks)

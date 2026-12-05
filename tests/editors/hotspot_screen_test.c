@@ -5,15 +5,16 @@
 #include "harness.h"
 #include "screens_fakes.h"
 
+#include "cps_screen.h"
 #include "hotspot_screen.h"
 #include "list_screen.h"
 #include "menus.h"
 #include "settings.h"
 
-// As main.c screen_hooks() (not secured): the hotspot's screen over all others
+// As main.c screen_hooks() (not secured): the hotspot's screen, then the CPS's, over all others
 static bool app_hooks(const ui_event_t *ev)
 {
-    return hotspot_screen_hook(ev);
+    return hotspot_screen_hook(ev) || cps_screen_hook(ev);
 }
 
 static void start(void)
@@ -229,6 +230,33 @@ static void hs_ended(void)
     check("ended: not shown again", ui_top_screen() == &list_screen);
 }
 
+// A CPS read while the hotspot runs (manual 13: "The CPS works while the hotspot runs"), then calls through the
+// hotspot; MMDVMHost silent for 20 s: the hotspot ends, home again
+static void hs_after_cps(void)
+{
+    open_hotspot();
+    host_set_up();
+    cps_screen_transfer(1, 0x8030, 1024, false); // the zones (cable_link.c CPS_ACCESS_FLASH)
+    ui_event_t cps = {.type = UI_EVENT_DATA, .what = ui_unit_data_posted()};
+    beep = ui_unit_event(&cps);
+    check("the CPS screen over the hotspot's", (ui_top_screen() == &cps_screen) && (ui_unit_depth() == 3));
+    cps_screen_close();
+    cps.what = ui_unit_data_posted();
+    beep = ui_unit_event(&cps);
+    timer();
+    check("the CPS closed: the hotspot screen again", on_hotspot() && (ui_unit_depth() == 2));
+
+    fake_hotspot.show = HOTSPOT_SHOW_RX; // a call through the hotspot
+    hotspot_event();
+    check("a call: one hotspot screen", ui_unit_depth() == 2);
+    fake_hotspot_running = false;
+    fake_hotspot_wanted = false;
+    hotspot_event();
+    tap(UI_KEY_RED);
+    hold(UI_KEY_RED);
+    check("ended: home", ui_unit_depth() == 1);
+}
+
 const scenario_t hotspot_screen_scenarios[] = {
     {"hs_start", hs_start},
     {"hs_waiting", hs_waiting},
@@ -239,5 +267,6 @@ const scenario_t hotspot_screen_scenarios[] = {
     {"hs_keys_mmdvm", hs_keys_mmdvm},
     {"hs_bluedv_back", hs_bluedv_back},
     {"hs_ended", hs_ended},
+    {"hs_after_cps", hs_after_cps},
     {NULL, NULL},
 };

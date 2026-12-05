@@ -206,7 +206,7 @@ static void cps_close(void)
     timer();
     check("then back on the main menu", (ui_top_screen() == &list_screen) && (ui_unit_depth() == 2));
     screen();
-    check("the menu drawn again", screen_has("Menu") || (screen_title()[0] != '\0'));
+    check("the menu drawn again", screen_has("Menu"));
 
     // A second read: the screen again
     request(AREA_FLASH, CONTACTS, 1024, false);

@@ -312,9 +312,9 @@ CPS_SCREEN_BUGS = (
           "addresses without the 0x20000 it adds on the DM-32 (dmr_ids.c LOCATION_1, cable_link.c DMR_IDS_AREA_1: "
           "0x50000): the database's first octets show 50 %, three quarters into it shows Codeplug",
           "the database's start: 0%", 'three quarters in: DMR ID database'),
-    fault('cps_over_hotspot', 'hotspot_screen.c leave(): covered by the CPS screen, the hotspot screen counts as gone, '
-          "so the hotspot's next event during a CPS read pushes it again over the CPS screen; after the CPS's close and "
-          "the hotspot's end the radio stays on the CPS screen (Reading), the right key doing nothing",
+    fault('cps_over_hotspot', "hotspot_screen.c leave() / enter(): a hotspot event during a CPS read pushes the "
+          "hotspot screen again over the CPS screen; after the CPS's close and the hotspot's end the radio stays on the "
+          'CPS screen (Reading), the right key doing nothing',
           'a hotspot event: the hotspot screen not pushed again', 'both ended: home again'),
 )
 
@@ -327,6 +327,10 @@ def test_cps_screen(check_c, scenario, checks):
 HOTSPOT_SCREEN = ('hs_start', 'hs_waiting', 'hs_idle', 'hs_rx_call', 'hs_tx_call', 'hs_keys_mmdvm', 'hs_bluedv_back',
                   'hs_ended')
 HOTSPOT_SCREEN_BUGS = (
+    fault('hs_after_cps', "hotspot_screen.c leave() / enter(): after a CPS read over the hotspot screen, the "
+          "hotspot's next event (a call) pushes a second hotspot screen; when the hotspot ends one goes and the radio "
+          'stays on the other (the last call), the right key doing nothing',
+          'a call: one hotspot screen', 'ended: home'),
     fault('hs_settings_power', "hotspot_screen.c draw(): with MMDVMHost's RF level at 100 % (255, hotspot.h "
           "power_level -1) the hotspot transmits at the settings' power (hotspot.c), and the screen shows no power",
           "the settings' power: 5W"),

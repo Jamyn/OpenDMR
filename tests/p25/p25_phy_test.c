@@ -10,8 +10,9 @@
  *   p25 submodule's receiver (p25_rx_dibit()) and IMBE decoder;
  * - the FM recording (nxdn/README.md): 8 kHz, 16 bit big endian, two halves of 256 samples from 0x160004E0, FM_ADDR_SW
  *   naming the half last finished (2: the second, at +512, as p25_phy.c reads it; the documents give no values).
- * The model cannot see a register write as it happens: SYS_SOFT_RSTN bit 1 is cleared where a reset is due and must
- * be found set again with the other bits as they were.
+ * Each register access gets a fresh copy of the registers (p25_phy_unit.c): the writes are seen in their order, so
+ * the reset pulse (SYS_SOFT_RSTN bit 1 low, then high) and the receive timing reset (0x800000, then 0x41) are required;
+ * a value written that was there already is not seen. While interrupts are off the clock stands still (docs/p25.md 2).
  *
  * p25_phy_test <scenario>: FAIL lines, then END <failures>.
  */
@@ -58,8 +59,55 @@ extern volatile uint32_t afrec_early_checks, afrec_early_mismatch;
 #define SYS_PHY_RX      0x800
 #define PHY_RESET_BIT   0x02
 
-volatile uint32_t modem_regs[0x600 / 4];
-#define R(off) modem_regs[(off) / 4]
+#define REG_WORDS (0x600 / 4)
+#define VIEWS     8
+static volatile uint32_t regs[REG_WORDS]; // the registers
+static volatile uint32_t views[VIEWS][REG_WORDS];
+static uint32_t view_base[VIEWS][REG_WORDS];
+static uint8_t view_age[VIEWS]; // flushes since handed out: a store may come after the next access (*a = *b)
+static unsigned view_next;
+
+static void reg_written(uint32_t off, uint32_t value);
+
+// the stores into the copies handed out, in their order, into the registers
+static void regs_flush(void)
+{
+    for (unsigned j = 0; j < VIEWS; j++) {
+        unsigned i = (view_next + j) % VIEWS; // the oldest first
+        if (view_age[i] >= 3) {
+            continue;
+        }
+        view_age[i]++;
+        for (unsigned w = 0; w < REG_WORDS; w++) {
+            if (views[i][w] != view_base[i][w]) {
+                view_base[i][w] = views[i][w];
+                regs[w] = views[i][w];
+                reg_written(w * 4, views[i][w]);
+            }
+        }
+    }
+}
+
+// MODEM_REG_BASE for p25_phy.c (p25_phy_unit.c): each access a fresh copy of the registers
+uintptr_t modem_reg_access(void)
+{
+    regs_flush();
+    unsigned i = view_next;
+    view_next = (view_next + 1) % VIEWS;
+    for (unsigned w = 0; w < REG_WORDS; w++) {
+        views[i][w] = regs[w];
+        view_base[i][w] = regs[w];
+    }
+    view_age[i] = 0;
+    return (uintptr_t)views[i];
+}
+
+static volatile uint32_t *reg_ptr(uint32_t off)
+{
+    regs_flush();
+    return &regs[off / 4];
+}
+#define R(off) (*reg_ptr(off))
 
 #define RAM_BASE   0x16000000u
 #define RAM        ((volatile uint8_t *)(uintptr_t)RAM_BASE)
@@ -89,10 +137,10 @@ static void check(const char *what, bool ok)
     }
 }
 
-static void check_int(const char *what, long got, long want)
+static void check_int(const char *what, int64_t got, int64_t want)
 {
     if (got != want) {
-        printf("FAIL %s: is %ld, expected %ld\n", what, got, want);
+        printf("FAIL %s: is %lld, expected %lld\n", what, (long long)got, (long long)want);
         failures++;
     }
 }
@@ -116,7 +164,7 @@ static void check_regs_dmr(const char *when)
 
     for (unsigned i = 0; i < sizeof(dmr_regs) / sizeof(dmr_regs[0]); i++) {
         snprintf(line, sizeof(line), "%s: register 0x%03X back to the DMR channel's", when, (unsigned)dmr_regs[i].off);
-        check_int(line, (long)R(dmr_regs[i].off), (long)dmr_regs[i].value);
+        check_int(line, (int64_t)R(dmr_regs[i].off), (int64_t)dmr_regs[i].value);
     }
 }
 
@@ -186,15 +234,29 @@ static void advance(uint64_t us)
     }
 }
 
+static int critical;      // interrupts off: the clock stands still (docs/p25.md 2: 6)
+static unsigned stalled;  // clock reads since
+
+static void clock_read(uint64_t us)
+{
+    if (!critical) {
+        advance(us);
+    } else if (++stalled > 100000) {
+        printf("FAIL the clock read 100000 times with interrupts off: it stands still there, a wait never ends\n");
+        failures++;
+        finish();
+    }
+}
+
 uint32_t systime_get_us(void)
 {
-    advance(1);
+    clock_read(1);
     return (uint32_t)now_us;
 }
 
 uint32_t systime_get_ms(void)
 {
-    advance(20);
+    clock_read(20);
     return (uint32_t)(now_us / 1000);
 }
 
@@ -220,8 +282,13 @@ static int rf_on_calls, rf_off_calls;
 static bool rf_low;
 static uint64_t rf_on_at, rf_off_at;
 static uint32_t fifo_max;      // the most the transmit FIFO held at a task's delay (p25_phy.c TX_FIFO: 4096)
-static uint32_t soft_other;    // SYS_SOFT_RSTN's other bits at the critical section's start
-static int critical;
+static bool rst_low;           // SYS_SOFT_RSTN bit 1 written low, not yet high again
+static int resets;             // physical layer resets (the pulse)
+static int reset_bits_changed; // ... that wrote SYS_SOFT_RSTN's other bits
+static int resets_at_rf_on, resets_at_tx_off;
+static bool rx_timing_reset;   // LAYER2_TXRX_CTRL 0x800000 written, 0x41 to follow
+static bool rx_armed;          // receiving, waiting for a sync: blocks come
+static int rx_arms;
 
 static bool sending(void)
 {
@@ -265,6 +332,10 @@ static void run_until(uint64_t t)
 
 static void tx_model_reset(void)
 {
+    for (int i = 0; i < 2 * SEND_HALF; i++) {
+        RAM[i] = 0xA5; // what an earlier transmission left
+    }
+    rst_low = false;
     memset(&tx, 0, sizeof(tx));
     fifo_max = 0;
     air_n = 0;
@@ -290,27 +361,58 @@ TickType_t xTaskGetTickCount(void)
     return (TickType_t)(now_us / 1000);
 }
 
+// A register write as the modem takes it
+static void reg_written(uint32_t off, uint32_t value)
+{
+    if (off == REG_SOFT_RSTN) {
+        reset_bits_changed += ((value & ~PHY_RESET_BIT) != SOFT_RSTN_OTHER);
+        if (!(value & PHY_RESET_BIT)) {
+            rst_low = true;
+        } else if (rst_low) { // the physical layer reset: the send timer from the start
+            rst_low = false;
+            resets++;
+            tx.origin = now_us;
+        }
+    } else if (off == REG_L2_TXRX) {
+        if (value == 0x800000) {
+            rx_timing_reset = true;
+        } else if (value == 0x41) {
+            rx_armed = rx_timing_reset; // docs/p25.md 1: 0x800000, then 0x41: waiting for a sync
+            rx_arms += rx_timing_reset;
+            rx_timing_reset = false;
+        } else {
+            rx_armed = rx_timing_reset = false;
+        }
+        if ((value == 0x81) && !tx.on && (regs[REG_WORK_MODE / 4] == 0x02) && (regs[REG_L2_CONTROL / 4] == 0x82)) {
+            // the send enabled (docs/p25.md 2: 5): the first block in both halves before, half 0 read first
+            bool both = true;
+            for (int i = 0; i < SEND_HALF; i++) {
+                both = both && (RAM[i] == RAM[SEND_HALF + i]);
+            }
+            check("the send enabled with the first block in both halves (docs/p25.md 2: 5)", both);
+            phy_resets_tx = resets - resets_at_rf_on;
+            tx.on = true;
+            tx.enable = now_us;
+            tx.k = (((now_us - tx.origin) * 144) + 29999) / 30000;
+            tx.n = 0;
+        } else if ((value != 0x81) && tx.on) {
+            tx.on = false;
+            resets_at_tx_off = resets;
+        }
+    }
+}
+
 void vPortEnterCritical(void)
 {
+    regs_flush();
     critical++;
-    soft_other = R(REG_SOFT_RSTN) & ~PHY_RESET_BIT;
-    R(REG_SOFT_RSTN) = soft_other; // the reset due in here sets it again
 }
 
 void vPortExitCritical(void)
 {
+    regs_flush();
     critical--;
-    if ((R(REG_SOFT_RSTN) & PHY_RESET_BIT) && ((R(REG_SOFT_RSTN) & ~PHY_RESET_BIT) == soft_other)) {
-        tx.origin = now_us; // the reading timer from the start
-        phy_resets_tx++;
-    }
-    R(REG_SOFT_RSTN) &= ~PHY_RESET_BIT; // the next reset due: at the end of the send
-    if (sending() && !tx.on) {
-        tx.on = true;
-        tx.enable = now_us;
-        tx.k = (((now_us - tx.origin) * 144) + 29999) / 30000;
-        tx.n = 0;
-    }
+    stalled = 0;
 }
 
 void radio_phy_tx(bool on, bool low_power)
@@ -321,6 +423,8 @@ void radio_phy_tx(bool on, bool low_power)
         rf_on_calls++;
         rf_low = low_power;
         rf_on_at = now_us;
+        regs_flush();
+        resets_at_rf_on = resets;
         // the last transmission's timer still runs: its interrupts come during the set up (p25_phy.c)
         p25_phy_tx_isr();
         p25_phy_tx_isr();
@@ -328,12 +432,8 @@ void radio_phy_tx(bool on, bool low_power)
     } else {
         rf_off_calls++;
         rf_off_at = now_us;
-        run_until(now_us);
-        tx.on = false;
-        if (R(REG_SOFT_RSTN) & PHY_RESET_BIT) {
-            reset_after_send++;
-            tx.origin = now_us;
-        }
+        regs_flush();
+        reset_after_send += (resets > resets_at_tx_off) && !tx.on;
     }
 }
 
@@ -389,6 +489,20 @@ static void run_task(void)
     }
 }
 
+/* The test call's IMBE frame n as the PC side checks the radio's (tools/debug/p25_phy.py tx_frame()): Marsaglia's
+   xorshift32 (13, 17, 5) from 0x25 + n * 0x9E3779B9, a bit the low bit of each step */
+static void ref_frame(uint32_t n, uint8_t u88[88])
+{
+    uint32_t x = 0x25u + (n * 0x9E3779B9u);
+
+    for (int i = 0; i < 88; i++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        u88[i] = (uint8_t)(x & 1);
+    }
+}
+
 /* ---- the air: decoded with the p25 submodule's receiver ---- */
 
 typedef struct {
@@ -420,7 +534,7 @@ static void decode_air(void)
 }
 
 // The test call of p25_phy_tx_test() (p25_phy.h): HDU, LDU1 / LDU2 pairs, TDU; NAC 0x293, group call TG 1 from 1234567,
-// the IMBE frames p25_phy_tx_frame(k * 9 + f); clean (no bit corrected anywhere). Returns the LDUs.
+// the IMBE frames tx_frame(k * 9 + f) of tools/debug/p25_phy.py; clean (no bit corrected anywhere). Returns the LDUs.
 static int check_test_call(const char *what)
 {
     char line[200];
@@ -463,7 +577,7 @@ static int check_test_call(const char *what)
             imbe_errors err;
 
             imbe_decode_frame(f->imbe[j], got, &err);
-            p25_phy_tx_frame((uint32_t)((k * 9) + j), want);
+            ref_frame((uint32_t)((k * 9) + j), want);
             frames_ok = frames_ok && !memcmp(got, want, sizeof(got)) && (err.etotal == 0) && !err.bad;
         }
         ldus++;
@@ -478,7 +592,7 @@ static int check_test_call(const char *what)
     check(line, lc_ok);
     snprintf(line, sizeof(line), "%s: low speed data counts the LDUs", what);
     check(line, lsd_ok);
-    snprintf(line, sizeof(line), "%s: every IMBE frame p25_phy_tx_frame(k * 9 + f), in order", what);
+    snprintf(line, sizeof(line), "%s: every IMBE frame tools/debug/p25_phy.py's tx_frame(k * 9 + f), in order", what);
     check(line, frames_ok);
     bool tail = true;
     for (int i = units[units_n - 1].end + 1; i < air_n; i++) {
@@ -524,55 +638,71 @@ static bool rx_block_is(const volatile uint8_t *got, uint8_t seed)
     return true;
 }
 
-static void check_p25_receive_regs(const char *when, bool p25_sync)
+// the modem's block interrupt: blocks come only once it receives, waiting for a sync (docs/p25.md 1)
+static void rx_irq(void)
+{
+    regs_flush();
+    if (rx_armed) {
+        p25_phy_isr();
+    }
+}
+
+static void check_p25_receive_regs(const char *when, bool p25_sync, int resets_before)
 {
     char line[160];
     uint64_t ms = ((uint64_t)(R(REG_MS_SYNC_H) & 0xFFFFFF) << 24) | (R(REG_MS_SYNC_L) & 0xFFFFFF);
     uint64_t bs = ((uint64_t)(R(REG_BS_SYNC_H) & 0xFFFFFF) << 24) | (R(REG_BS_SYNC_L) & 0xFFFFFF);
 
     snprintf(line, sizeof(line), "%s: WORK_MODE physical layer, continuous", when);
-    check_int(line, (long)R(REG_WORK_MODE), 0x02);
+    check_int(line, (int64_t)R(REG_WORK_MODE), 0x02);
     snprintf(line, sizeof(line), "%s: LAYER2_CONTROL physical layer receive", when);
-    check_int(line, (long)R(REG_L2_CONTROL), 0x40);
+    check_int(line, (int64_t)R(REG_L2_CONTROL), 0x40);
     snprintf(line, sizeof(line), "%s: LAYER2_TXRX_CTRL receive on", when);
-    check_int(line, (long)R(REG_L2_TXRX), 0x41);
+    check_int(line, (int64_t)R(REG_L2_TXRX), 0x41);
+    snprintf(line, sizeof(line), "%s: the receive timing reset (0x800000), then receive on: waiting for a sync", when);
+    check(line, rx_armed);
     snprintf(line, sizeof(line), "%s: the block interrupt enabled, the others kept", when);
-    check_int(line, (long)R(REG_SYS_MASK), 0x0001037F | SYS_PHY_RX);
+    check_int(line, (int64_t)R(REG_SYS_MASK), 0x0001037F | SYS_PHY_RX);
     if (p25_sync) {
         snprintf(line, sizeof(line), "%s: the MS sync the P25 frame sync (TIA-102.BAAA 0x5575F5FF77FF)", when);
         check(line, ms == P25_SYNC);
         snprintf(line, sizeof(line), "%s: the BS sync the P25 frame sync", when);
         check(line, bs == P25_SYNC);
+        snprintf(line, sizeof(line), "%s: the sync registers 0x805575F5 / 0x00FF77FF (docs/p25.md 1)", when);
+        check(line, (R(REG_MS_SYNC_H) == 0x805575F5u) && (R(REG_MS_SYNC_L) == 0x00FF77FFu) &&
+                    (R(REG_BS_SYNC_H) == 0x805575F5u) && (R(REG_BS_SYNC_L) == 0x00FF77FFu));
     } else {
         snprintf(line, sizeof(line), "%s: the DMR syncs left", when);
         check(line, (R(REG_MS_SYNC_H) == 0x00755FD7) && (R(REG_BS_SYNC_L) == 0x0075F7DF));
     }
-    snprintf(line, sizeof(line), "%s: the physical layer reset, SYS_SOFT_RSTN's other bits kept", when);
-    check_int(line, (long)R(REG_SOFT_RSTN), (long)(SOFT_RSTN_OTHER | PHY_RESET_BIT));
+    snprintf(line, sizeof(line), "%s: the physical layer reset (bit 1 low, then high) once", when);
+    check_int(line, resets - resets_before, 1);
+    snprintf(line, sizeof(line), "%s: SYS_SOFT_RSTN's other bits kept", when);
+    check(line, (R(REG_SOFT_RSTN) == (SOFT_RSTN_OTHER | PHY_RESET_BIT)) && !reset_bits_changed);
 }
 
 // The P25 receiver's stream (p25_radio.c): set up, each block handed over, stopped
 static void rx_stream(void)
 {
     regs_dmr();
-    R(REG_SOFT_RSTN) = SOFT_RSTN_OTHER;
+    int before = resets;
     p25_phy_rx_start(on_block);
     check("active", p25_phy_active());
     check("not transmitting", !p25_phy_tx_active());
-    check_p25_receive_regs("receiving", true);
+    check_p25_receive_regs("receiving", true, before);
 
     rx_block(1, 2, SYS_PHY_RX);
-    p25_phy_isr();
-    check_int("a block handed over", (long)cb_calls, 1);
-    check_int("its RX_TYPE_INFO", (long)cb_type, 2);
+    rx_irq();
+    check_int("a block handed over", (int64_t)cb_calls, 1);
+    check_int("its RX_TYPE_INFO", (int64_t)cb_type, 2);
     check("the receive RAM from 0x160004E0", cb_data == RAM + RX_BLOCK);
     check("its 36 bytes", rx_block_is(cb_bytes, 1));
     rx_block(2, 1, 0x0001); // another interrupt of the modem's
-    p25_phy_isr();
-    check_int("no block without SYS_INTERP_LIST 0x800", (long)cb_calls, 1);
+    rx_irq();
+    check_int("no block without SYS_INTERP_LIST 0x800", (int64_t)cb_calls, 1);
     rx_block(3, 0, SYS_PHY_RX | 0x0001);
-    p25_phy_isr();
-    check_int("the next block", (long)cb_calls, 2);
+    rx_irq();
+    check_int("the next block", (int64_t)cb_calls, 2);
     check("its bytes", rx_block_is(cb_bytes, 3) && (cb_type == 0));
 
     // while the stream runs: the capture's and the slot interrupt's calls change nothing, the others are refused
@@ -587,19 +717,22 @@ static void rx_stream(void)
     check_int("no transmit test meanwhile", p25_phy_tx_test(0, 100, 0), -1);
     check_int("no RF switched", rf_on_calls, 0);
     p25_phy_rx_start(on_block); // again: ignored
-    R(REG_L2_TXRX) = 0;
+    int arms = rx_arms;
     p25_phy_rx_rearm();
-    check_int("rearmed: receive on again", (long)R(REG_L2_TXRX), 0x41);
+    regs_flush(); // its last write taken
+    check_int("rearmed: the receive timing reset, then receive on", rx_arms - arms, 1);
+    check("rearmed: waiting for a sync", rx_armed && (R(REG_L2_TXRX) == 0x41));
 
     p25_phy_rx_stop();
     check("stopped", !p25_phy_active());
     check_regs_dmr("stopped");
     rx_block(4, 2, SYS_PHY_RX);
     p25_phy_isr();
-    check_int("no block after the stop", (long)cb_calls, 2);
-    R(REG_L2_TXRX) = 0x05;
+    check_int("no block after the stop", (int64_t)cb_calls, 2);
+    arms = rx_arms;
     p25_phy_rx_rearm();
-    check_int("no rearm after the stop", (long)R(REG_L2_TXRX), 0x05);
+    regs_flush();
+    check("no rearm after the stop", (R(REG_L2_TXRX) == 0x05) && (rx_arms == arms) && !rx_armed);
     p25_phy_rx_stop(); // again: nothing
     check_regs_dmr("stopped twice");
 }
@@ -609,21 +742,21 @@ static void rx_stream(void)
 static void rx_capture(void)
 {
     regs_dmr();
-    R(REG_SOFT_RSTN) = SOFT_RSTN_OTHER;
     now_us = 5000000;
+    int before = resets;
     check_int("started", p25_phy_capture(0, 1), 0);
-    check_p25_receive_regs("capturing with the DMR syncs", false);
+    check_p25_receive_regs("capturing with the DMR syncs", false, before);
     check_int("a second capture refused", p25_phy_capture(0, 1), -1);
     p25_phy_rx_slot_isr();
-    check_int("nothing before the first block", (long)p25_phy_count, 0);
+    check_int("nothing before the first block", (int64_t)p25_phy_count, 0);
     rx_block(5, 3, SYS_PHY_RX | 0x10);
-    p25_phy_isr();
-    check_int("one block", (long)p25_phy_count, 1);
-    check_int("its type", (long)p25_phy_buf[0].type, 3);
-    check_int("its interrupt list", (long)p25_phy_buf[0].sys, SYS_PHY_RX | 0x10);
+    rx_irq();
+    check_int("one block", (int64_t)p25_phy_count, 1);
+    check_int("its type", (int64_t)p25_phy_buf[0].type, 3);
+    check_int("its interrupt list", (int64_t)p25_phy_buf[0].sys, SYS_PHY_RX | 0x10);
     check("its time", (p25_phy_buf[0].us > 5000000) && (p25_phy_buf[0].us < 5000100));
     check("its bytes", rx_block_is(p25_phy_buf[0].data, 5));
-    check_int("not read again yet", (long)p25_phy_buf[0].us2, 0);
+    check_int("not read again yet", (int64_t)p25_phy_buf[0].us2, 0);
     advance(2000);
     rx_block(6, 3, SYS_PHY_RX);
     p25_phy_rx_slot_isr();
@@ -634,14 +767,15 @@ static void rx_capture(void)
 
     // capturing with the P25 sync, more blocks asked than kept: at most P25_PHY_BLOCKS; stopped by hand
     regs_dmr();
+    before = resets;
     check_int("started with the P25 sync", p25_phy_capture(1, P25_PHY_BLOCKS + 5), 0);
-    check_p25_receive_regs("capturing with the P25 sync", true);
+    check_p25_receive_regs("capturing with the P25 sync", true, before);
     check("the buffer cleared", (p25_phy_buf[0].us == 0) && (p25_phy_buf[0].data[0] == 0));
     for (int i = 0; i < P25_PHY_BLOCKS + 3; i++) {
         rx_block((uint8_t)(10 + i), 0, SYS_PHY_RX);
-        p25_phy_isr();
+        rx_irq();
     }
-    check_int("P25_PHY_BLOCKS kept", (long)p25_phy_count, P25_PHY_BLOCKS);
+    check_int("P25_PHY_BLOCKS kept", (int64_t)p25_phy_count, P25_PHY_BLOCKS);
     check("the last kept is the last that fitted", rx_block_is(p25_phy_buf[P25_PHY_BLOCKS - 1].data,
                                                                (uint8_t)(10 + P25_PHY_BLOCKS - 1)));
     p25_phy_rx_stop(); // the stream's stop: not the capture's
@@ -660,7 +794,7 @@ static void rx_capture_many(void)
     check_int("started", p25_phy_capture(1, 3), 0);
     for (int i = 0; i < 3; i++) {
         rx_block((uint8_t)(20 + i), (uint32_t)i, SYS_PHY_RX);
-        p25_phy_isr();
+        rx_irq();
         advance(1000);
         rx_block((uint8_t)(40 + i), (uint32_t)i, SYS_PHY_RX);
         p25_phy_rx_slot_isr();
@@ -671,7 +805,7 @@ static void rx_capture_many(void)
         }
         advance(29000);
     }
-    check_int("three blocks", (long)p25_phy_count, 3);
+    check_int("three blocks", (int64_t)p25_phy_count, 3);
     bool ok = true;
     for (int i = 0; i < 3; i++) {
         ok = ok && rx_block_is(p25_phy_buf[i].data, (uint8_t)(20 + i)) &&
@@ -695,10 +829,10 @@ static void tx_test_call(void)
     tx_model_reset();
     uint64_t start = now_us;
     check_int("started", p25_phy_tx_test(100, 1500, 0), 0);
-    check_int("waiting", (long)p25_phy_tx_state, 1);
+    check_int("waiting", (int64_t)p25_phy_tx_state, 1);
     check_int("a second test refused while the first waits", p25_phy_tx_test(0, 100, 0), -1);
     run_task();
-    check_int("done", (long)p25_phy_tx_state, 3);
+    check_int("done", (int64_t)p25_phy_tx_state, 3);
     check("idle again", !p25_phy_active() && !p25_phy_tx_active());
     check_regs_dmr("after the call");
     check_int("the RF on once", rf_on_calls, 1);
@@ -746,7 +880,7 @@ static void tx_loop_case(const char *what, uint32_t len, uint32_t period, int ms
     run_task();
     p25_phy_tx_xor = 0;
     snprintf(line, sizeof(line), "%s: done", what);
-    check_int(line, (long)p25_phy_tx_state, 3);
+    check_int(line, (int64_t)p25_phy_tx_state, 3);
     snprintf(line, sizeof(line), "%s: at 50 mW", what);
     check(line, rf_low && (rf_on_calls == 1) && (rf_off_calls == 1));
     snprintf(line, sizeof(line), "%s: the FIFO within its 4096 dibits: held %u", what, (unsigned)fifo_max);
@@ -774,7 +908,7 @@ static void tx_loop(void)
     p25_phy_tx_loop_len = 0;
     check_int("none: started", p25_phy_tx_test(0, 300, 1), 0);
     run_task();
-    check_int("none: given up", (long)p25_phy_tx_state, 5);
+    check_int("none: given up", (int64_t)p25_phy_tx_state, 5);
     check_int("none: no RF", rf_on_calls, 0);
 }
 
@@ -802,14 +936,14 @@ static void tx_stream(void)
         stream[i] = (uint8_t)((x >> 16) & 3);
     }
     p25_phy_tx_reset();
-    check_int("empty", (long)p25_phy_tx_level(), 0);
-    check_int("room for 4096", (long)p25_phy_tx_room(), 4096);
+    check_int("empty", (int64_t)p25_phy_tx_level(), 0);
+    check_int("room for 4096", (int64_t)p25_phy_tx_room(), 4096);
     p25_phy_tx_put(stream, 500);
     put = 500;
-    check_int("500 in", (long)p25_phy_tx_level(), 500);
+    check_int("500 in", (int64_t)p25_phy_tx_level(), 500);
     check_int("begun", p25_phy_tx_begin(false), 0);
     check("transmitting", p25_phy_tx_active() && p25_phy_active());
-    check_int("the state", (long)p25_phy_tx_state, 2);
+    check_int("the state", (int64_t)p25_phy_tx_state, 2);
     check("at the channel's power", !rf_low);
     check("WORK_MODE, LAYER2_CONTROL, LAYER2_TXRX_CTRL as docs/p25.md 2", sending());
     while (put < STREAM) {
@@ -826,7 +960,7 @@ static void tx_stream(void)
         vTaskDelay(pdMS_TO_TICKS(5));
     }
     p25_phy_tx_pad();
-    check_int("padded to a whole block", (long)(p25_phy_tx_level() % 144), 0);
+    check_int("padded to a whole block", (int64_t)(p25_phy_tx_level() % 144), 0);
     while (p25_phy_tx_level() >= 144) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
@@ -836,7 +970,7 @@ static void tx_stream(void)
     check("level and room always 4096", room_ok);
     check("the FIFO never over its 4096 dibits", fifo_max <= 4096);
     check("idle again", !p25_phy_tx_active());
-    check_int("done", (long)p25_phy_tx_state, 3);
+    check_int("done", (int64_t)p25_phy_tx_state, 3);
     check_regs_dmr("after the stream");
     check("the stream on the air as put", (air_n >= STREAM) && !memcmp(air, stream, STREAM));
     bool zeros = true;
@@ -845,7 +979,7 @@ static void tx_stream(void)
     }
     check("then zeros", zeros);
     check("at most 3 blocks of zeros after the stream", underruns <= 3);
-    check_int("the blocks handed over", (long)p25_phy_tx_blocks, (long)tx.n);
+    check_int("the blocks handed over", (int64_t)p25_phy_tx_blocks, (int64_t)tx.n);
     check("the last interrupt numbered", p25_phy_tx_isr_n == tx.n - 1);
     bool times = true;
     for (int i = 0; i < 4; i++) {
@@ -853,11 +987,11 @@ static void tx_stream(void)
                 (p25_phy_tx_isr_first[i] < (uint32_t)tx.irq_at[i] + 20);
     }
     check("the first interrupts' times", times);
-    check_int("no reset log beyond its size", (long)p25_phy_txlog_n, P25_PHY_TXLOG);
+    check_int("no reset log beyond its size", (int64_t)p25_phy_txlog_n, P25_PHY_TXLOG);
     check_int("the log: the begin first", p25_phy_txlog[0].event, 0);
     check_int("... before the set up", p25_phy_txlog[0].arg, 0);
-    check_int("... LAYER2_STATUS", (long)p25_phy_txlog[0].status, 0x80000123);
-    check_int("... LAYER2_SLOTON", (long)p25_phy_txlog[0].sloton, 0xBEEF);
+    check_int("... LAYER2_STATUS", (int64_t)p25_phy_txlog[0].status, 0x80000123);
+    check_int("... LAYER2_SLOTON", (int64_t)p25_phy_txlog[0].sloton, 0xBEEF);
     p25_phy_tx_end(); // again: nothing
     check_int("the RF off once", rf_off_calls, 1);
 }
@@ -878,9 +1012,9 @@ static void tx_underrun(void)
     check("the next block has data", p25_phy_tx_isr_next);
     vTaskDelay(pdMS_TO_TICKS(30 * 14));
     check("the next block zeros", !p25_phy_tx_isr_next);
-    check_int("underruns: the interrupts after the 3 blocks", (long)p25_phy_tx_underrun, (long)tx.n - 2);
+    check_int("underruns: the interrupts after the 3 blocks", (int64_t)p25_phy_tx_underrun, (int64_t)tx.n - 2);
     p25_phy_tx_end();
-    check_int("stopped on underruns", (long)p25_phy_tx_state, 4);
+    check_int("stopped on underruns", (int64_t)p25_phy_tx_state, 4);
     check("the 3 blocks on the air", (air_n >= 432) && !memcmp(air, blocks, sizeof(blocks)));
     bool zeros = true;
     for (int i = 432; i < air_n; i++) {
@@ -891,18 +1025,18 @@ static void tx_underrun(void)
     // a few only: done
     tx_model_reset();
     p25_phy_tx_reset();
-    check_int("reset: no underruns", (long)p25_phy_tx_underrun, 0);
-    check_int("reset: no blocks", (long)p25_phy_tx_blocks, 0);
+    check_int("reset: no underruns", (int64_t)p25_phy_tx_underrun, 0);
+    check_int("reset: no blocks", (int64_t)p25_phy_tx_blocks, 0);
     check("reset: no interrupt", p25_phy_tx_isr_n == UINT32_MAX);
     p25_phy_tx_put(blocks, 100);
     p25_phy_tx_pad();
-    check_int("100 padded to 144", (long)p25_phy_tx_level(), 144);
+    check_int("100 padded to 144", (int64_t)p25_phy_tx_level(), 144);
     p25_phy_tx_pad();
-    check_int("a whole block not padded", (long)p25_phy_tx_level(), 144);
+    check_int("a whole block not padded", (int64_t)p25_phy_tx_level(), 144);
     check_int("begun", p25_phy_tx_begin(true), 0);
     vTaskDelay(pdMS_TO_TICKS(30 * 5));
     p25_phy_tx_end();
-    check_int("a few underruns: done", (long)p25_phy_tx_state, 3);
+    check_int("a few underruns: done", (int64_t)p25_phy_tx_state, 3);
     check("the block and its padding", (air_n >= 144) && !memcmp(air, blocks, 100));
 }
 
@@ -967,7 +1101,7 @@ static void refused(void)
         check_int("a test started", p25_phy_tx_test(100, 300, mode), 0);
         p25_phy_rx_start(on_block);
         run_task();
-        check_int("given up: the receiver had it", (long)p25_phy_tx_state, 5);
+        check_int("given up: the receiver had it", (int64_t)p25_phy_tx_state, 5);
         check_int("given up: no RF", rf_on_calls, 0);
         check("given up: the receiver left alone", p25_phy_active() && (R(REG_L2_TXRX) == 0x41));
         p25_phy_rx_stop();
@@ -1060,13 +1194,13 @@ static void check_afrec_regs(const char *when, uint32_t bw)
     char line[160];
 
     snprintf(line, sizeof(line), "%s: WORK_MODE FM", when);
-    check_int(line, (long)R(REG_WORK_MODE), 0x80);
+    check_int(line, (int64_t)R(REG_WORK_MODE), 0x80);
     snprintf(line, sizeof(line), "%s: FM_BANDWIDTH", when);
-    check_int(line, (long)R(REG_FM_BW), (long)bw);
+    check_int(line, (int64_t)R(REG_FM_BW), (int64_t)bw);
     snprintf(line, sizeof(line), "%s: FM_DEV_COEF 0x40A25 (nxdn/README.md)", when);
-    check_int(line, (long)R(REG_FM_DEV), 0x40A25);
+    check_int(line, (int64_t)R(REG_FM_DEV), 0x40A25);
     snprintf(line, sizeof(line), "%s: the playback keeps WORK_MODE FM", when);
-    check_int(line, (long)p25_phy_work_mode, 0x80);
+    check_int(line, (int64_t)p25_phy_work_mode, 0x80);
 }
 
 // polled every `poll` ms for `ms` ms: whole halves in order, each from the AF input, the half's end told
@@ -1093,7 +1227,7 @@ static void afrec_run(const char *what, uint32_t bw, int poll, int ms, bool medd
     snprintf(line, sizeof(line), "%s: the recording still as set", what);
     check(line, (R(REG_WORK_MODE) == 0x80) && (R(REG_FM_BW) == bw));
     snprintf(line, sizeof(line), "%s: set back once, put back once", what);
-    check_int(line, (long)afrec_rewrites, meddle ? 1 : 0);
+    check_int(line, (int64_t)afrec_rewrites, meddle ? 1 : 0);
     int halves = halves_from(0, &gaps);
     snprintf(line, sizeof(line), "%s: whole halves of the AF input, in order (%d samples)", what, got_n);
     check(line, (halves >= (ms / 32) - 3) && (gaps == 0) && (((got_n % 256) == 0) || ((got_n % 256) == 128)));
@@ -1106,7 +1240,7 @@ static void afrec_run(const char *what, uint32_t bw, int poll, int ms, bool medd
     check(line, !p25_phy_active());
     check_regs_dmr(what);
     snprintf(line, sizeof(line), "%s: the playback's WORK_MODE back", what);
-    check_int(line, (long)p25_phy_work_mode, 0x02);
+    check_int(line, (int64_t)p25_phy_work_mode, 0x02);
 }
 
 static void afrec(void)
@@ -1119,7 +1253,7 @@ static void afrec(void)
     check("early: a quarter before each half's end", reads_early + 3 >= reads_whole);
 #ifdef OPENDMR_DEBUG_MODEM
     check("the early quarters checked", afrec_early_checks >= 50);
-    check_int("each the same once its half was finished", (long)afrec_early_mismatch, 0);
+    check_int("each the same once its half was finished", (int64_t)afrec_early_mismatch, 0);
 #endif
     afrec_rewrites = 0;
     afrec_run("M17 / DMR (flat), every 2 ms", AFREC_BW_FLAT, 2, 1000, false);
@@ -1227,7 +1361,9 @@ static void afrec_late_early(void)
     check("late after an early quarter: the AF input with whole halves lost", same);
     check_int("late after an early quarter: one place samples are lost", jumps, 1);
     check_int("late after an early quarter: there, a half's second quarter", jump_at % 256, 128);
-    check("late after an early quarter: more than two halves lost (70 ms)", lost >= 512);
+    // away from 18 ms into half H for 70 ms: H and H + 1 end meanwhile, H + 2 then ends seen; lost: H's second quarter,
+    // H + 1, H + 2's first quarter
+    check_int("late after an early quarter: two halves' samples lost (70 ms away)", (int64_t)lost, 512);
     afrec_stop();
 }
 
@@ -1272,13 +1408,13 @@ static void nxdn_capture(void)
         check("WORK_MODE set back while settling (put back there: one rewrite counted after)", af_mode_meddle_at == 0);
         af_meddle_at = af_mode_meddle_at = 0;
         check_int(what, n, expect);
-        check_int("the count kept", (long)p25_phy_count, expect);
+        check_int("the count kept", (int64_t)p25_phy_count, expect);
         check("the settling's 0.6 s waited", now_us >= start + 600000);
         check_regs_dmr("after the capture");
-        check_int("the playback's WORK_MODE back", (long)p25_phy_work_mode, 0x02);
+        check_int("the playback's WORK_MODE back", (int64_t)p25_phy_work_mode, 0x02);
         check("idle again", !p25_phy_active());
         if (expect && (now_us >= start + 800000)) {
-            check_int("FM_BANDWIDTH set back once: put back", (long)nxdn_af_rewrites, 1);
+            check_int("FM_BANDWIDTH set back once: put back", (int64_t)nxdn_af_rewrites, 1);
         }
         // each half one of the AF input's, one after the other
         const uint8_t *buf = (const uint8_t *)p25_phy_buf;
@@ -1300,35 +1436,20 @@ static void nxdn_capture(void)
 
 /* ---- p25_phy_tx_frame(): the test call's IMBE parameters ---- */
 
-// Marsaglia's xorshift32 (13, 17, 5): frame 0 from 0x25, its bits the low bit of each step
+// each frame as tools/debug/p25_phy.py makes it; frame 0 xorshift32 from 0x25 itself
 static void tx_frames(void)
 {
-    uint8_t u[88], v[88];
-    uint32_t x = 0x25;
+    uint8_t u[88], want[88];
     bool same = true;
 
-    p25_phy_tx_frame(0, u);
-    for (int i = 0; i < 88; i++) {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        same = same && (u[i] == (x & 1));
-    }
-    check("frame 0: xorshift32 from 0x25", same);
-    bool bits = true, differ = true;
-    for (uint32_t n = 0; n < 200; n++) {
-        int ones = 0;
+    for (uint32_t n = 0; n < 1000; n++) {
         p25_phy_tx_frame(n, u);
-        p25_phy_tx_frame(n + 1, v);
-        for (int i = 0; i < 88; i++) {
-            bits = bits && (u[i] <= 1);
-            ones += u[i];
-        }
-        bits = bits && (ones > 20) && (ones < 68);
-        differ = differ && memcmp(u, v, sizeof(u));
+        ref_frame(n, want);
+        same = same && !memcmp(u, want, sizeof(u));
     }
-    check("bits 0 / 1, about half ones", bits);
-    check("each frame its own", differ);
+    p25_phy_tx_frame(0xFFFFFFFFu, u);
+    ref_frame(0xFFFFFFFFu, want);
+    check("frames 0 - 999 and the last as tools/debug/p25_phy.py's", same && !memcmp(u, want, sizeof(u)));
 }
 
 typedef struct {
@@ -1369,6 +1490,7 @@ int main(int argc, char **argv)
         printf("FAIL the modem's RAM could not be mapped at 0x%08X\n", (unsigned)RAM_BASE);
         return 1;
     }
+    memset(view_age, 3, sizeof(view_age)); // no copy handed out yet
     R(REG_FM_ADDR_SW) = 2;
     R(REG_SOFT_RSTN) = SOFT_RSTN_OTHER | PHY_RESET_BIT;
     for (const scenario_t *s = scenarios; s->name; s++) {

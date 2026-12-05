@@ -240,6 +240,21 @@ static void dtmf_tone(const char *digit, int from, int n, double nominal, int sh
     check(line, fabs(amplitude - want) <= want * 0.1);
 }
 
+// A DTMF digit's other row and column tones absent: each at least 20 dB (a tenth of the amplitude) under its own
+static void dtmf_alone(const char *digit, int from, int n, int row, int column)
+{
+    static const int tones[] = {697, 770, 852, 941, 1209, 1336, 1477, 1633};
+    double own = power_near(from, n, row);
+    for (unsigned i = 0; i < 8; i++) {
+        if ((tones[i] == row) || (tones[i] == column)) {
+            continue;
+        }
+        char line[96];
+        snprintf(line, sizeof(line), "%s: no %d Hz (20 dB under its tones)", digit, tones[i]);
+        check(line, power_near(from, n, tones[i]) * 100 < own);
+    }
+}
+
 static int peak(int from, int n)
 {
     int p = 0;
@@ -331,7 +346,8 @@ static void see_playing(int blocks)
 
 // A melody: each (Hz, ms) in order at the beep volume, pauses silent; the speaker on for it once, off after. The
 // expected notes: OpenDM32's own tables (research/re/external_refs/opendm32_source/dh4570_IAP/user/SOURCE/functions/
-// sound.c:81-125, DIT 60 ms, DAH 180 ms), which sound.c follows; SOUND_SMS is OpenDMR's own (no such table there)
+// sound.c:81-125, DIT 60 ms, DAH 180 ms), which sound.c follows. SOUND_SMS is OpenDMR's own (no such table there):
+// C6, E6, G6 rising, as sound.c has it since the text messages came in (8b9ee51, 2026-11-24)
 static const int16_t DM32_KEY[] = {600, 60, -1, -1};
 static const int16_t DM32_KEY_LONG[] = {880, 60, -1, -1};
 static const int16_t DM32_KEY_FIRST_ITEM[] = {800, 100, -1, -1};
@@ -347,6 +363,7 @@ static const int16_t DM32_CALLER_BEGIN[] = {660, 30, 1200, 30, -1, -1};
 static const int16_t DM32_CALLER_END[] = {880, 30, 660, 30, -1, -1};
 static const int16_t DM32_DMR_TX_START[] = {800, 50, -1, -1};
 static const int16_t DM32_DMR_TX_STOP[] = {500, 50, -1, -1};
+static const int16_t OPENDMR_SMS[] = {1047, 70, 0, 50, 1319, 70, 0, 50, 1568, 110, -1, -1};
 static const int16_t DM32_POWER_ON[] = {880, 180, 0, 60, 880, 60, 0, 60, 880, 180, 0, 60, 880, 60, 0, 60, 880, 180,
                                         -1, -1};
 
@@ -361,7 +378,7 @@ static void s_melodies(void)
         {SOUND_TX_TIMEOUT, DM32_TX_TIMEOUT}, {SOUND_LOW_BATTERY, DM32_LOW_BATTERY}, {SOUND_APO_TRIGGERED, DM32_APO},
         {SOUND_RX_BEGIN, DM32_RX_BEGIN}, {SOUND_RX_END, DM32_RX_END}, {SOUND_RX_TALKER_BEGIN, DM32_CALLER_BEGIN},
         {SOUND_RX_TALKER_END, DM32_CALLER_END}, {SOUND_DMR_TX_START, DM32_DMR_TX_START},
-        {SOUND_DMR_TX_STOP, DM32_DMR_TX_STOP}, {SOUND_POWER_ON, DM32_POWER_ON}, {SOUND_SMS, SOUND_SMS},
+        {SOUND_DMR_TX_STOP, DM32_DMR_TX_STOP}, {SOUND_POWER_ON, DM32_POWER_ON}, {SOUND_SMS, OPENDMR_SMS},
     };
     check("nothing playing at first", !sound_is_playing());
     on_block = see_playing;
@@ -505,13 +522,8 @@ static void s_dtmf(void)
     dtmf_tone("digit 1", 0, n, 1209, 1);
     dtmf_tone("digit 9", 101 * 16, n, 852, 1);
     dtmf_tone("digit 9", 101 * 16, n, 1477, 1);
-    static const int others[] = {770, 941, 1336, 1633};
-    double strongest = 0;
-    for (unsigned i = 0; i < 4; i++) {
-        double p = power_near(0, n, others[i]) + power_near(101 * 16, n, others[i]);
-        strongest = (p > strongest) ? p : strongest;
-    }
-    check("no other row or column tone", strongest * 100 < power_near(0, n, 697));
+    dtmf_alone("digit 1", 0, n, 697, 1209);
+    dtmf_alone("digit 9", 101 * 16, n, 852, 1477);
     check("the two tones summed at half each: within the volume", peak(0, out_n) <= (32767 >> 1) + 1);
     check_int("the speaker on once for both digits", begins, 1);
     check_int("the speaker off once", ends, 1);

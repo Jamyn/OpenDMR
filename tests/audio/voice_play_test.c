@@ -79,13 +79,35 @@ static int fifo_q[FIFO_BLOCKS + 8]; // the blocks in it, by their number in out[
 static bool fifo_full_flag;
 static bool fifo_held_full;     // the FIFO's full flag set, nothing played (the modem late)
 static int writes_this_tick, ticks_with_two_writes, fifo_overflows;
-static long gaps;               // a block due to play, the FIFO empty, the voice's or a beep's amplifier on
+#define GAPS_MAX 4096
+static TickType_t gap_t[GAPS_MAX]; // a block due to play, the FIFO empty, the voice's or a beep's amplifier on
+static int gap_n;
 #define OUT_MAX 200000
 static int16_t out[OUT_MAX]; // every sample written, in order
 static TickType_t out_t[OUT_MAX / 16]; // each block's tick
 static long played_t[OUT_MAX / 16];    // the tick each block began to play (-1: not yet)
 static uint8_t out_raw[OUT_MAX / 16][MODEM_BEEP_BLOCK];
 static int out_n; // samples
+
+// The FIFO found empty while sound was still to come (before the last block with any sound in it was written): an
+// underrun heard. Empty after that is the sound played out (the amplifier left on for it to drain, the tail).
+static long gaps(void)
+{
+    TickType_t last = 0;
+    for (int b = 0; b < out_n / 16; b++) {
+        for (int i = 0; i < 16; i++) {
+            if (out[b * 16 + i] != 0) {
+                last = out_t[b];
+                break;
+            }
+        }
+    }
+    long n = 0;
+    for (int g = 0; g < gap_n; g++) {
+        n += (gap_t[g] <= last);
+    }
+    return n;
+}
 
 enum { SW_RADIO_PATH, SW_MODEM_BEEP, SW_DMR_AUDIO, SW_LED, SW_BEEP_AMP, SW_KINDS };
 static bool sw_state[SW_KINDS];
@@ -102,8 +124,8 @@ static void tick(void)
                 played_t[b] = (long)now;
             }
             memmove(fifo_q, fifo_q + 1, sizeof(fifo_q[0]) * (size_t)(--fifo_level));
-        } else if (sw_state[SW_DMR_AUDIO] || sw_state[SW_BEEP_AMP]) {
-            gaps++;
+        } else if ((sw_state[SW_DMR_AUDIO] || sw_state[SW_BEEP_AMP]) && (gap_n < GAPS_MAX)) {
+            gap_t[gap_n++] = now;
         }
     }
     if (on_tick && !in_hook) {
@@ -317,7 +339,7 @@ static void vp_call(void)
     check_int("voice blocks counted", (long)writes, 12 * VOICE_PLAY_SAMPLES / 16);
     check_int("voice samples tapped", tapped, 12 * VOICE_PLAY_SAMPLES);
     check_int("ticks with two blocks written (the FIFO overrun, 2026-11)", ticks_with_two_writes, 0);
-    check_int("blocks due with the FIFO empty, the amplifier on", gaps, 0);
+    check_int("blocks due with the FIFO empty, sound still to come", gaps(), 0);
     check_int("blocks written into a full FIFO", fifo_overflows, 0);
 
     long amp_off = when(SW_DMR_AUDIO, false, t0);
@@ -498,7 +520,7 @@ static void vp_beep(void)
     check("the beep done: its amplifier off", amp_off >= 0);
     check("the beep done: the path back 20 ms later", when(SW_MODEM_BEEP, false, t0) >= amp_off + AMP_STOP);
     check_int("ticks with two blocks written", ticks_with_two_writes, 0);
-    check_int("blocks due with the FIFO empty, the amplifier on", gaps, 0);
+    check_int("blocks due with the FIFO empty, sound still to come", gaps(), 0);
 }
 
 // #107: a key beep during a call is added to the voice; the voice goes on whole and the path stays on after the beep
@@ -629,13 +651,13 @@ static void vp_fifo_full(void)
     check("the voice whole after the FIFO had room again", voice_in_order(0, 25, 0));
 }
 
-// The feed task held up 6 ms at a time by a task of a higher priority (the DMR receiver's): a block each tick refills
-// the FIFO between (twice real time), nothing missing from the speaker
+// The feed task held up 3 ms at a time by a task of a higher priority (the DMR receiver's): within the FIFO's 4 ms
+// at its least (voice_play.c: 4-8 ms), a block each tick refilling it between (twice real time), nothing missing
 static void hold_feeder(void)
 {
     feed_realtime();
     if ((now >= 1300) && (now < 1700) && ((now % 16) == 0)) {
-        feed_held_to = now + 6;
+        feed_held_to = now + 3;
     }
 }
 
@@ -648,7 +670,7 @@ static void vp_held(void)
     run(900);
     on_tick = NULL;
     check("the voice whole", voice_in_order(0, 30, 0));
-    check_int("blocks due with the FIFO empty, the amplifier on", gaps, 0);
+    check_int("blocks due with the FIFO empty, sound still to come", gaps(), 0);
 }
 
 // The end of a call and of a beep: their last block played before the amplifier goes off (blocks still in the FIFO

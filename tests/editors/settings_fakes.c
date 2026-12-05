@@ -117,7 +117,9 @@ EMPTY_SCREEN(firmware_info_screen);
 #if !defined(FM_RADIO_ONLY) // its program has the real one
 EMPTY_SCREEN(fm_radio_screen);
 #endif
+#if !defined(GPS_SCREEN_ONLY) // its program has the real one
 EMPTY_SCREEN(gps_screen);
+#endif
 EMPTY_SCREEN(radio_info_screen);
 EMPTY_SCREEN(rssi_screen);
 #if !defined(SATELLITE_SCREEN_ONLY) // its program has the real one

@@ -194,7 +194,8 @@ def test_tx_screen(check_c, scenario):
 # The satellite screen: the editors' program with the real satellite_screen.c and satellite.c
 SATELLITE_SCREEN = CProgram(
     'satellite_screen', sources=EDITORS.sources + ('tests/editors/satellite_screen_test.c',
-                                                   'tests/editors/satellite_fakes.c', 'src/app/satellite_screen.c',
+                                                   'tests/editors/satellite_fakes.c', 'tests/editors/datetime_fields.c',
+                                                   'src/app/satellite_screen.c',
                                                    'src/services/satellite.c'),
     includes=EDITORS.includes + ('tests/position',), flags=EDITORS.flags + ('-DSATELLITE_SCREEN_ONLY',),
 )
@@ -218,3 +219,17 @@ FM = ('fm_saved_state', 'fm_saved_version', 'fm_saved_valid', 'fm_keys', 'fm_squ
 @pytest.mark.parametrize('scenario', FM)
 def test_fm_radio(check_c, scenario):
     check_c(FM_RADIO, args=(scenario,))
+
+
+# The GPS screen: the editors' program with the real gps_screen.c
+GPS_SCREEN = CProgram(
+    'gps_screen', sources=EDITORS.sources + ('tests/editors/gps_screen_test.c', 'tests/editors/datetime_fields.c',
+                                             'src/app/gps_screen.c'),
+    includes=EDITORS.includes, flags=EDITORS.flags + ('-DGPS_SCREEN_ONLY',),
+)
+GPS = ('gps_locator', 'gps_shown_position', 'gps_status', 'gps_switch', 'gps_sky')
+
+
+@pytest.mark.parametrize('scenario', GPS)
+def test_gps_screen(check_c, scenario):
+    check_c(GPS_SCREEN, args=(scenario,))

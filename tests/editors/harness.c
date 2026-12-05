@@ -360,6 +360,8 @@ void codeplug_fixture(void)
 
 #if defined(TX_SCREEN_ONLY) // the transmit screen's program (test_editors.py TX_SCREEN): the real tx_screen.c
 static const scenario_t *const tables[] = {tx_screen_scenarios};
+#elif defined(GPS_SCREEN_ONLY) // the GPS screen's (GPS_SCREEN), the real gps_screen.c
+static const scenario_t *const tables[] = {gps_screen_scenarios};
 #elif defined(FM_RADIO_ONLY) // the FM radio's (FM_RADIO), the real fm_radio.c and its event hook
 static const scenario_t *const tables[] = {fm_radio_scenarios};
 #elif defined(SATELLITE_SCREEN_ONLY) // the satellite screen's (SATELLITE_SCREEN), with the real satellite.c

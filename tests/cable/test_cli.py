@@ -13,12 +13,14 @@ CLI = CProgram(
     sources=('tests/cable/cli_test.c', 'tests/cable/cli_fakes.c', 'tests/cable/cli_low_memory.c',
              'src/app/cli.c', 'src/app/cli_ui.c', 'src/app/cli_radio.c', 'src/app/cli_debug.c',
              'src/services/codeplug.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
+             'src/services/extra_options.c', 'src/services/dmr_sms.c', 'src/services/dmr_data.c', 'src/services/crc.c',
              'tests/codeplug/flash_stub.c'),
     includes=('tests/cable', 'tests/codeplug', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
               'src/graphics', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',
               'src/freertos/portable/CK803'),
+    # cli_long32.h: strtol() / strtoul() as the radio's 32-bit long gives them, on every host;
     # cli_debug.c: a 32-bit address cast to a pointer (the radio's); clang: the CK803 port's inline asm, never run here
-    flags=('-Wno-int-to-pointer-cast', '-Wno-asm-operand-widths'),
+    flags=('-include', 'cli_long32.h', '-Wno-int-to-pointer-cast', '-Wno-asm-operand-widths'),
 )
 
 SCENARIOS = (
@@ -52,9 +54,28 @@ FAULTS = [
           'cli.c vput(): a reply longer than the cable buffer is cut without an error: fd read 0 256 (FIRST 0, '
           'COUNT up to 0x100 accepted by cli_debug.c run_fd_read()) ends after 191 lines with a partial "bf="',
           'fd_read_all'),
+    fault('unsigned_range',
+          'cli.c cli_unsigned(): strtoul() saturates with a 32-bit long (the radio, Windows) and ERANGE is not '
+          'checked: mem set ADDR 4 4294967296 writes 0xffffffff and replies value=0xffffffff',
+          'unsigned_range'),
+    fault('number_range',
+          'cli.c cli_number(): strtol() saturates with a 32-bit long (the radio, Windows) and ERANGE is not checked: '
+          'aprs beacon 2147483648 replies ok and sends the beacon on 2147483647',
+          'number_range'),
+    fault('aprs_gateway_all_ones',
+          'cli_radio.c run_aprs_gateway() takes 16777215, which extra_options.c extra_options_aprs_dmr_gateway() '
+          'reads back as the default (222999): the reply is ok and the gateway is not 16777215',
+          'gateway_all_ones'),
 ]
+
+SKIPPED = 'SKIP no memory below 4 GB'  # cli_test.c: the system gave no mapping the 32-bit addresses reach
 
 
 @pytest.mark.parametrize('scenario,checks', plain(SCENARIOS) + FAULTS)
 def test_cli(check_c, scenario, checks):
-    run_known(check_c, CLI, scenario, checks)
+    try:
+        run_known(check_c, CLI, scenario, checks)
+    except pytest.fail.Exception as e:
+        if ' exit 3\n' + SKIPPED in str(e):
+            pytest.skip(SKIPPED)
+        raise

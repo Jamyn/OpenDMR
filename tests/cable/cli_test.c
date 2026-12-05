@@ -15,6 +15,7 @@
 #include "tones.h"
 #include "extra_options.h"
 #include "aprs_dmr.h"
+#include "dmr_sms.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "scan.h"
@@ -115,6 +116,11 @@ static bool reply_is(const char *check, const char *line, const char *want)
         fail(check, "the reply to \"%s\" is \"%s\", expected \"%s\"", shown(line, 0), shown(got, 1), shown(want, 2));
         return false;
     }
+    if (strlen(got) != replied) { // a text reply: its stated length is the text's, no NUL in it
+        fail(check, "the reply to \"%s\" states %u octets for its %u of text", shown(line, 0), (unsigned)replied,
+             (unsigned)strlen(got));
+        return false;
+    }
     return true;
 }
 
@@ -194,6 +200,15 @@ static void scenario_framing(void)
     refused("args_30", "key up 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28",
             "error: args\n");
 
+    // a length over 255: its high octet counts (the key's name at octet 305)
+    char wide[320];
+
+    fake.posts = 0;
+    snprintf(wide, sizeof(wide), "key%300sup", "");
+    expect(strlen(wide) == 305, "length_high", "the line is 305 octets");
+    reply_is("length_high", wide, "ok\n");
+    expect((fake.posts == 2) && (fake.posted[0].key == UI_KEY_UP), "length_high", "key up posted");
+
     // the length counts, not what follows it in the buffer
     reply_is("length", "ptt onXYZ", "error: args\n");
     expect(strcmp(request_with("ptt onXYZ", 6), "ok\n") == 0, "length", "ptt on as its 6 stated octets: ok");
@@ -222,6 +237,11 @@ static void scenario_numbers(void)
     posts_are("knob_posts", 4);
     expect((fake.posted[0].steps == 100) && (fake.posted[1].steps == -100) && (fake.posted[2].steps == 31) &&
            (fake.posted[3].steps == 7), "knob_steps", "the knob's steps 100, -100, 31, 7");
+    for (int i = 0; i < 4; i++) {
+        expect((fake.posted[i].type == UI_EVENT_ROTARY) && (fake.posted[i].key == 0) &&
+                   (fake.posted[i].modifiers == 0), "knob_event", formatted("knob event %d: type %d", i + 1,
+                                                                            fake.posted[i].type));
+    }
     refused("knob_over", "knob 101", "error: 101\n");
     refused("knob_under", "knob -101", "error: -101\n");
     refused("knob_word", "knob left", "error: left\n");
@@ -241,12 +261,19 @@ static void scenario_numbers(void)
 // docs/cli.md: "Numbers: decimal or 0x hex" (cli.h cli_number(): "decimal, or hex with 0x")
 static void scenario_decimal_leading_zero(void)
 {
-    reply_is("knob_decimal", "knob 010", "ok\n");
-    expect((fake.posts == 1) && (fake.posted[0].steps == 10), "knob_decimal",
-           formatted("knob 010 turned the knob %d steps, expected 10", fake.posts ? fake.posted[0].steps : 0));
-    fake.posts = 0;
-    reply_is("sql_decimal", "set sql=09", "ok\n");
-    expect(fake.vfo[0].sql == 9, "sql_decimal", formatted("set sql=09: squelch %u, expected 9", fake.vfo[0].sql));
+    // the fault's own outcome (8 steps; error: 09) is named knob_decimal / sql_decimal, any other one *_other
+    const char *got = cli("knob 010");
+    int steps = (fake.posts == 1) ? fake.posted[0].steps : -1000;
+
+    if ((strcmp(got, "ok\n") != 0) || (steps != 10)) {
+        fail(((strcmp(got, "ok\n") == 0) && (steps == 8)) ? "knob_decimal" : "knob_other",
+             "knob 010: \"%s\", %d steps, expected 10", shown(got, 0), steps);
+    }
+    got = cli("set sql=09");
+    if ((strcmp(got, "ok\n") != 0) || (fake.vfo[0].sql != 9)) {
+        fail(((strcmp(got, "error: 09\n") == 0) && (fake.vfo[0].sql == 5)) ? "sql_decimal" : "sql_other",
+             "set sql=09: \"%s\", squelch %u, expected ok and 9", shown(got, 0), fake.vfo[0].sql);
+    }
 }
 
 // The commands of docs/cli.md's tables, each once
@@ -386,12 +413,19 @@ static void scenario_state_channel_vfo(void)
     b->libre_dmr_power = 7;
     b->sql = 12;
     memcpy(b->name, "VFO B", 5);
+    fake_tune();
     reply_is("vfo_b", "state channel",
              "vfo=B\nrx=14552000\ntx=14612000\nmode=DMR\nscan=paused\n"
              "use=mode=DMR ts=2 sql=12 power=7 bw=25 tg=3100\n"
              "on_rx=14552000\non_tx=14612000\non_name=VFO B\non_mode=DMR cc=3\n");
     fake.vfo_scanning = 1;
     expect(strstr(cli("state channel"), "\nscan=on\n") != NULL, "scan_on", "scanning: scan=on");
+    b->rx_freq = 14554000; // the VFO changed, the radio not tuned yet: rx= the VFO's, on_rx= the radio's
+    const char *now = cli("state channel");
+
+    expect(strstr(now, "\nrx=14554000\n") && strstr(now, "\non_rx=14552000\n"), "on_air",
+           formatted("rx= the VFO, on_rx= the radio: \"%s\"", shown(now, 0)));
+    b->rx_freq = 14552000;
 
     // each mode's own value (docs/cli.md: DMR cc=1, P25 NAC 293, NXDN ran=1, M17 can=0, YSF dgid=0, FM tones)
     static const struct {
@@ -416,6 +450,7 @@ static void scenario_state_channel_vfo(void)
         b->unused2 = MODES[i].unused2;
         b->rx_tone = MODES[i].rx_tone;
         b->tx_tone = MODES[i].tx_tone;
+        fake_tune();
         const char *got = cli("state channel");
         const char *on = strstr(got, "on_mode=");
 
@@ -449,6 +484,7 @@ static void scenario_state_channel_memory(void)
     fake.channel = c; // the channel screen's copy, changed by the keys: the cc
     fake.channel.tx_colour = 4;
     fake.channel.libre_dmr_power = 2;
+    fake_tune();
     reply_is("channel", "state channel",
              "channel=5\nname=Repeater 7\nrx=43872500\ntx=43112500\nmode=DMR\nzone=2\nscan=off\n"
              "use=mode=DMR ts=1 sql=3 power=2 bw=12.5 tg=0\n"
@@ -503,15 +539,17 @@ static void scenario_state_radio(void)
 
 static void scenario_state_aprs_sms(void)
 {
-    fake.aprs_via = APRS_VIA_BOTH;
-    fake.aprs_gateway = 310999;
+    reply_is("aprs_blank", "state aprs", "aprs_via=0\naprs_gateway=222999\naprs_flags=0\naprs_lat=0\naprs_lon=0\n");
+    reply_is("sms_blank", "state sms", "sms_format=1\n"); // a new radio: the default gateway, Motorola (dmr_sms.h)
+    extra_options_set_aprs_via(APRS_VIA_BOTH);
+    extra_options_set_aprs_dmr_gateway(310999);
     fake.aprs_flags = 0x80000005;
     fake.aprs_lat = -337000000;
     fake.aprs_lon = 1512000000;
     reply_is("aprs", "state aprs",
              "aprs_via=2\naprs_gateway=310999\naprs_flags=2147483653\naprs_lat=-337000000\naprs_lon=1512000000\n");
-    fake.sms_format = 3;
-    reply_is("sms", "state sms", "sms_format=3\n");
+    extra_options_set_sms_format(DMR_SMS_DMR);
+    reply_is("sms", "state sms", "sms_format=2\n");
 }
 
 /* ---- Keys, the knob, the PTT, a redraw, a notice ---- */
@@ -575,6 +613,11 @@ static void scenario_key_kinds(void)
     reply_is("sk2_0_long", "key sk2+0 long", "ok\n");
     posts_are("sk2_0_long", 3);
     event_is("sk2_0_long", 0, UI_EVENT_KEY_PRESS, UI_KEY_0, UI_MODIFIER_SK2, false);
+    if ((fake.posts > 1) && ((fake.posted[1].type != UI_EVENT_KEY_LONG) || (fake.posted[1].key != UI_KEY_0) ||
+                             (fake.posted[1].modifiers != UI_MODIFIER_SK2))) {
+        fail("sk2_0_long", "event 2 is type %d key %d modifiers %d, expected the long press of 0 with SK2",
+             fake.posted[1].type, fake.posted[1].key, fake.posted[1].modifiers);
+    }
     event_is("sk2_0_long", 2, UI_EVENT_KEY_RELEASE, UI_KEY_0, UI_MODIFIER_SK2, true);
     fake.posts = 0;
     reply_is("sk2_ptt_press", "key sk2+ptt press", "ok\n");
@@ -632,7 +675,8 @@ static void scenario_notice(void)
 {
     reply_is("defaults", "notice 5", "ok\n"); // one line, info, 3 s
     expect((fake.notices == 1) && (fake.notice_line1 == 5) && (fake.notice_line2 == TEXT_COUNT) &&
-           (fake.notice_kind == UI_NOTICE_INFO) && (fake.notice_ms == 3000), "defaults",
+           (fake.notice_kind == UI_NOTICE_INFO) && (fake.notice_ms == 3000) && (fake.notice_shown_ms == 3000),
+           "defaults",
            formatted("ui_notify(%d, %d, %d, %u), expected (5, TEXT_COUNT, info, 3000)", fake.notice_line1,
                      fake.notice_line2, fake.notice_kind, (unsigned)fake.notice_ms));
     reply_is("two_lines", "notice 5 0x20", "ok\n");
@@ -650,9 +694,11 @@ static void scenario_notice(void)
                formatted("%s: kind %d", KINDS[i].name, fake.notice_kind));
     }
     reply_is("seconds", "notice 1 2 tx 10", "ok\n");
-    expect((fake.notice_ms == 10000) && (fake.notice_kind == UI_NOTICE_TX), "seconds", "10 s");
-    reply_is("seconds_max", "notice 1 2 ok 600", "ok\n");
-    expect(fake.notice_ms == 600000, "seconds_max", "600 s");
+    expect((fake.notice_ms == 10000) && (fake.notice_shown_ms == 10000) && (fake.notice_kind == UI_NOTICE_TX),
+           "seconds", "10 s");
+    reply_is("seconds_max", "notice 1 2 ok 600", "ok\n"); // taken, and shown as long as a notice can be (ui.c)
+    expect((fake.notice_ms == 600000) && (fake.notice_shown_ms == UI_NOTICE_MS_MAX), "seconds_max",
+           formatted("600 s asked, %u ms shown", (unsigned)fake.notice_shown_ms));
     reply_is("text_max", "notice 0xffff", "ok\n");
     expect(fake.notice_line1 == 0xFFFF, "text_max", "line 0xFFFF");
 
@@ -702,7 +748,9 @@ static void scenario_set_vfo(void)
            "dmr_others", "the keys not given kept");
     expect((fake.posts == 1) && (fake.posted[0].type == UI_EVENT_DATA) && (fake.posted[0].what == UI_DATA_CLI_SET),
            "dmr_event", "one UI_DATA_CLI_SET event");
-    expect(fake.delay_ms - delay >= 50, "tuned", "ok only after 50 ms more: the radio tuned (docs/cli.md)");
+    expect((delay == 0) && (fake.set_taken_ms > 0) && (fake.delay_ms - fake.set_taken_ms >= 50), "tuned",
+           formatted("ok %u ms after the screen took it, expected 50 (docs/cli.md: the radio tuned)",
+                     (unsigned)(fake.delay_ms - fake.set_taken_ms)));
     expect((fake.vfo_marked[0] == 0) && (fake.dual_paths_changed == 0), "screen_vfo",
            "the VFO screen's own set: not the hook's (no mark, no dual watch paths)");
     expect(strstr(cli("state channel"), "on_rx=14600000\non_tx=14660000\non_name=\non_mode=DMR cc=1\n") != NULL,
@@ -827,9 +875,15 @@ static void scenario_set_refusals(void)
 // docs/cli.md: "nac: P25 NAC, hex, 0 .. FFF"; a word longer than the buffer it is copied to is still the word typed
 static void scenario_set_nac_word(void)
 {
-    reply_is("nac_long_word", "set mode=P25 nac=000000001zz", "error: nac=000000001zz\n");
-    expect(fake.vfo[0].mode == CODEPLUG_MODE_FM, "nac_long_word",
-           formatted("VFO A: mode %u NAC %03X, expected left in FM", fake.vfo[0].mode, codeplug_p25_nac(&fake.vfo[0])));
+    const char *got = cli("set mode=P25 nac=000000001zz");
+    const codeplug_channel_t *a = &fake.vfo[0];
+
+    if ((strcmp(got, "error: nac=000000001zz\n") != 0) || !vfo_unchanged(0)) {
+        bool cut = (strcmp(got, "ok\n") == 0) && (a->mode == CODEPLUG_MODE_P25) && (codeplug_p25_nac(a) == 0x001);
+
+        fail(cut ? "nac_long_word" : "nac_other", "\"%s\", VFO A mode %u NAC %03X, expected error and FM",
+             shown(got, 0), a->mode, codeplug_p25_nac(a));
+    }
 }
 
 static void scenario_set_channel(void)
@@ -838,16 +892,21 @@ static void scenario_set_channel(void)
     codeplug_channel_t stored;
 
     memset(&c, 0, sizeof(c));
+    memset(&stored, 0, sizeof(stored));
     memset(c.name, 0xFF, sizeof(c.name));
     memcpy(c.name, "Simplex", 7);
     c.rx_freq = c.tx_freq = 14652000;
     c.mode = CODEPLUG_MODE_FM;
     c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
-    expect(codeplug_write_channel(9, &c) && codeplug_get_channel(9, &stored), "setup", "channel 9 written");
+    if (!codeplug_write_channel(9, &c) || !codeplug_get_channel(9, &stored)) {
+        fail("setup", "channel 9 not written");
+        return;
+    }
     fake.vfo_home = false;
     fake.top = &channel_screen;
     channel_screen_channel = 9;
     fake.channel = stored;
+    fake_tune();
 
     reply_is("channel", "set rx=43350000 tx=43950000 mode=P25 nac=1f5", "ok\n");
     expect((fake.channel.rx_freq == 43350000) && (fake.channel.tx_freq == 43950000) &&
@@ -995,7 +1054,7 @@ static void scenario_aprs(void)
 
     fake.aprs_lat = 437000000;
     fake.aprs_lon = -794000000;
-    fake.aprs_gateway = 310999;
+    extra_options_set_aprs_dmr_gateway(310999);
     expect(codeplug_set_dmr_id(3021234), "setup", "the radio's DMR ID written");
     reply_is("position", "aprs position", "ok\n");
     expect((fake.positions == 1) && (fake.position_lat == 437000000) && (fake.position_lon == -794000000) &&
@@ -1007,15 +1066,19 @@ static void scenario_aprs(void)
     fake.position_result = false;
     reply_is("position_refused", "aprs position", "error: refused\n");
 
-    reply_is("gateway", "aprs gateway 16777215", "ok\n");
-    expect((fake.aprs_gateway == 0xFFFFFF) && (fake.aprs_gateway_sets == 1), "gateway", "gateway 16777215 saved");
+    // the options' own (extra_options.c): saved, read back as at power on
+    reply_is("gateway", "aprs gateway 3100999", "ok\n");
+    extra_options_load();
+    expect(extra_options_aprs_dmr_gateway() == 3100999, "gateway", "gateway 3100999 saved");
+    expect(strstr(cli("state aprs"), "\naprs_gateway=3100999\n") != NULL, "gateway", "state aprs: the gateway");
     reply_is("gateway_min", "aprs gateway 1", "ok\n");
-    expect(fake.aprs_gateway == 1, "gateway_min", "gateway 1");
+    extra_options_load();
+    expect(extra_options_aprs_dmr_gateway() == 1, "gateway_min", "gateway 1");
     reply_is("gateway_zero", "aprs gateway 0", "error: 0\n");
     reply_is("gateway_max", "aprs gateway 16777216", "error: 16777216\n");
     reply_is("gateway_none", "aprs gateway", "error: args\n");
     reply_is("gateway_two", "aprs gateway 1 2", "error: args\n");
-    expect((fake.aprs_gateway_sets == 2) && (fake.aprs_gateway == 1), "gateway_kept", "refused: nothing saved");
+    expect(extra_options_aprs_dmr_gateway() == 1, "gateway_kept", "refused: nothing saved");
 
     static const struct {
         const char *word;
@@ -1023,27 +1086,33 @@ static void scenario_aprs(void)
     } VIA[] = {{"dmr", APRS_VIA_DMR}, {"both", APRS_VIA_BOTH}, {"afsk", APRS_VIA_AFSK}};
     for (size_t i = 0; i < 3; i++) {
         reply_is("via", formatted("aprs via %s", VIA[i].word), "ok\n");
-        expect(fake.aprs_via == VIA[i].via, "via", formatted("via %s: %u", VIA[i].word, fake.aprs_via));
+        extra_options_load();
+        expect(extra_options_aprs_via() == VIA[i].via, "via",
+               formatted("via %s: %u after a restart", VIA[i].word, extra_options_aprs_via()));
     }
     reply_is("via_unknown", "aprs via rf", "error: args\n");
     reply_is("via_none", "aprs via", "error: args\n");
     reply_is("via_two", "aprs via dmr afsk", "error: args\n");
-    expect((fake.aprs_via_sets == 3) && (fake.aprs_via == APRS_VIA_AFSK), "via_kept", "refused: nothing saved");
+    expect(extra_options_aprs_via() == APRS_VIA_AFSK, "via_kept", "refused: nothing saved");
     posts_are("posts", 0);
 }
 
 static void scenario_sms(void)
 {
+    // the formats of dmr_sms.h (0 Hytera, 1 Motorola, 2 DMR), saved in the options
     reply_is("format", "sms format 2", "ok\n");
-    expect((fake.sms_format == 2) && (fake.sms_format_sets == 1), "format", "format 2 saved");
-    reply_is("format_max", "sms format 255", "ok\n");
-    fake.sms_format_kept = false; // a format the options do not take
-    reply_is("format_not_taken", "sms format 7", "error: refused\n");
-    fake.sms_format_kept = true;
+    extra_options_load();
+    expect(extra_options_sms_format() == DMR_SMS_DMR, "format", "format 2 saved");
+    reply_is("format_zero", "sms format 0", "ok\n");
+    extra_options_load();
+    expect(extra_options_sms_format() == DMR_SMS_HYTERA, "format_zero", "format 0 saved");
+    reply_is("format_unknown", "sms format 3", "error: refused\n"); // a number, not a format: not taken
+    reply_is("format_max", "sms format 255", "error: refused\n");
     reply_is("format_over", "sms format 256", "error: 256\n");
     reply_is("format_none", "sms format", "error: args\n");
     reply_is("format_two", "sms format 1 2", "error: args\n");
-    expect(fake.sms_format_sets == 3, "format_sets", "only the numbers in range given to the options");
+    extra_options_load();
+    expect(extra_options_sms_format() == DMR_SMS_HYTERA, "format_kept", "the refused lines saved nothing");
 
     reply_is("private", "sms send 3021234 private hello  there", "ok\n");
     expect((fake.sms_sends == 1) && (fake.sms_dst == 3021234) && !fake.sms_group && (strcmp(fake.sms_m17, "") == 0) &&
@@ -1059,15 +1128,20 @@ static void scenario_sms(void)
     reply_is("many_words", "sms send 1 group a b c d e f g h i j k l m n o p q r s t", "ok\n");
     expect(strcmp(fake.sms_text, "a b c d e f g h i j k l m n o p q r s t") == 0, "many_words",
            formatted("the text sent: \"%s\"", fake.sms_text));
-    // a text of 199 octets (the most the command keeps): whole
+    // SMS_CHARS (140) characters sent whole; one more is the text messages' to refuse, and it gets it whole
     char line[300];
     char words[200];
 
-    memset(words, 'w', 199);
-    words[199] = '\0';
+    memset(words, 'w', 141);
+    words[140] = '\0';
     snprintf(line, sizeof(line), "sms send 1 private %s", words);
     reply_is("long_text", line, "ok\n");
-    expect(strcmp(fake.sms_text, words) == 0, "long_text", "199 octets of text sent whole");
+    expect(strcmp(fake.sms_text, words) == 0, "long_text", "140 characters sent whole");
+    words[140] = 'w';
+    words[141] = '\0';
+    snprintf(line, sizeof(line), "sms send 1 private %s", words);
+    reply_is("too_long", line, "error: refused\n");
+    expect(strcmp(fake.sms_text, words) == 0, "too_long", "141 characters given whole to sms_send()");
 
     fake.sms_result = false;
     reply_is("refused", "sms send 1 group hi", "error: refused\n");
@@ -1093,9 +1167,14 @@ static void scenario_sms_utf8(void)
         strcat(words, "\xe4\xbd\xa0");
     }
     snprintf(line, sizeof(line), "sms send 1 private %s", words);
-    reply_is("utf8_text", line, "ok\n");
-    expect(strcmp(fake.sms_text, words) == 0, "utf8_text",
-           formatted("70 characters of 3 octets: %u octets reached sms_send()", (unsigned)strlen(fake.sms_text)));
+    const char *got = cli(line);
+
+    if ((strcmp(fake.sms_text, words) != 0) || (strcmp(got, "ok\n") != 0)) {
+        bool cut = (strlen(fake.sms_text) == 199) && (strncmp(fake.sms_text, words, 199) == 0);
+
+        fail(cut ? "utf8_text" : "utf8_other", "70 characters of 3 octets: %u octets reached sms_send(), reply \"%s\"",
+             (unsigned)strlen(fake.sms_text), shown(got, 0));
+    }
 }
 
 static void scenario_data(void)
@@ -1137,6 +1216,28 @@ static void scenario_data(void)
 /* ---- The debug commands ---- */
 
 #define LOW_SIZE 0x4000
+#define SKIPPED  3 // exit status: the scenario could not run here (test_cli.py)
+
+static uint16_t u16_at(const uint8_t *p)
+{
+    uint16_t v;
+
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+static uint32_t u32_at(const uint8_t *p)
+{
+    uint32_t v;
+
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+static void u32_put(uint8_t *p, uint32_t v)
+{
+    memcpy(p, &v, sizeof(v));
+}
 
 static uint8_t *low;      // memory the 32-bit addresses reach
 static unsigned long at0; // its address
@@ -1144,9 +1245,9 @@ static unsigned long at0; // its address
 static bool low_memory(void)
 {
     low = cli_low_memory(LOW_SIZE);
-    if (!low || ((uintptr_t)low > 0xFFFFFFFFu - LOW_SIZE)) {
-        fail("setup", "no memory below 4 GB for the debug commands (%p)", (void *)low);
-        return false;
+    if (!low || ((uintptr_t)low > 0xFFFFFFFFu - LOW_SIZE)) { // test_cli.py skips the scenario
+        printf("SKIP no memory below 4 GB from this system for the debug commands' 32-bit addresses\n");
+        exit(SKIPPED);
     }
     at0 = (unsigned long)(uintptr_t)low;
     for (int i = 0; i < LOW_SIZE; i++) {
@@ -1186,10 +1287,10 @@ static void scenario_mem(void)
     reply_is("write_args", formatted("mem write 0x%lx", at0 + 0x300), "error: args\n");
     expect(memcmp(before, &low[0x300], sizeof(before)) == 0, "write_refused", "the refused writes wrote nothing");
 
-    // mem get / set / bits: one value of 8, 16 or 32 bits (little endian, as the radio)
-    memcpy(&low[0x400], "\x78\x56\x34\x12", 4);
-    reply_is("get1", formatted("mem get 0x%lx 1", at0 + 0x400), "value=0x78\n");
-    reply_is("get2", formatted("mem get 0x%lx 2", at0 + 0x400), "value=0x5678\n");
+    // mem get / set / bits: one value of 8, 16 or 32 bits, read and written as the host's own integers
+    u32_put(&low[0x400], 0x12345678);
+    reply_is("get1", formatted("mem get 0x%lx 1", at0 + 0x400), formatted("value=0x%x\n", low[0x400]));
+    reply_is("get2", formatted("mem get 0x%lx 2", at0 + 0x400), formatted("value=0x%x\n", u16_at(&low[0x400])));
     reply_is("get4", formatted("mem get 0x%lx 4", at0 + 0x400), "value=0x12345678\n");
     reply_is("get_width3", formatted("mem get 0x%lx 3", at0 + 0x400), "error: 3\n");
     reply_is("get_width0", formatted("mem get 0x%lx 0", at0 + 0x400), "error: 0\n");
@@ -1197,22 +1298,70 @@ static void scenario_mem(void)
     reply_is("get_args", formatted("mem get 0x%lx", at0 + 0x400), "error: args\n");
 
     reply_is("set2", formatted("mem set 0x%lx 2 0xbeef", at0 + 0x410), "value=0xbeef\n");
-    expect((low[0x410] == 0xEF) && (low[0x411] == 0xBE) && (low[0x412] == (uint8_t)(0x412 * 7 + 3)), "set2",
-           "two octets written");
+    expect((u16_at(&low[0x410]) == 0xBEEF) && (low[0x412] == (uint8_t)(0x412 * 7 + 3)) &&
+               (low[0x40F] == (uint8_t)(0x40F * 7 + 3)), "set2", "two octets written");
     reply_is("set1_cut", formatted("mem set 0x%lx 1 0x1ff", at0 + 0x418), "value=0xff\n");
-    expect(low[0x419] == (uint8_t)(0x419 * 7 + 3), "set1_cut", "one octet written");
+    expect((low[0x418] == 0xFF) && (low[0x419] == (uint8_t)(0x419 * 7 + 3)), "set1_cut", "one octet written");
     reply_is("set4", formatted("mem set 0x%lx 4 4294967295", at0 + 0x420), "value=0xffffffff\n");
+    expect(u32_at(&low[0x420]) == 0xFFFFFFFFu, "set4", "four octets written");
     reply_is("set_width", formatted("mem set 0x%lx 3 1", at0 + 0x430), "error: 3\n");
     reply_is("set_value", formatted("mem set 0x%lx 4 -1", at0 + 0x430), "error: -1\n");
     reply_is("set_args", formatted("mem set 0x%lx 4", at0 + 0x430), "error: args\n");
 
-    memcpy(&low[0x440], "\x0f\xf0\x00\x00\x00", 5);
+    u32_put(&low[0x440], 0x0000F00F);
+    u32_put(&low[0x444], 0);
     reply_is("bits", formatted("mem bits 0x%lx 4 0x0000ff00 0x0000a500", at0 + 0x440), "old=0xf00f\nnew=0xa50f\n");
-    expect(memcmp(&low[0x440], "\x0f\xa5\x00\x00", 4) == 0, "bits", "only the mask's bits changed");
+    expect(u32_at(&low[0x440]) == 0xA50F, "bits", "only the mask's bits changed");
     reply_is("bits1", formatted("mem bits 0x%lx 1 0x0f 0xff", at0 + 0x444), "old=0x0\nnew=0xf\n");
+    expect(u32_at(&low[0x444]) == low[0x444] && (low[0x444] == 0x0F), "bits1", "one octet changed");
     reply_is("bits_args", formatted("mem bits 0x%lx 4 1", at0 + 0x440), "error: args\n");
     reply_is("bits_mask", formatted("mem bits 0x%lx 4 m 1", at0 + 0x440), "error: m\n");
-    expect(memcmp(&low[0x440], "\x0f\xa5\x00\x00", 4) == 0, "bits_refused", "the refused lines changed nothing");
+    expect(u32_at(&low[0x440]) == 0xA50F, "bits_refused", "the refused lines changed nothing");
+}
+
+// A number past 32 bits (cli.h: "an unsigned 32-bit number"): refused, as one past a command's limit is. The radio's
+// strtoul() saturates it at 0xFFFFFFFF (cli_long32.h gives a 64-bit host the radio's)
+static void scenario_unsigned_range(void)
+{
+    low_memory();
+    u32_put(&low[0x500], 0x11223344);
+
+    const char *got = cli(formatted("mem set 0x%lx 4 4294967296", at0 + 0x500));
+
+    if ((strcmp(got, "error: 4294967296\n") != 0) || (u32_at(&low[0x500]) != 0x11223344)) {
+        bool saturated = (strcmp(got, "value=0xffffffff\n") == 0) && (u32_at(&low[0x500]) == 0xFFFFFFFFu);
+
+        fail(saturated ? "unsigned_range" : "unsigned_other", "mem set ADDR 4 4294967296: \"%s\", memory %08x",
+             shown(got, 0), (unsigned)u32_at(&low[0x500]));
+    }
+}
+
+// A signed number past 31 bits: refused; the radio's strtol() saturates it at 0x7FFFFFFF
+static void scenario_number_range(void)
+{
+    const char *got = cli("aprs beacon 2147483648");
+
+    if ((strcmp(got, "error: 2147483648\n") != 0) || (fake.aprs_sends != 0)) {
+        bool saturated = (strcmp(got, "ok\n") == 0) && (fake.aprs_sends == 1) && (fake.aprs_frequency == 0x7FFFFFFF);
+
+        fail(saturated ? "number_range" : "number_other", "aprs beacon 2147483648: \"%s\", %d beacons, on %u",
+             shown(got, 0), fake.aprs_sends, (unsigned)fake.aprs_frequency);
+    }
+}
+
+// aprs gateway ID: 1 .. 16777215 taken (docs/cli.md: the gateway's DMR ID)
+static void scenario_aprs_gateway_all_ones(void)
+{
+    const char *got = cli("aprs gateway 16777215");
+    uint32_t now = extra_options_aprs_dmr_gateway();
+
+    if (!(((strcmp(got, "ok\n") == 0) && (now == 0xFFFFFF)) ||
+          ((strcmp(got, "error: 16777215\n") == 0) && (now == APRS_DMR_GATEWAY_DEFAULT)))) {
+        bool lost = (strcmp(got, "ok\n") == 0) && (now == APRS_DMR_GATEWAY_DEFAULT);
+
+        fail(lost ? "gateway_all_ones" : "gateway_other", "aprs gateway 16777215: \"%s\", the gateway reads %u",
+             shown(got, 0), (unsigned)now);
+    }
 }
 
 // call: only its refusals (a call runs code at an address of the radio's firmware)
@@ -1228,9 +1377,11 @@ static void scenario_call(void)
 static void scenario_fd_read(void)
 {
     reply_is("one", "fd read 0x10", "10=a510\n");
-    reply_is("two", "fd read 0xfe 2", "fe=a5fe\nff=a5ff\n");
-    expect((fake.spi_reads == 3) && (fake.spi_first == 0x10) && (fake.spi_last == 0xFF), "reads",
-           "the chip read at 0x10, 0xfe, 0xff");
+    // past 0x7f: the read command of the register 0x80 lower (trx_spi.c sets bit 7), labelled as asked
+    reply_is("two", "fd read 0xfe 2", "fe=a57e\nff=a57f\n");
+    expect((fake.spi_reads == 3) && (fake.spi_first == 0x90) && (fake.spi_last == 0xFF), "reads",
+           formatted("%d reads, the first command %02x, the last %02x", fake.spi_reads, fake.spi_first,
+                     fake.spi_last));
     fake.spi_reads = 0;
     const char *got = cli("fd read 0 16");
 
@@ -1245,18 +1396,22 @@ static void scenario_fd_read(void)
     expect(fake.spi_reads == 0, "refused", "the refused lines read nothing");
 }
 
-// fd read FIRST COUNT, docs/cli.md: "XX=YYYY lines"; the reply has room for 191 of them
+// fd read FIRST COUNT, docs/cli.md: "XX=YYYY lines"; COUNT may be 256, the reply has room for 191 of them
 static void scenario_fd_read_all(void)
 {
+    static char all[256 * 8 + 1]; // every register's line: what a fix gives, or the COUNT refused
+    static char cut[192 * 8];     // the fault: 191 lines, then "bf=" (the reply's 1531 octets)
     const char *got = cli("fd read 0 256");
-    int lines = 0;
 
-    for (const char *p = got; *p; p++) {
-        lines += (*p == '\n');
+    for (int r = 0; r < 256; r++) {
+        snprintf(&all[r * 8], 9, "%02x=a5%02x\n", r, r & 0x7F); // the chip reads the low 7 bits (trx_spi.c)
     }
-    expect((strncmp(got, "error: ", 7) == 0) || ((lines == 256) && (strcmp(got + 255 * 8, "ff=a5ff\n") == 0)),
-           "fd_read_all", formatted("fd read 0 256: %d whole lines, the reply ends \"%s\"", lines,
-                                    shown(got + (replied > 12 ? replied - 12 : 0), 0)));
+    memcpy(cut, all, 191 * 8);
+    strcpy(&cut[191 * 8], "bf=");
+    if ((strcmp(got, all) != 0) && (strcmp(got, "error: 256\n") != 0)) {
+        fail((strcmp(got, cut) == 0) ? "fd_read_all" : "fd_read_other", "fd read 0 256: %u octets, ending \"%s\"",
+             (unsigned)replied, shown(got + (replied > 12 ? replied - 12 : 0), 0));
+    }
 }
 
 static void scenario_fm(void)
@@ -1266,6 +1421,7 @@ static void scenario_fm(void)
     reply_is("write", "fm write 0x05 0x88af", "ok\n");
     expect((fake.fm_reg[5] == 0x88AF) && (fake.fm_writes == 1), "write", "register 5 written 0x88af");
     reply_is("write_max", "fm write 0xff 65535", "ok\n");
+    expect((fake.fm_reg[0xFF] == 0xFFFF) && (fake.fm_reg[0x7F] == 0), "write_max", "register 0xff written, not 0x7f");
     reply_is("value_over", "fm write 5 0x10000", "error: 0x10000\n");
     reply_is("reg_over", "fm write 256 1", "error: 256\n");
     reply_is("write_args", "fm write 5", "error: args\n");
@@ -1334,6 +1490,9 @@ static const struct {
     {"fd_read", scenario_fd_read},
     {"fd_read_all", scenario_fd_read_all},
     {"fm", scenario_fm},
+    {"unsigned_range", scenario_unsigned_range},
+    {"number_range", scenario_number_range},
+    {"aprs_gateway_all_ones", scenario_aprs_gateway_all_ones},
     {"flash_write", scenario_flash_write},
 };
 
@@ -1345,6 +1504,7 @@ int main(int argc, char **argv)
     reply = malloc(CABLE_LINK_BUFFER_SIZE);
     flash_stub_erase();
     codeplug_init();
+    extra_options_load();
     fake_reset();
     memcpy(vfo_start, fake.vfo, sizeof(vfo_start));
     for (size_t i = 0; i < sizeof(SCENARIOS) / sizeof(SCENARIOS[0]); i++) {

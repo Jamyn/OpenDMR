@@ -37,7 +37,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `ysf/` | YSF header and callsign data vector, FICH single-bit correction, receiver reacquisition, and the room command's DTMF frames read by YSFGateway |
 | `editors/` | the editor screens on the real UI stack and codeplug: channel details, the channel and VFO quick menus, number entry (TG / PC / own ID / DTMF) and contacts; what each save writes to the flash |
 | `home_screens/` | the channel and VFO screens: keys, zones and their last channel, frequency typing and steps, scan and tone scan, calls, the monitor keys, * on a P25 call followed, what is drawn |
-| `position/` | APRS beacons and frames (position format, smart beaconing, manual beacons), GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone from the embedded database against IANA tzdb |
+| `position/` | APRS beacons and frames (position format, smart beaconing, manual beacons), GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone from the embedded database against IANA tzdb (`make_timezone_cases.py` makes the expected offsets: rerun it when `src/services/timezone-data/tzdb.bin` is rebuilt) |
 | `modules/` | a submodule's own tests (`p25`) |
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |

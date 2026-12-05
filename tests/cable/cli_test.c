@@ -3,6 +3,7 @@
 // (cli_fakes.c) checked: the events posted to the UI, the VFO or channel set, the radio's requests, flash and memory.
 // Expected replies, names and ranges come from docs/cli.md and the headers (ui.h, codeplug.h, tones.h), not cli*.c.
 #include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1350,8 +1351,9 @@ static void scenario_number_range(void)
 {
     const char *got = cli("aprs beacon 2147483648");
 
-    expect((is_reply("error: refused\n") || is_reply("error: 2147483648\n")) && (fake.aprs_sends <= 1) &&
-               (fake.aprs_sends == 0 || fake.aprs_frequency == 0x7FFFFFFF),
+    // either refused as a number (the radio never asked), or saturated and refused by the radio (asked once)
+    expect((is_reply("error: 2147483648\n") && (fake.aprs_sends == 0)) ||
+               (is_reply("error: refused\n") && (fake.aprs_sends == 1) && (fake.aprs_frequency == 0x7FFFFFFF)),
            "beacon", formatted("aprs beacon 2147483648: \"%s\", %d asked", shown(got, 0), fake.aprs_sends));
     got = cli("set rx=2147483648");
     expect((is_reply("error: rx\n") || is_reply("error: 2147483648\n")) && vfo_unchanged(0) && (fake.posts == 0),
@@ -1386,6 +1388,12 @@ static void scenario_long32(void)
                formatted("strtoul(\"%s\"): %lx, %d used, ERANGE %d", shown(U[i].word, 0), v,
                          (int)(end - U[i].word), range));
     }
+    errno = 0;
+    expect((strtoul("123", NULL, 10) == 123) && (errno == 0), "strtoul_no_end", "strtoul(\"123\", NULL, 10): 123");
+#if LONG_MAX > 0x7FFFFFFFL // cli_long32.h's (Windows' C library may stop the program on a base it refuses)
+    errno = 0;
+    expect((strtoul("123", NULL, 1) == 0) && (errno == EINVAL), "strtoul_base", "base 1: 0 and EINVAL");
+#endif
     static const struct {
         const char *word;
         long value;

@@ -196,7 +196,8 @@ static void d_ring(void)
 }
 
 // The ring full (the playback stalled): a buffer decoded then is not stored, the queued ones still played in order,
-// each once (codec.c codecDecode() decodes without looking at the room left)
+// each once (codec.c codecDecode() decodes without looking at the room left). Every check but the oldest's passes
+// today: only the next one due is written over, by the newest
 static void d_ring_full(void)
 {
     for (int n = 0; n < WAV_BUFFER_COUNT; n++) {
@@ -205,12 +206,17 @@ static void d_ring_full(void)
     decode(WAV_BUFFER_COUNT); // one more
     check_int("30 buffers queued", wavbuffer_count, WAV_BUFFER_COUNT);
     soundTickRXBuffer();
-    bool in_order = played_is(0);
+    // the first played: the oldest (the known fault: the one decoded into the full ring, the newest, in its place)
+    check("the first played: the oldest queued or the newest", played_is(0) || played_is(WAV_BUFFER_COUNT));
+    check("the oldest queued played first, not written over by the next one decoded", played_is(0));
     for (int n = 1; n < WAV_BUFFER_COUNT; n++) {
         pcm_read();
-        in_order = in_order && played_is(n);
+        char line[64];
+        snprintf(line, sizeof(line), "buffer %d played next, as decoded", n);
+        check(line, played_is(n));
     }
-    check("the queued buffers played in order, none written over", in_order);
+    pcm_read();
+    check_int("then silence: nothing else queued", played_peak(), 0);
 }
 
 // The AGC over a call: buffers decoded as they are played (one each PCM read)
@@ -302,7 +308,9 @@ static void d_mic(void)
     check("the mic capture on", (reg_audio_control & BIT_MIC) && isReceiving);
 
     mic_buffer(2470, 1000);
+    reg_interp_clear = 0;
     pcm_write();
+    check("the write interrupt cleared", reg_interp_clear & BIT_MIC);
     check_int("a mic buffer stored", wavbuffer_count, 1);
     check_int("its level counted", (long)mic_level_count, 1);
     check_int("its lowest sample", mic_levels[0].min, 1470);
@@ -329,8 +337,10 @@ static void d_mic(void)
     soundStopMicCapture();
     check("the transmission's end: the capture off", !isReceiving && !(reg_audio_control & BIT_MIC));
     check_int("its buffers dropped (never played as received audio)", wavbuffer_count, 0);
+    reg_interp_clear = 0;
     pcm_write();
     check_int("no capture after it", wavbuffer_count, 0);
+    check("not capturing: the write interrupt cleared all the same", reg_interp_clear & BIT_MIC);
     trxTransmissionEnabled = false;
 }
 

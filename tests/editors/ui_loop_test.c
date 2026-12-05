@@ -505,6 +505,8 @@ static int actions;
 static void action(void) { actions++; }
 static int n_draws, n_seen;
 
+#define NOTICE_ODD (1440 + 25800)
+
 static void notice_script(void)
 {
     char want[16];
@@ -614,6 +616,23 @@ static void notice_script(void)
     case 1440 + 25700:
         check_int("closed at 25.5 s, the longest", notice_draws, n_draws);
         break;
+    case NOTICE_ODD: // a time not a multiple of 100 ms: rounded up
+        ui_notify(TEXT_UI_OK, TEXT_COUNT, UI_NOTICE_INFO, 1050);
+        break;
+    case NOTICE_ODD + 1040:
+        n_draws = notice_draws;
+        post_data(UI_DATA_TIME);
+        break;
+    case NOTICE_ODD + 1095:
+        check("1050 ms asked: still shown at 1.095 s (1.1 s, rounded up)", notice_draws > n_draws);
+        break;
+    case NOTICE_ODD + 1150:
+        n_draws = notice_draws;
+        post_data(UI_DATA_TIME);
+        break;
+    case NOTICE_ODD + 1250:
+        check_int("1050 ms asked: closed after 1.1 s", notice_draws, n_draws);
+        break;
     default:
         break;
     }
@@ -621,7 +640,7 @@ static void notice_script(void)
 
 static void u_notice(void)
 {
-    start(NULL, notice_script, 1440 + 25800);
+    start(NULL, notice_script, NOTICE_ODD + 1300);
 }
 
 // The key beep after the screen handled the key: on a short press's release, a long press, a step of the knob; the

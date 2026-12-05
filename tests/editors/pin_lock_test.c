@@ -157,7 +157,8 @@ static void set_back(void)
     check("the PIN page open", on(&pin_screen));
     type("99");
     tap(UI_KEY_RED);
-    check("back: the list", on(&list_screen) && (strcmp(list_row(), text(TEXT_BOOT_PIN)) == 0));
+    check("back: the list", on(&list_screen) && (ui_arg() == (void *)&general_options) &&
+                                (strcmp(list_row(), text(TEXT_BOOT_PIN)) == 0));
     check("nothing set", !security_has_pin() && !security_check_pin("9999"));
     tap(UI_KEY_LEFT);
     check("LEFT on the row: off stays off, no PIN page", on(&list_screen) && !security_boot_pin_on() &&
@@ -199,7 +200,8 @@ static void set_flag_write_fails(void)
     enter_pin("2580");
     flash_stub_fail_after = -1;
     const int16_t *heard = fake_sound;
-    check_int("the PIN written, the switch's write refused", flash_stub_writes - before, writes);
+    check_int("the PIN written", flash_stub_writes - before, writes);
+    check_int("the switch's write tried, and refused", flash_stub_refused, 1);
     check("the error or the known ACK, not silence", (heard == SOUND_ERROR) || (heard == SOUND_ACK));
     check("the switch did not stay on", !security_boot_pin_on());
     security_load();

@@ -10,6 +10,7 @@
 static uint8_t flash[FLASH_STUB_SIZE];
 bool flash_stub_fails;
 int flash_stub_fail_after = -1; // >= 0: that many more writes succeed, then they fail
+int flash_stub_refused;         // the writes flash_stub_fail_after refused
 int flash_stub_writes;
 
 static void (*savers[8])(void);
@@ -29,6 +30,7 @@ void flash_stub_erase(void)
     memset(flash, 0xFF, sizeof(flash));
     flash_stub_fails = false;
     flash_stub_fail_after = -1;
+    flash_stub_refused = 0;
     flash_stub_writes = 0;
 }
 
@@ -63,7 +65,11 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
 
 bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
 {
-    if (flash_stub_fails || (flash_stub_fail_after == 0)) {
+    if (flash_stub_fails) {
+        return false;
+    }
+    if (flash_stub_fail_after == 0) {
+        flash_stub_refused++;
         return false;
     }
     if (flash_stub_fail_after > 0) {

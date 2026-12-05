@@ -756,8 +756,9 @@ static void aprs_via_left(void)
     go(TEXT_APRS_SEND_VIA);
     check_str("AFSK", value(), "AFSK");
     tap(UI_KEY_LEFT);
-    check("LEFT at AFSK: AFSK, or the known jump to Both, nothing else",
-          (fake_aprs_via == APRS_VIA_AFSK) || (fake_aprs_via == APRS_VIA_BOTH));
+    check("LEFT at AFSK: AFSK, or the known jump to Both, shown as stored",
+          ((fake_aprs_via == APRS_VIA_AFSK) && (strcmp(value(), "AFSK") == 0)) ||
+              ((fake_aprs_via == APRS_VIA_BOTH) && (strcmp(value(), text(TEXT_BOTH)) == 0)));
     check_str("LEFT at AFSK: AFSK", value(), "AFSK");
     check_int("LEFT at AFSK: stored AFSK", fake_aprs_via, APRS_VIA_AFSK);
 }
@@ -852,6 +853,10 @@ static void ranges(void)
                         tap(key);
                     }
                     bad = out_of_range();
+                }
+                if ((item->label == TEXT_USER_POWER) && (pass >= 2)) { // 0 .. 4100 in steps of 10: both ends reached
+                    check_int((key == UI_KEY_LEFT) ? "user power: SK2 down to 0" : "user power: SK2 up to 4100",
+                              settings.user_power, (key == UI_KEY_LEFT) ? 0 : 4100);
                 }
                 if (bad) {
                     printf("FAIL %s, %s: %s%s step %d: %s, out of settings.c's range\n", text(lists[l]->title),

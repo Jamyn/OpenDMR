@@ -21,6 +21,7 @@ const uint8_t *flash_stub_image(void);
 void flash_stub_power_off(void); // the power off savers, as power.c does
 extern bool flash_stub_fails;
 extern int flash_stub_fail_after; // >= 0: that many more flash_write() calls succeed, then they fail
+extern int flash_stub_refused;    // the flash_write() calls it refused
 extern int flash_stub_writes;
 
 /* ---- the text on the screen (font_unit.c) ---- */

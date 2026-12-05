@@ -236,10 +236,13 @@ static void ks_defaults(void)
     uint32_t version = 0;
     check("read at its size", (stored <= sizeof(block)) && custom_data_read(CUSTOM_DATA_TYPE_KEYMAP, block, stored));
     memcpy(&version, block, sizeof(version));
-    check("a version keymap_load() takes", version != 0);
+    // keymap.c: KEYMAP_VERSION 10, KEYMAP_SLOTS 32 ("a block keeps its size"): a change there comes here too
+    check_int("the block's size: version and 32 slots", (long)stored, 4 + (4 * 32));
+    check_int("the version keymap_load() reads as current", (long)version, 10);
     const uint8_t *number_entry = block + 4 + (4 * KEYMAP_NUMBER_ENTRY), *contacts = block + 4 + (4 * KEYMAP_CONTACT_LIST);
     check("stored: number entry #", (number_entry[0] == UI_KEY_HASH) && !number_entry[1] && !number_entry[2]);
-    check("stored: the contact list SK2+#", (contacts[0] == UI_KEY_HASH) && (contacts[1] == UI_MODIFIER_SK2));
+    check("stored: the contact list SK2+#, short", (contacts[0] == UI_KEY_HASH) && (contacts[1] == UI_MODIFIER_SK2) &&
+                                                       !contacts[2]);
     keymap_binding_t other = {.key = UI_KEY_9, .modifiers = UI_MODIFIER_SK2};
     keymap_set(KEYMAP_NUMBER_ENTRY, other); // RAM only: the restart reads the saved map
     other.key = UI_KEY_8;

@@ -1,0 +1,4 @@
+# Codecov for the fork's host tests (tests/README.md, Coverage). The badge's colour range, stated here rather than
+# left to Codecov's default (70..100, where 70% is red): red under 60%, green from 80%, the suite's goal.
+coverage:
+  range: "60...80"

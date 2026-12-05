@@ -210,6 +210,16 @@ static double power_at(int from, int n, double hz)
 }
 
 // The strongest within 1.5 % of hz (the DTMF tones' tolerance, ITU-T Q.23)
+static double power_within(int from, int n, double hz, double part)
+{
+    double best = 0;
+    for (double f = hz * (1 - part); f <= hz * (1 + part); f += 1.0) {
+        double p = power_at(from, n, f);
+        best = (p > best) ? p : best;
+    }
+    return best;
+}
+
 static double power_near(int from, int n, double hz)
 {
     double best = 0;
@@ -240,7 +250,8 @@ static void dtmf_tone(const char *digit, int from, int n, double nominal, int sh
     check(line, fabs(amplitude - want) <= want * 0.1);
 }
 
-// A DTMF digit's other row and column tones absent: each at least 20 dB (a tenth of the amplitude) under its own
+// A DTMF digit's other row and column tones absent: each at least 20 dB (a tenth of the amplitude) under its own,
+// anywhere within 2.5 % of them (Q.23's 1.8 % and more)
 static void dtmf_alone(const char *digit, int from, int n, int row, int column)
 {
     static const int tones[] = {697, 770, 852, 941, 1209, 1336, 1477, 1633};
@@ -251,7 +262,7 @@ static void dtmf_alone(const char *digit, int from, int n, int row, int column)
         }
         char line[96];
         snprintf(line, sizeof(line), "%s: no %d Hz (20 dB under its tones)", digit, tones[i]);
-        check(line, power_near(from, n, tones[i]) * 100 < own);
+        check(line, power_within(from, n, tones[i], 0.025) * 100 < own);
     }
 }
 

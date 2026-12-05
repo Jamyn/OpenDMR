@@ -9,6 +9,8 @@ coverage:
       default:
         target: 80%
         threshold: 1%
+        only_pulls: false  # pushes to testing are not in a pull request
+        if_not_found: failure
     patch:
       default:
         informational: true

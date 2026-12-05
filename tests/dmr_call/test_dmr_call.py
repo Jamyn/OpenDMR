@@ -6,6 +6,7 @@ tests/dmr_call/hal.h stands in for src/hal/hal.h (so tests/dmr_call comes first)
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run
 
 DMR_CALL = CProgram('dmr_call', sources=('tests/dmr_call/dmr_call_test.c', 'tests/dmr_call/dmr_unit.c',
                                        'tests/dmr_call/dmr_compat_unit.c'),
@@ -18,13 +19,14 @@ DMR_CALL = CProgram('dmr_call', sources=('tests/dmr_call/dmr_call_test.c', 'test
                     flags=('-Wno-asm-operand-widths', '-fno-inline'))
 
 SCENARIOS = ('channel', 'rx_group', 'filter', 'enter_leave', 'transmit', 'data', 'call', 'after_tick', 'talker_alias',
-             'gps', 'beeps',
-             pytest.param('beeps_short_over', marks=pytest.mark.xfail(
-                 strict=True, reason='dmr.c rx_beeps(): a software receiver over that ends while the carrier begin '
-                                     'beep plays loses its talker end beep (the talker begin branch clears it)')),
-             'isr', 'compat')
+             'gps', 'beeps', 'isr', 'compat')
+FAULTS = (
+    fault('beeps_short_over', 'dmr.c rx_beeps(): a software receiver over that ends while the carrier begin beep plays '
+                              'loses its talker end beep (the talker begin branch clears it)',
+          'sounds "begin,talker-begin,end", expected "begin,talker-begin,talker-end,end"'),
+)
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_dmr_call(check_c, scenario):
-    check_c(DMR_CALL, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(SCENARIOS) + list(FAULTS))
+def test_dmr_call(check_c, scenario, checks):
+    run(check_c, DMR_CALL, scenario, checks)

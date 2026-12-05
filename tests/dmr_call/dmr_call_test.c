@@ -58,11 +58,11 @@ static void __attribute__((format(printf, 3, 4))) check(bool ok, int line, const
     if (ok) {
         return;
     }
-    printf("FAIL line %d: ", line);
+    printf("FAIL "); // the check's own words first, the line last: a known fault names its checks by their words
     va_start(ap, fmt);
     vprintf(fmt, ap);
     va_end(ap);
-    printf("\n");
+    printf(": line %d\n", line);
     failures++;
 }
 #define CHECK(c, ...) check((c), __LINE__, __VA_ARGS__)
@@ -1537,7 +1537,7 @@ static const struct {
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
+    if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         printf("usage: dmr_call <scenario>\n");
         return 2;
     }
@@ -1545,12 +1545,8 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             setup();
             scenarios[i].run();
-            if (failures) {
-                printf("%s: %d checks failed\n", argv[1], failures);
-                return 1;
-            }
-            printf("%s: all checks passed\n", argv[1]);
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
     printf("unknown scenario %s\n", argv[1]);

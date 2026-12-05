@@ -149,5 +149,6 @@ extern const scenario_t tx_screen_scenarios[];
 extern const scenario_t satellite_screen_scenarios[];
 extern const scenario_t fm_radio_scenarios[];
 extern const scenario_t gps_screen_scenarios[];
+extern const scenario_t radio_info_scenarios[];
 
 #endif

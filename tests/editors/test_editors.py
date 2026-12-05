@@ -233,3 +233,34 @@ GPS = ('gps_locator', 'gps_shown_position', 'gps_status', 'gps_switch', 'gps_sky
 @pytest.mark.parametrize('scenario', GPS)
 def test_gps_screen(check_c, scenario):
     check_c(GPS_SCREEN, args=(scenario,))
+
+
+# The radio information: the editors' program with the real radio_info.c
+RADIO_INFO = CProgram(
+    'radio_info', sources=EDITORS.sources + ('tests/editors/radio_info_test.c', 'tests/editors/datetime_fields.c',
+                                             'src/app/radio_info.c'),
+    includes=EDITORS.includes, flags=EDITORS.flags + ('-DRADIO_INFO_ONLY',),
+)
+RADIO_INFO_SCENARIOS = ('ri_list', 'ri_time', 'ri_date', 'ri_location', 'ri_graph')
+RADIO_INFO_BUGS = (
+    fault('ri_impossible_date', "radio_info.c set_entry(): a date is checked for day <= 31 only, so 2026-02-31 is "
+          "taken and datetime_from_fields() sets the clock to 3 March, a date not typed",
+          '31 February refused', 'the clock not moved to 3 March'),
+    fault('ri_location_kept', "radio_info.c set_entry(): the location is written to the settings and "
+          "settings_save_if_changed() called without settings_changed(), so it is not written to the flash, nor at "
+          "power off: lost unless another setting changed later carries it", 'marked to be saved, and saved'),
+    fault('ri_location_past_pole', "radio_info.c set_entry(): only the degrees are checked (lat > 90), so 90.5 N is "
+          "taken as the radio's place, past the pole", '90.5 N refused', 'not set to 90.5 N'),
+    fault('ri_location_past_date_line', "radio_info.c set_entry(): only the degrees are checked (lon > 180), so "
+          "180.5 E is taken as the radio's place, past the date line", '180.5 E refused', 'not set to 180.5 E'),
+)
+
+
+@pytest.mark.parametrize('scenario', RADIO_INFO_SCENARIOS)
+def test_radio_info(check_c, scenario):
+    check_c(RADIO_INFO, args=(scenario,))
+
+
+@pytest.mark.parametrize('scenario,checks', RADIO_INFO_BUGS)
+def test_radio_info_known_faults(check_c, scenario, checks):
+    run_known(check_c, RADIO_INFO, scenario, checks)

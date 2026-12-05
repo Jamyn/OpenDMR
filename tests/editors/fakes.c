@@ -218,6 +218,7 @@ const int16_t SOUND_KEY_LONG[] = {2, 0};
 const int16_t SOUND_KEY_FIRST_ITEM[] = {3, 0};
 const int16_t SOUND_ACK[] = {4, 0};
 const int16_t SOUND_ERROR[] = {5, 0};
+const int16_t SOUND_NACK[] = {6, 0};
 const int16_t *fake_sound;
 void sound_play(const int16_t *melody) { fake_sound = melody; }
 void radio_set_channel(const codeplug_channel_t *channel) { (void)channel; }

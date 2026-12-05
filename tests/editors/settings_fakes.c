@@ -120,7 +120,9 @@ EMPTY_SCREEN(fm_radio_screen);
 #if !defined(GPS_SCREEN_ONLY) // its program has the real one
 EMPTY_SCREEN(gps_screen);
 #endif
+#if !defined(RADIO_INFO_ONLY) // its program has the real one
 EMPTY_SCREEN(radio_info_screen);
+#endif
 EMPTY_SCREEN(rssi_screen);
 #if !defined(SATELLITE_SCREEN_ONLY) // its program has the real one
 EMPTY_SCREEN(satellite_screen);

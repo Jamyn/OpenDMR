@@ -198,6 +198,19 @@ def test_caches(check_c, tmp_path):
     run(check_c, tmp_path, lines)
 
 
+def test_bitmap_past_64k(check_c, tmp_path):
+    """a glyph whose bitmap starts more than 64 KiB into its font (the record's offset is 24 bits)"""
+    glyphs = {0x4E00 + i: Glyph(255, 255, 0, -120, 255, noise(255, 255, 20 + i)) for i in range(3)}
+    far = Glyph(16, 16, 1, -15, 17, strokes(16, 16, 30))
+    glyphs[0x9000] = far  # after them in code order: its bitmap last
+    data = font_body(glyphs)
+    records = ((2 * len(glyphs) + 3) & ~3)
+    offset = struct.unpack_from('<I', data[records + 8 * 3:records + 8 * 3 + 3] + b'\0')[0]
+    assert offset > 0x10000
+    img = image(tmp_path, 'far', directory([('cjk', FONTS, font_file(tmp_path, 'cjk', [(17, 0, glyphs)]))]))
+    run(check_c, tmp_path, [img, glyph_line(0x9000, 15, far), 'box 0x4E02 15'])
+
+
 def test_window(check_c, tmp_path):
     """the rows outside the window not drawn; the rows under it not read, and the glyph then not kept as whole"""
     tall = Glyph(16, 40, 0, -30, 17, strokes(16, 40, 6))
@@ -378,10 +391,12 @@ TABLE_WRAP = ('has wrap 0',)
                           "fits in the file ((table + count * 8) > length wraps past 2^32): the file is installed")
 def test_table_offset_wraps(check_c, tmp_path):
     """a font table offset past the file's end refused, also one so large that table + count * 8 passes 2^32"""
+    past = bytearray(font_file(tmp_path, 'past', cjk_fonts(0)))
+    struct.pack_into('<I', past, 40, len(past) - 8)  # its 3 entries past the end
     data = bytearray(font_file(tmp_path, 'wrap', cjk_fonts(0)))
-    struct.pack_into('<I', data, 40, len(data))  # just past the end
-    past = bytes(data)
     struct.pack_into('<I', data, 40, 0xFFFFFFF8)  # + 3 x 8 wraps to 16
     lines = [image(tmp_path, 'past', directory([('past', FONTS, past)])), 'has past 0',
+             image(tmp_path, 'fits', directory([('wrap', FONTS, font_file(tmp_path, 'wrap', cjk_fonts(0)))])),
+             'reload', 'has wrap 1',  # the same file, its table where it is: installed
              image(tmp_path, 'wrap', directory([('wrap', FONTS, data)])), 'reload', 'has wrap 0']
     run(check_c, tmp_path, lines, TABLE_WRAP)

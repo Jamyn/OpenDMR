@@ -56,30 +56,30 @@ CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back'
                    'cd_flags', 'cd_tones', 'cd_modes', 'cd_lists', 'cd_name', 'cd_vfo', 'cd_no_channel',
                    'cd_power_off')
 CHANNEL_DETAILS_BUGS = (
-    pytest.param('cd_deleted_contact', marks=pytest.mark.xfail(
-        strict=True, reason='channel_details.c format_item(): a channel contact whose slot was deleted shows an empty '
-                            'value, not its number (codeplug_get_contact() reads a free slot as a contact)')),
+    fault('cd_deleted_contact', 'channel_details.c format_item(): a channel contact whose slot was deleted shows an '
+                                'empty value, not its number (codeplug_get_contact() reads a free slot as a contact)',
+          'a deleted contact: its number'),
 )
 
 
-@pytest.mark.parametrize('scenario', CHANNEL_DETAILS + CHANNEL_DETAILS_BUGS)
-def test_channel_details(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(CHANNEL_DETAILS) + list(CHANNEL_DETAILS_BUGS))
+def test_channel_details(check_c, scenario, checks):
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 QUICK_MENU = ('qm_channel_rows', 'qm_vfo_rows', 'qm_cancel', 'qm_ok', 'qm_dmr_filter', 'qm_simplex', 'qm_lockout',
               'qm_details', 'qm_channel_to_vfo', 'qm_vfo_to_channel', 'qm_vfo_to_new', 'qm_vfo_frequencies',
               'qm_scan_limits', 'qm_tone_scan', 'qm_add_to_zone', 'qm_place', 'qm_rotary')
 QUICK_MENU_BUGS = (
-    pytest.param('qm_scan_limit_cancel', marks=pytest.mark.xfail(
-        strict=True, reason='quick_menu.c put_back(): Cancel does not restore the VFO scan limits changed with '
-                            'LEFT / RIGHT (not in the before struct), and leave() saves them')),
+    fault('qm_scan_limit_cancel', 'quick_menu.c put_back(): Cancel does not restore the VFO scan limits changed with '
+                                  'LEFT / RIGHT (not in the before struct), and leave() saves them',
+          'cancel: the scan low limit back', 'cancel: the scan high limit back'),
 )
 
 
-@pytest.mark.parametrize('scenario', QUICK_MENU + QUICK_MENU_BUGS)
-def test_quick_menu(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(QUICK_MENU) + list(QUICK_MENU_BUGS))
+def test_quick_menu(check_c, scenario, checks):
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 NUMBER_ENTRY = ('ne_tg', 'ne_pc', 'ne_all', 'ne_contact', 'ne_no_contacts', 'ne_limits', 'ne_own_id', 'ne_nxdn_id',

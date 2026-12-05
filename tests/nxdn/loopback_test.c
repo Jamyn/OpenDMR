@@ -187,6 +187,10 @@ int main(int argc, char **argv)
     quiet(1600); // 200 ms before the first call
     int prefix = 0;
     if (argc == 2) {
+        if (strcmp(argv[1], "truncated") && strcmp(argv[1], "corrupt")) {
+            printf("no scenario %s\n", argv[1]);
+            return 2;
+        }
         send_damaged_header(argv[1]);
         prefix = n_audio;
         receive(&rx, 0, prefix);

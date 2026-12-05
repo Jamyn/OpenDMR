@@ -9,6 +9,7 @@ import pytest
 
 from testlib import ROOT
 from testlib.cc import CProgram, build_c, run_c
+from testlib.known_fault import KnownFault
 
 sys.path.insert(0, str(ROOT / 'tools' / 'text'))
 import langfile  # noqa: E402
@@ -116,6 +117,8 @@ def test_the_tool_refuses_what_the_radio_would_not_show():
     assert not langfile.check(right, english)[0]
 
 
+@pytest.mark.xfail(strict=True, raises=KnownFault,
+                   reason='language.c load_current(): &slot_data[offset] formed before the offset is checked')
 def test_an_offset_past_the_slot(compiler, tmp_path):
     """Known fault: load_current() takes &slot_data[offset] before checking the offset against the length, so an entry
     at 0xFFFF forms a pointer 48 KB past the 16 KB slot (undefined in C; nothing is read, the check then drops it).
@@ -130,5 +133,5 @@ def test_an_offset_past_the_slot(compiler, tmp_path):
     path.write_bytes(image(reseal(bytes(slot), length)))
     r = run_c(compiler, build_c(compiler, LANGUAGE, tmp_path), args=('far_offset', str(path)))
     if r.returncode and re.search(r'language\.c:\d+:\d+: runtime error: index 65535 out of bounds', r.stderr):
-        pytest.xfail('language.c load_current(): &slot_data[offset] formed before the offset is checked')
+        raise KnownFault(r.stderr)
     assert r.returncode == 0, r.stdout + r.stderr

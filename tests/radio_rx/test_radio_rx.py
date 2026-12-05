@@ -4,6 +4,7 @@ beacon and data burst. The chips and the other radio parts are fakes in tests/ra
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run
 
 RADIO_RX = CProgram(
     'radio_rx',
@@ -17,13 +18,14 @@ RADIO_RX = CProgram(
 )
 
 SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_fm', 'tune_digital', 'retune',
-             'p25_follow', 'digital_signal',
-             pytest.param('digital_retune', marks=pytest.mark.xfail(
-                 strict=True, reason="radio_rx.c dmr_signal(): its peak window recent[] and digital_carrier are not "
-                 "cleared by tune_channel(), so the last channel's signal reads busy and on the S meter for 3 passes")),
-             'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data')
+             'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data')
+FAULTS = (
+    fault('digital_retune', "radio_rx.c dmr_signal(): its peak window recent[] and digital_carrier are not cleared by "
+                            "tune_channel(), so the last channel's signal reads busy and on the S meter for 3 passes",
+          "a silent channel busy just after the change, from the last channel's signal"),
+)
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_radio_rx(check_c, scenario):
-    check_c(RADIO_RX, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(SCENARIOS) + list(FAULTS))
+def test_radio_rx(check_c, scenario, checks):
+    run(check_c, RADIO_RX, scenario, checks)

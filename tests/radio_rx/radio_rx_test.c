@@ -1649,7 +1649,7 @@ int main(int argc, char **argv)
         {"data", data},
     };
 
-    if (argc != 2) {
+    if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         printf("usage: %s <scenario>\n", argv[0]);
         return 2;
     }
@@ -1657,6 +1657,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             scenarios[i].run();
             log_reset();
+            printf("END %d\n", failures);
             return failures ? 1 : 0;
         }
     }

@@ -6,6 +6,7 @@
 // 65 80 A8 62 DD 88 08.
 // pytest -k mdc1200, or: ./tx_mdc1200
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 

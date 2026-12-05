@@ -1,5 +1,6 @@
 // The services and screens below the cable command line (cli_fakes.h): recording fakes. vTaskDelay() is where the
 // command line waits for the UI task, so the UI task's part runs there: main.c's event hook, then the home screen.
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -26,12 +27,14 @@
 #include "language.h"
 #include "font_cjk.h"
 #include "dmr_sms.h"
+#include "radio_internal.h"
 #include "cli_fakes.h"
 
 fake_t fake;
 settings_t settings;
 volatile int channel_screen_channel;
 scan_skipped_t scan_skipped_channels, scan_skipped_frequencies;
+radio_shared_t rs; // the radio task's state radio_tx_check.c reads beside tx_frequency_ok(): never used here
 
 const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen, gps_screen,
     rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen, hotspot_screen,
@@ -274,15 +277,22 @@ void trx_start_ids(uint16_t *id, uint16_t *reg_3d)
     *reg_3d = fake.rf_3d;
 }
 
+// radio_aprs.c radio_aprs_send()'s refusals of where it goes (radio_tx_check.c, linked): its frequency, else the
+// channel (FM, able to transmit); then the radio's answer (aprs_result). aprs_sends counts the beacons asked.
 radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool baud300, uint32_t frequency)
 {
+    codeplug_channel_t c;
+    bool where = radio_get_channel(&c) && !codeplug_channel_rx_only(&c) &&
+                 ((frequency != 0) ? tx_frequency_ok(frequency)
+                                   : ((c.mode == CODEPLUG_MODE_FM) && tx_frequency_ok(c.tx_freq)));
+
     fake.aprs_sends++;
     memcpy(fake.aprs_bits, bits, ((bit_count + 7u) / 8u < sizeof(fake.aprs_bits)) ? (bit_count + 7u) / 8u
                                                                                     : sizeof(fake.aprs_bits));
     fake.aprs_bit_count = bit_count;
     fake.aprs_baud300 = baud300;
     fake.aprs_frequency = frequency;
-    return fake.aprs_result;
+    return where ? fake.aprs_result : 0;
 }
 
 radio_request_t radio_data_send(const radio_data_t *burst)
@@ -392,6 +402,7 @@ uint16_t font_cjk_gb2312_to_unicode(uint8_t high, uint8_t low)
 /* ---- strtol() and strtoul() with the radio's 32-bit long (cli_long32.h) ---- */
 
 #if LONG_MAX > 0x7FFFFFFFL
+// The host's own conversion (C's white space, one sign, base prefix, end pointer), its value saturated at 32 bits
 long cli_strtol32(const char *word, char **end, int base)
 {
     long long v = strtoll(word, end, base);
@@ -403,25 +414,36 @@ long cli_strtol32(const char *word, char **end, int base)
     return (long)v;
 }
 
-// A minus sign: the value negated in 32 bits, as C's strtoul()
+// As strtoul(): a minus sign negates the value in the type's width; ERANGE when the digits pass 32 bits
 unsigned long cli_strtoul32(const char *word, char **end, int base)
 {
+    char *stop;
+    int before = errno;
+
+    errno = 0;
+    unsigned long long v = strtoull(word, &stop, base);
+    bool over = (errno == ERANGE); // past 64 bits
+
+    errno = before;
+
+    if (end) {
+        *end = stop;
+    }
+    if (stop == word) { // nothing converted
+        return 0;
+    }
     const char *p = word;
 
-    while ((*p == ' ') || (*p == '\t')) {
+    while (isspace((unsigned char)*p)) {
         p++;
     }
     bool minus = (*p == '-');
-    unsigned long long v = strtoull(minus ? p + 1 : p, end, base);
+    unsigned long long magnitude = minus ? (0ULL - v) : v;
 
-    if ((end != NULL) && (*end == (minus ? p + 1 : p))) { // no digits: as strtoul(), nothing read
-        *end = (char *)word;
-        return 0;
-    }
-    if (v > UINT32_MAX) {
+    if (over || (magnitude > UINT32_MAX)) {
         errno = ERANGE;
         return UINT32_MAX;
     }
-    return minus ? (unsigned long)(uint32_t)(0u - (uint32_t)v) : (unsigned long)v;
+    return minus ? (unsigned long)(uint32_t)(0u - (uint32_t)magnitude) : (unsigned long)magnitude;
 }
 #endif

@@ -14,6 +14,7 @@ CLI = CProgram(
              'src/app/cli.c', 'src/app/cli_ui.c', 'src/app/cli_radio.c', 'src/app/cli_debug.c',
              'src/services/codeplug.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
              'src/services/extra_options.c', 'src/services/dmr_sms.c', 'src/services/dmr_data.c', 'src/services/crc.c',
+             'src/services/radio_tx_check.c',
              'tests/codeplug/flash_stub.c'),
     includes=('tests/cable', 'tests/codeplug', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
               'src/graphics', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',
@@ -32,6 +33,8 @@ SCENARIOS = (
     'set_not_home', 'set_vfo_named', 'dual',
     # the radio's: APRS, text messages, a data burst; the debug ones
     'aprs', 'sms', 'data', 'mem', 'call', 'fd_read', 'fm', 'flash_write',
+    # numbers past 31 bits refused whatever the host; strtol() / strtoul() as the radio's 32-bit long has them
+    'number_range', 'long32',
 )
 
 
@@ -58,10 +61,6 @@ FAULTS = [
           'cli.c cli_unsigned(): strtoul() saturates with a 32-bit long (the radio, Windows) and ERANGE is not '
           'checked: mem set ADDR 4 4294967296 writes 0xffffffff and replies value=0xffffffff',
           'unsigned_range'),
-    fault('number_range',
-          'cli.c cli_number(): strtol() saturates with a 32-bit long (the radio, Windows) and ERANGE is not checked: '
-          'aprs beacon 2147483648 replies ok and sends the beacon on 2147483647',
-          'number_range'),
     fault('aprs_gateway_all_ones',
           'cli_radio.c run_aprs_gateway() takes 16777215, which extra_options.c extra_options_aprs_dmr_gateway() '
           'reads back as the default (222999): the reply is ok and the gateway is not 16777215',

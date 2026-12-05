@@ -7,7 +7,7 @@ from testlib.cc import BuildError, NoCompiler, build_c, build_failed, find_gcc, 
 # hooks: a test whose program did not build is no xfail, and each such program is named once at the end
 from testlib.cc import pytest_runtest_makereport, pytest_terminal_summary  # noqa: F401
 
-pytest_plugins = ['pytester']  # tests/selftest runs small pytest sessions of its own
+pytest_plugins = ['pytester', 'testlib.guards']  # pytester: tests/selftest runs small pytest sessions of its own
 
 _found = []  # [Compiler or NoCompiler], filled on first use
 

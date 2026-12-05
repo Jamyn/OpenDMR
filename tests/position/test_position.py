@@ -5,6 +5,7 @@ tests/position/*_test.c; the radio, codeplug, flash, UI and RTOS are fakes there
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import KnownFault, fault, plain, run, sanitized
 
 INCLUDES = ('tests/dmr', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/ui',
             'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803')
@@ -20,18 +21,21 @@ APRS_SCENARIOS = (
     'ambiguity', 'qsy', 'paths', 'gps_moving', 'settings_location', 'manual_refused', 'frequency', 'digital_call',
     'dmr_report', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
     'first_course',
-    pytest.param('minutes_round_up', marks=pytest.mark.xfail(
-        strict=True, reason="aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
-        "is sent as '4500.100N', 9 characters: not an APRS position")),
-    pytest.param('beacon_after_channel_change', marks=pytest.mark.xfail(
-        strict=True, reason="aprs.c: a manual beacon in the tick that reset() the beaconing (channel or mode change) "
-        "goes out before check() set the position: sent at 0 N 0 E when the location is the settings'")),
+)
+APRS_FAULTS = (
+    fault('minutes_round_up', "aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
+                              "is sent as '4500.100N', 9 characters: not an APRS position",
+          'minutes round up'),
+    fault('beacon_after_channel_change', "aprs.c: a manual beacon in the tick that reset() the beaconing (channel or "
+                                         "mode change) goes out before check() set the position: sent at 0 N 0 E when "
+                                         "the location is the settings'",
+          'after a channel change'),
 )
 
 
-@pytest.mark.parametrize('scenario', APRS_SCENARIOS)
-def test_aprs(check_c, scenario):
-    check_c(APRS, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(APRS_SCENARIOS) + list(APRS_FAULTS))
+def test_aprs(check_c, scenario, checks):
+    run(check_c, APRS, scenario, checks)
 
 
 GPS = CProgram('position_gps', sources=('tests/position/gps_test.c', 'src/services/gps.c'), includes=INCLUDES,
@@ -45,8 +49,10 @@ GPS_SCENARIOS = ('published', 'satellites', 'rejected', 'fix_lost', 'clock', 'cl
 def test_gps(check_c, compiler, request, scenario):
     if scenario == 'clock_2040' and compiler.sanitize:  # without the sanitizer the overflow usually wraps unseen
         request.applymarker(pytest.mark.xfail(
-            strict=True, reason="gps.c nmea_time(): days * 86400 in int32_t overflows for dates from 2038-01-19 "
-            "(undefined behaviour, caught by UBSan)"))
+            strict=True, raises=KnownFault, reason="gps.c nmea_time(): days * 86400 in int32_t overflows for dates "
+            "from 2038-01-19 (undefined behaviour, caught by UBSan)"))
+        sanitized(check_c, GPS, (scenario,), r'gps\.c:\d+:\d+: runtime error: signed integer overflow')
+        return
     check_c(GPS, args=(scenario,))
 
 

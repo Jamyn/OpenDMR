@@ -1724,7 +1724,7 @@ static const struct {
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
+    if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         printf("usage: %s <scenario>\n", argv[0]);
         return 2;
     }
@@ -1732,12 +1732,8 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             crc_reference();
             scenarios[i].run();
-            if (failures) {
-                printf("%s: %d checks failed\n", argv[1], failures);
-                return 1;
-            }
-            printf("%s: passed\n", argv[1]);
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
     printf("unknown scenario %s\n", argv[1]);

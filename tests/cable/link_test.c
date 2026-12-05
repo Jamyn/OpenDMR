@@ -16,12 +16,13 @@
 #include "language.h"
 #include "font_cjk.h"
 #include "debug_log.h"
+#include "flash_window.h"
 
 static uint32_t now_ms = 1000;
 static uart_rx_handler_t rx;
 static uint8_t replies[8192];
 static uint32_t replied;
-static uint8_t flash[FLASH_WINDOW_SIZE]; // the window the CPS reads and writes ('R' 1, 'X')
+static uint8_t *flash; // the window the CPS reads and writes ('R' 1, 'X'): tests/lib/c/flash_window.c's
 static uint8_t written[4096];
 static uint32_t written_at; // the raw address of the last sector written
 static int writes, debug_calls, datetimes, saves, closes, rescans, id_inits, restarts, updates;
@@ -137,16 +138,11 @@ void uart0_write(const uint8_t *data, uint32_t length)
     event("reply;");
 }
 bool hotspot_rx_byte(uint8_t c, bool frame_start) { return false; }
-bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
-{
-    if ((address >= sizeof(flash)) || (length > (sizeof(flash) - address))) {
-        return false; // flash.c: only inside the window
-    }
-    memcpy(data, &flash[address], length);
-    return true;
-}
 bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
 {
+    if ((length == 0) || (address >= FLASH_SIZE) || (length > (FLASH_SIZE - address))) {
+        return false; // flash.c's limits
+    }
     for (uint32_t i = 0; i < length; i++) {
         data[i] = raw_byte(address + i);
     }
@@ -154,6 +150,9 @@ bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
 }
 bool flash_write_sector_raw(uint32_t address, const uint8_t *data)
 {
+    if (((address % FLASH_SECTOR_SIZE) != 0) || (address >= FLASH_SIZE)) {
+        return false; // flash.c's limits
+    }
     memcpy(written, data, sizeof(written));
     written_at = address;
     writes++;
@@ -422,7 +421,9 @@ int main(int argc, char **argv)
 
     dump = !((argc > 2) && (strcmp(argv[2], "--no-dump") == 0));
 
-    memset(flash, 0xFF, sizeof(flash));
+    fw_erase();
+    fw_quiet = !dump;
+    flash = fw_at(0);
     cable_link_init();
     cable_link_cli = fake_cli;
 
@@ -554,7 +555,7 @@ int main(int argc, char **argv)
         secured = false;
         expect(read_area(9, 0, 64) == 46, "unlocked: R area 9 answered again");
     } else if (strcmp(how, "reads") == 0) { // 'R': the areas the CPS may read, and no further (opendmr-cps link.js)
-        for (uint32_t i = 0; i < sizeof(flash); i++) {
+        for (uint32_t i = 0; i < FLASH_WINDOW_SIZE; i++) {
             flash[i] = (uint8_t)(i * 13 + (i >> 12));
         }
         expect((read_area(1, 0x1230, 64) == 64) && (memcmp(&replies[3], &flash[0x1230], 64) == 0),
@@ -612,7 +613,7 @@ int main(int argc, char **argv)
         sector_crc(0x80000000 | DEBUG_AREA_BASE, &refused);
         expect(refused, "D K raw of the debug area refused");
     } else if (strcmp(how, "window_write") == 0) { // the codeplug window: its sectors, the calibration, the ID database
-        for (uint32_t i = 0; i < sizeof(flash); i++) {
+        for (uint32_t i = 0; i < FLASH_WINDOW_SIZE; i++) {
             flash[i] = (uint8_t)((i >> 4) ^ ((i >> 12) * 37)); // each sector its own
         }
         expect(prepared(SECTOR) == DONE, "X 1");

@@ -6,9 +6,10 @@ from testlib.cc import CProgram
 from testlib.known_fault import fault, run as run_known
 
 LINK = CProgram(
-    'cable_link', sources=('tests/cable/link_test.c', 'src/services/cable_link.c', 'src/services/crc.c'),
-    includes=('src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/ui', 'src/graphics',
-              'src/ui/text', 'src/app', 'src/freertos/include', 'src/freertos/portable/CK803'),
+    'cable_link', sources=('tests/cable/link_test.c', 'tests/lib/c/flash_window.c', 'src/services/cable_link.c',
+                           'src/services/crc.c'),
+    includes=('tests/lib/c', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/ui',
+              'src/graphics', 'src/ui/text', 'src/app', 'src/freertos/include', 'src/freertos/portable/CK803'),
     # clang: the CK803 port's inline asm, never run here; handle_read()'s 'R' area 5 casts an address to a pointer
     flags=('-Wno-asm-operand-widths', '-Wno-int-to-pointer-cast', '-Wno-unused-parameter'),
 )

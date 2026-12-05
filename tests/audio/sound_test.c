@@ -220,6 +220,26 @@ static double power_near(int from, int n, double hz)
     return best;
 }
 
+// A DTMF tone: its frequency where its power peaks (within 5 % of the nominal one) within 1.8 %, its amplitude half
+// the volume's (the two summed at half each)
+static void dtmf_tone(const char *digit, int from, int n, double nominal, int shift)
+{
+    double best = 0, at = 0;
+    for (double f = nominal * 0.95; f <= nominal * 1.05; f += 0.25) {
+        double p = power_at(from, n, f);
+        if (p > best) {
+            best = p;
+            at = f;
+        }
+    }
+    double amplitude = 2.0 * sqrt(best), want = (double)(32767 >> (shift + 1));
+    char line[160];
+    snprintf(line, sizeof(line), "%s: %.0f Hz within 1.8 %%: played at %.1f Hz", digit, nominal, at);
+    check(line, fabs(at - nominal) <= nominal * 0.018);
+    snprintf(line, sizeof(line), "%s: %.0f Hz at half the volume (%.0f): %.0f", digit, nominal, want, amplitude);
+    check(line, fabs(amplitude - want) <= want * 0.1);
+}
+
 static int peak(int from, int n)
 {
     int p = 0;
@@ -309,11 +329,40 @@ static void see_playing(int blocks)
     playing_seen = playing_seen || sound_is_playing();
 }
 
-// A melody: each (Hz, ms) in order at the beep volume, pauses silent; the speaker on for it once, off after
+// A melody: each (Hz, ms) in order at the beep volume, pauses silent; the speaker on for it once, off after. The
+// expected notes: OpenDM32's own tables (research/re/external_refs/opendm32_source/dh4570_IAP/user/SOURCE/functions/
+// sound.c:81-125, DIT 60 ms, DAH 180 ms), which sound.c follows; SOUND_SMS is OpenDMR's own (no such table there)
+static const int16_t DM32_KEY[] = {600, 60, -1, -1};
+static const int16_t DM32_KEY_LONG[] = {880, 60, -1, -1};
+static const int16_t DM32_KEY_FIRST_ITEM[] = {800, 100, -1, -1};
+static const int16_t DM32_ACK[] = {440, 120, 660, 120, 880, 120, -1, -1};
+static const int16_t DM32_NACK[] = {494, 120, 466, 120, -1, -1};
+static const int16_t DM32_ERROR[] = {440, 30, 0, 30, 440, 30, 0, 30, 440, 30, -1, -1};
+static const int16_t DM32_TX_TIMEOUT[] = {440, 60, 494, 60, 440, 60, 494, 60, 440, 60, 494, 60, 440, 60, 494, 60, -1, -1};
+static const int16_t DM32_LOW_BATTERY[] = {440, 200, 415, 200, 392, 200, -1, -1};
+static const int16_t DM32_APO[] = {440, 100, 392, 100, 440, 100, 392, 100, 440, 100, 392, 100, -1, -1};
+static const int16_t DM32_RX_BEGIN[] = {1397, 60, -1, -1};
+static const int16_t DM32_RX_END[] = {698, 60, -1, -1};
+static const int16_t DM32_CALLER_BEGIN[] = {660, 30, 1200, 30, -1, -1};
+static const int16_t DM32_CALLER_END[] = {880, 30, 660, 30, -1, -1};
+static const int16_t DM32_DMR_TX_START[] = {800, 50, -1, -1};
+static const int16_t DM32_DMR_TX_STOP[] = {500, 50, -1, -1};
+static const int16_t DM32_POWER_ON[] = {880, 180, 0, 60, 880, 60, 0, 60, 880, 180, 0, 60, 880, 60, 0, 60, 880, 180,
+                                        -1, -1};
+
 static void s_melodies(void)
 {
-    static const int16_t *const melodies[] = {SOUND_ACK, SOUND_NACK, SOUND_SMS, SOUND_ERROR, SOUND_LOW_BATTERY,
-                                              SOUND_RX_TALKER_BEGIN, SOUND_TX_TIMEOUT, SOUND_POWER_ON};
+    static const struct {
+        const int16_t *played;
+        const int16_t *expected;
+    } melodies[] = {
+        {SOUND_KEY, DM32_KEY}, {SOUND_KEY_LONG, DM32_KEY_LONG}, {SOUND_KEY_FIRST_ITEM, DM32_KEY_FIRST_ITEM},
+        {SOUND_ACK, DM32_ACK}, {SOUND_NACK, DM32_NACK}, {SOUND_ERROR, DM32_ERROR},
+        {SOUND_TX_TIMEOUT, DM32_TX_TIMEOUT}, {SOUND_LOW_BATTERY, DM32_LOW_BATTERY}, {SOUND_APO_TRIGGERED, DM32_APO},
+        {SOUND_RX_BEGIN, DM32_RX_BEGIN}, {SOUND_RX_END, DM32_RX_END}, {SOUND_RX_TALKER_BEGIN, DM32_CALLER_BEGIN},
+        {SOUND_RX_TALKER_END, DM32_CALLER_END}, {SOUND_DMR_TX_START, DM32_DMR_TX_START},
+        {SOUND_DMR_TX_STOP, DM32_DMR_TX_STOP}, {SOUND_POWER_ON, DM32_POWER_ON}, {SOUND_SMS, SOUND_SMS},
+    };
     check("nothing playing at first", !sound_is_playing());
     on_block = see_playing;
     for (unsigned m = 0; m < sizeof(melodies) / sizeof(melodies[0]); m++) {
@@ -321,8 +370,8 @@ static void s_melodies(void)
         snprintf(what, sizeof(what), "melody %u", m);
         out_n = 0;
         int b = begins, e = ends;
-        play(melodies[m]);
-        int end = check_melody(what, melodies[m], 0, 2);
+        play(melodies[m].played);
+        int end = check_melody(what, melodies[m].expected, 0, 2);
         check_int("nothing after the melody", out_n - end, 0);
         check_int("the speaker on once for a melody", begins - b, 1);
         check_int("the speaker off once after it", ends - e, 1);
@@ -425,7 +474,8 @@ static void s_retry(void)
     check_int("its samples", out_n, melody_samples(SOUND_ACK));
 }
 
-// DTMF: both tones of a digit (each within 1.5 %), each at half; the next digit follows on the speaker kept on; stopped with NULL
+// DTMF: both tones of a digit, each within 1.8 % of its frequency (ITU-T Q.23 7) and at half the volume, no other
+// row or column tone; the next digit follows on the speaker kept on; stopped with NULL
 static void dtmf_steps(int blocks)
 {
     if (blocks == 100) {
@@ -451,14 +501,17 @@ static void s_dtmf(void)
     run_task(dtmf_first);
     check("two digits played", out_n >= 200 * 16);
     int n = 96 * 16;
-    double a697 = power_near(0, n, 697), a1209 = power_near(0, n, 1209), a852 = power_near(0, n, 852);
-    double b852 = power_near(101 * 16, n, 852), b1477 = power_near(101 * 16, n, 1477);
-    double b697 = power_near(101 * 16, n, 697);
-    check("digit 1: 697 Hz", a697 > 100 * a852);
-    check("digit 1: 1209 Hz", a1209 > 100 * a852);
-    check("digit 1: the two tones at one level", (a697 / a1209 > 0.8) && (a697 / a1209 < 1.25));
-    check("digit 9: 852 Hz", b852 > 100 * b697);
-    check("digit 9: 1477 Hz", b1477 > 100 * b697);
+    dtmf_tone("digit 1", 0, n, 697, 1);
+    dtmf_tone("digit 1", 0, n, 1209, 1);
+    dtmf_tone("digit 9", 101 * 16, n, 852, 1);
+    dtmf_tone("digit 9", 101 * 16, n, 1477, 1);
+    static const int others[] = {770, 941, 1336, 1633};
+    double strongest = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        double p = power_near(0, n, others[i]) + power_near(101 * 16, n, others[i]);
+        strongest = (p > strongest) ? p : strongest;
+    }
+    check("no other row or column tone", strongest * 100 < power_near(0, n, 697));
     check("the two tones summed at half each: within the volume", peak(0, out_n) <= (32767 >> 1) + 1);
     check_int("the speaker on once for both digits", begins, 1);
     check_int("the speaker off once", ends, 1);

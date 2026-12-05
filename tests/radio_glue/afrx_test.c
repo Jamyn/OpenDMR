@@ -105,20 +105,25 @@ void afrec_stop(void)
     recording = false;
 }
 
-bool afrec_half_switched(void) { return recording && (now_us >= half_end_at(rec_next)); }
+// The modem's half selector (FM_ADDR_SW): it toggles as each half is finished, nothing more; a reader that misses an
+// even number of toggles sees none, and takes the half after them
+static int finished_halves(void) { return (int)((now_us - rec_start_us) / 32000); }
+static bool toggled(void) { return (finished_halves() & 1) != ((rec_next - 1) & 1); }
+
+bool afrec_half_switched(void) { return recording && (now_us >= rec_start_us) && toggled(); }
 
 int afrec_read(int16_t out[256], bool *half_end)
 {
     if (!recording || (now_us < rec_start_us)) {
         return 0;
     }
-    int latest = (int)((now_us - rec_start_us) / 32000); // halves finished
-    if (latest > rec_next) { // written over: only the last one is still there
-        lost_halves += latest - rec_next;
-        rec_next = latest;
-        rec_quarter = false;
-    }
-    if (latest == rec_next) {
+    int latest = finished_halves();
+    if (toggled()) { // the newest finished half; the ones before it since the last read written over
+        if (latest > rec_next) {
+            lost_halves += latest - rec_next;
+            rec_next = latest;
+            rec_quarter = false;
+        }
         int n = rec_quarter ? 128 : 256;
         for (int i = 0; i < n; i++) {
             out[i] = (int16_t)rec_next;
@@ -129,7 +134,8 @@ int afrec_read(int16_t out[256], bool *half_end)
         rec_quarter = false;
         return n;
     }
-    if (quarters && !rec_quarter && (now_us >= half_end_at(rec_next) - 16000)) {
+    // no toggle: the half being written is the next one only if none went by (p25_phy.c gives a late one up)
+    if (quarters && !rec_quarter && (latest == rec_next - 1) && (now_us >= half_end_at(rec_next) - 16000)) {
         for (int i = 0; i < 128; i++) {
             out[i] = (int16_t)rec_next;
         }
@@ -256,8 +262,16 @@ void modem_set_mod_scale(uint32_t scale)
 void sound_mic_start(void) { note("mic_start"); }
 void soundStopMicCapture(void) { note("mic_stop"); }
 volatile uint32_t p25_phy_tx_underrun;
-static uint32_t fifo_level;
+// The transmit FIFO: the modem takes a block every FIFO_BLOCK_US from when it was filled
+#define FIFO_BLOCK_US 7500
+static uint32_t fifo_filled, fifo_filled_us;
 static bool fifo_stuck; // the modem no longer takes blocks (underruns)
+static uint32_t tx_end_us;
+static void fifo_fill(uint32_t bytes)
+{
+    fifo_filled = bytes;
+    fifo_filled_us = now_us;
+}
 static int key_result;
 static bool key_low_power;
 static uint32_t key_at;
@@ -278,12 +292,16 @@ uint32_t p25_phy_tx_level(void)
 {
     if (fifo_stuck) {
         p25_phy_tx_underrun++;
-    } else if (fifo_level > 0) {
-        fifo_level = (fifo_level > P25_PHY_BLOCK_BYTES) ? fifo_level - P25_PHY_BLOCK_BYTES : 0;
+        return fifo_filled;
     }
-    return fifo_level;
+    uint32_t out = (now_us - fifo_filled_us) / FIFO_BLOCK_US * P25_PHY_BLOCK_BYTES;
+    return (out >= fifo_filled) ? 0 : fifo_filled - out;
 }
-void p25_phy_tx_end(void) { note("tx_end"); }
+void p25_phy_tx_end(void)
+{
+    note("tx_end");
+    tx_end_us = now_us;
+}
 
 /* ---- the scenarios ---- */
 
@@ -374,11 +392,12 @@ static void a_halves(void)
 
 // The task late (the receiver took 100 ms on a half): the halves that went by unread counted, the clock started again
 static int stalls;
+static uint32_t stall_us = 100000;
 static void stall_once(int16_t *x, int n)
 {
     samples(x, n);
     if ((x[0] == 10) && !stalls++) {
-        now_us += 100000;
+        now_us += stall_us;
     }
 }
 
@@ -393,6 +412,29 @@ static void a_missed(void)
     check_int("each half read counted", (long)st_halves, got_calls);
     afrx_stop();
 }
+
+// Late by two halves exactly: the selector toggled twice, seen as not at all; the halves lost still counted (by the
+// time), the next one read whole after them. Two stalls 2 ms apart: the half after them read at another point of the
+// 4 ms poll than half 10 was
+static void missed_even(uint32_t stall)
+{
+    afrx_ops_t slow = ops;
+    slow.samples = stall_once;
+    stall_us = stall;
+    afrx_start(&slow);
+    run_task(1000);
+    check_int("two halves lost, the selector back where it was", lost_halves, 2);
+    check_int("the halves that went by unread counted", (long)st_missed, lost_halves);
+    int after = -1;
+    for (int i = 0; (i + 1 < got_calls) && (i + 1 < 2000); i++) {
+        after = (got_halves[i] == 10) ? got_halves[i + 1] : after;
+    }
+    check_int("after half 10: half 13, whole", after, 13);
+    afrx_stop();
+}
+
+static void a_missed_even(void) { missed_even(68000); }
+static void a_missed_early(void) { missed_even(70000); }
 
 // The PTT: once the receiver is ready to transmit (receiving meanwhile), its call ended, the playback and the
 // recording off, its transmission until the PTT is released, then the recording, its state and the playback again;
@@ -514,19 +556,23 @@ static void a_fifo(void)
     key_result = -1;
     check("the physical layer busy: not keyed", !afrx_fifo_key(false));
 
-    fifo_level = P25_PHY_BLOCK_BYTES * 20;
+    fifo_fill(P25_PHY_BLOCK_BYTES * 20);
     p25_phy_tx_underrun = 2;
     log_text[0] = 0;
-    uint32_t t0 = now_us;
     check_int("finished: its underruns", afrx_fifo_finish(true), 2);
     check("finished: padded, sent out, the transmitter off", logged("tx_pad tx_end scale_one mic_stop"));
-    check("finished: the last blocks out (60 ms) after the FIFO", now_us - t0 >= 60000);
+    // the FIFO down to under 4 blocks once 17 of the 20 went out; the transmitter off 60 ms after that (+ a 5 ms poll)
+    uint32_t drained_us = fifo_filled_us + 17u * FIFO_BLOCK_US;
+    char line[120];
+    snprintf(line, sizeof(line), "finished: the transmitter off 60-66 ms after the FIFO drained: %ld us",
+             (long)tx_end_us - (long)drained_us);
+    check(line, (tx_end_us >= drained_us + 60000) && (tx_end_us <= drained_us + 66000));
     check_int("finished: the deviation as calibrated", mod_scale, MODEM_MOD_SCALE_ONE);
 
-    fifo_level = P25_PHY_BLOCK_BYTES * 20;
+    fifo_fill(P25_PHY_BLOCK_BYTES * 20);
     fifo_stuck = true;
     p25_phy_tx_underrun = 0;
-    t0 = now_us;
+    uint32_t t0 = now_us;
     check("the modem taking nothing: given up at 10 underruns", afrx_fifo_finish(true) >= 10);
     check("the modem taking nothing: not stuck", now_us - t0 < 200000);
 
@@ -540,6 +586,8 @@ static const scenario_t scenarios[] = {
     {"a_start_stop", a_start_stop},
     {"a_halves", a_halves},
     {"a_missed", a_missed},
+    {"a_missed_even", a_missed_even},
+    {"a_missed_early", a_missed_early},
     {"a_ptt", a_ptt},
     {"a_data", a_data},
     {"a_clock", a_clock},

@@ -106,8 +106,12 @@ AFRX = CProgram(
     flags=('-Wno-asm-operand-widths',),
 )
 
-AFRX_SCENARIOS = ('a_start_stop', 'a_halves', 'a_missed', 'a_ptt', 'a_data', 'a_clock', 'a_fifo')
-AFRX_BUGS = ()
+AFRX_SCENARIOS = ('a_start_stop', 'a_halves', 'a_missed', 'a_missed_even', 'a_ptt', 'a_data', 'a_clock', 'a_fifo')
+AFRX_BUGS = (
+    fault('a_missed_early', "afrx.c task_main(): the halves missed are counted as (now - last_half) / 32 ms - 1, "
+          "truncated: two halves lost, the half after them read sooner after its end than half 10 was, counted as one",
+          'the halves that went by unread counted'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(AFRX_SCENARIOS) + list(AFRX_BUGS))

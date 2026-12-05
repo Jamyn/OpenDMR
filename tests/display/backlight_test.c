@@ -155,10 +155,17 @@ static void setup(void)
     clock_utc = utc(2026, 6, 21, 15, 0);
 }
 
+// The input task's passes: INPUT_PERIOD_MS (10 ms, input.c) each, here uneven around it (a pass late, the next one
+// early), so the time counted is what the ticks say
 static void ticks(int ms)
 {
-    for (int t = 0; t < ms; t += 100) {
-        display_light_tick(100);
+    static const int step[] = {10, 7, 13, 10, 4, 16, 10, 12, 8};
+    static unsigned k;
+    while (ms > 0) {
+        int t = step[k++ % (sizeof(step) / sizeof(step[0]))];
+        t = (t > ms) ? ms : t;
+        display_light_tick((uint32_t)t);
+        ms -= t;
     }
 }
 
@@ -258,6 +265,10 @@ static void b_manual(void)
     check_int("manual: SK1 again toggles it back", percent, first);
     display_light_key(true);
     check_int("manual: and again", percent, other);
+    if (percent != DIM) {
+        display_light_key(true);
+    }
+    check_int("manual: dim before the menu's brightness", percent, DIM);
     display_apply_brightness();
     check_int("manual: the menu's brightness applied lit", percent, DAY);
 }
@@ -342,6 +353,13 @@ static void b_sun(void)
     sun_case("Toronto, December, 13:25 UTC", utc(2026, 12, 21, 13, 25), false);
     sun_case("Toronto, December, 21:05 UTC", utc(2026, 12, 21, 21, 5), false);
     sun_case("Toronto, December, 22:20 UTC", utc(2026, 12, 21, 22, 20), true);
+    // Between the standard times (the sun's centre 0.833 degrees below: refraction and its radius) and the geometric ones
+    // (its centre at 0 degrees: about 5 min later at sunrise, earlier at sunset); NOAA's solar calculator: June rise
+    // 09:36:11 / 09:41:41, set 01:02:51 / 00:57:11; December rise 12:47:51 / 12:53:21, set 21:43:41 / 21:38:11 UTC
+    sun_case("Toronto, June, 09:39 UTC (sunrise, the sun's rim up)", utc(2026, 6, 21, 9, 39), false);
+    sun_case("Toronto, June, 01:00 UTC (sunset, the sun's rim not down)", utc(2026, 6, 22, 1, 0), false);
+    sun_case("Toronto, December, 12:50 UTC (sunrise, the sun's rim up)", utc(2026, 12, 21, 12, 50), false);
+    sun_case("Toronto, December, 21:41 UTC (sunset, the sun's rim not down)", utc(2026, 12, 21, 21, 41), false);
     // Sydney 33.87 S 151.21 E, 2026-06-21: sunrise 21:00 UTC (the 20th), sunset 06:54 UTC
     at_own(-33.87, 151.21);
     sun_case("Sydney, June, 06:15 UTC", utc(2026, 6, 21, 6, 15), false);

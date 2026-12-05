@@ -17,8 +17,12 @@ VOICE_PLAY = CProgram('voice_play', sources=('tests/audio/voice_play_test.c', 't
                       includes=INCLUDES, flags=FLAGS)
 
 VP = ('vp_call', 'vp_threshold', 'vp_queue_full', 'vp_stop', 'vp_underrun', 'vp_beep', 'vp_beep_in_call', 'vp_mix',
-      'vp_fifo_full')
-VP_BUGS = ()
+      'vp_fifo_full', 'vp_held')
+VP_BUGS = (
+    fault('vp_tail', "voice_play.c feed_task(): the amplifier (the voice's and a beep's) goes off as soon as the last "
+          "block is written, its last blocks still in the prompt FIFO (4 blocks, 8 ms, in the test's model), unplayed",
+          "the voice's last block played before its amplifier off", "the beep's last block played before its amplifier off"),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(VP) + list(VP_BUGS))
@@ -48,7 +52,7 @@ DMR_SOUNDS = ('d_init', 'd_playback', 'd_modes', 'd_ring', 'd_agc', 'd_mic', 'd_
 DMR_SOUND_BUGS = (
     fault('d_ring_full', "dmr_sound.c soundSetupBuffer() / soundStoreBuffer(): a buffer decoded into the full ring is "
           "written over the next one to play, which then plays the newest audio first and the oldest never",
-          'the queued buffers played in order, none written over'),
+          'the oldest queued played first, not written over by the next one decoded'),
 )
 
 

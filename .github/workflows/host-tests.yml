@@ -80,6 +80,16 @@ jobs:
           disable_search: true  # its own search would run gcov in the checkout and leave .gcov files there
           use_oidc: true
           cleanup: true  # the Codecov CLI downloaded to a temporary directory, not the checkout
+      # the test results to Codecov's Test Analytics (failures, flaky and slow tests over time), failed runs too
+      - uses: codecov/codecov-action@v7
+        if: ${{ !cancelled() }}
+        with:
+          report_type: test_results
+          files: ${{ runner.temp }}/results.xml
+          flags: ${{ matrix.os }}
+          disable_search: true
+          use_oidc: true
+          cleanup: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -44,7 +44,7 @@ extern volatile int sound_rx_prebuffer;
 extern volatile int16_t wavbuffer_count;
 extern volatile bool isReceiving;
 extern uint8_t *currentWaveBuffer;
-typedef struct {
+typedef struct { // as src/dmr/dmr_sound.c's own mic_level_t (not in a header)
     int16_t min;
     int16_t max;
     uint32_t variance;
@@ -195,6 +195,24 @@ static void d_ring(void)
     check("empty: nothing taken", (wavbuffer_count == 0) && (currentWaveBuffer == last));
 }
 
+// The ring full (the playback stalled): a buffer decoded then is not stored, the queued ones still played in order,
+// each once (codec.c codecDecode() decodes without looking at the room left)
+static void d_ring_full(void)
+{
+    for (int n = 0; n < WAV_BUFFER_COUNT; n++) {
+        decode(n);
+    }
+    decode(WAV_BUFFER_COUNT); // one more
+    check_int("30 buffers queued", wavbuffer_count, WAV_BUFFER_COUNT);
+    soundTickRXBuffer();
+    bool in_order = played_is(0);
+    for (int n = 1; n < WAV_BUFFER_COUNT; n++) {
+        pcm_read();
+        in_order = in_order && played_is(n);
+    }
+    check("the queued buffers played in order, none written over", in_order);
+}
+
 // The AGC over a call: buffers decoded as they are played (one each PCM read)
 static int amplitude;
 static int16_t tone(int n, int i) { return (int16_t)lrint(amplitude * sin((n * SAMPLES + i) * 0.39)); }
@@ -341,6 +359,7 @@ static const scenario_t scenarios[] = {
     {"d_playback", d_playback},
     {"d_modes", d_modes},
     {"d_ring", d_ring},
+    {"d_ring_full", d_ring_full},
     {"d_agc", d_agc},
     {"d_mic", d_mic},
     {"d_mic_p25", d_mic_p25},

@@ -5,7 +5,7 @@ The C tests are tests/audio/*_test.c, one scenario a run."""
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import plain, run as run_known
+from testlib.known_fault import fault, plain, run as run_known
 
 INCLUDES = ('tests/audio', 'tests/lib/c', 'src/services', 'src/drivers', 'src/hal', 'src/config', 'src/dmr', 'src/ui', 'src/ui/text',
             'src/freertos/include', 'src/freertos/portable/CK803')
@@ -45,7 +45,11 @@ DMR_SOUND = CProgram('dmr_sound', sources=('tests/audio/dmr_sound_test.c', 'test
                      includes=('tests/dmr',) + INCLUDES, flags=FLAGS)
 
 DMR_SOUNDS = ('d_init', 'd_playback', 'd_modes', 'd_ring', 'd_agc', 'd_mic', 'd_mic_p25')
-DMR_SOUND_BUGS = ()
+DMR_SOUND_BUGS = (
+    fault('d_ring_full', "dmr_sound.c soundSetupBuffer() / soundStoreBuffer(): a buffer decoded into the full ring is "
+          "written over the next one to play, which then plays the newest audio first and the oldest never",
+          'the queued buffers played in order, none written over'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(DMR_SOUNDS) + list(DMR_SOUND_BUGS))

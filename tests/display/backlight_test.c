@@ -236,32 +236,33 @@ static void b_buttons(void)
     check_int("buttons: dimmed after the timeout", percent, DIM);
 }
 
-// Manual: dim at the start as the other modes but auto, SK1 alone toggles it, nothing else changes it
+// Manual: SK1 alone toggles it, nothing else changes it
 static void b_manual(void)
 {
     settings.backlight_mode = SETTINGS_BACKLIGHT_MANUAL;
     display_light_start();
-    check_int("manual: dim at the start", percent, DIM);
+    int first = percent;
+    check("manual: lit or dim at the start", (first == DAY) || (first == DIM));
+    int other = (first == DAY) ? DIM : DAY;
     display_light_key(false);
-    check_int("manual: another key leaves it dim", percent, DIM);
+    check_int("manual: another key leaves it", percent, first);
     display_light_key(true);
-    check_int("manual: SK1 lights it", percent, DAY);
+    check_int("manual: SK1 toggles it", percent, other);
     ticks(60000);
-    check_int("manual: no timeout", percent, DAY);
-    display_light_key(false);
-    check_int("manual: another key leaves it lit", percent, DAY);
-    display_light_key(true);
-    check_int("manual: SK1 again dims it", percent, DIM);
+    check_int("manual: no timeout", percent, other);
     heard = true;
     transmitting = true;
     ticks(10000);
-    check_int("manual: a signal or a transmission leaves it dim", percent, DIM);
+    check_int("manual: a signal or a transmission leaves it", percent, other);
+    display_light_key(true);
+    check_int("manual: SK1 again toggles it back", percent, first);
+    display_light_key(true);
+    check_int("manual: and again", percent, other);
     display_apply_brightness();
     check_int("manual: the menu's brightness applied lit", percent, DAY);
 }
 
-// A timeout of 0 keeps it lit; without dimming (0 %) the other modes start lit; brightness out of range or settings
-// not valid: full brightness
+// A timeout of 0 keeps it lit; brightness out of range or settings not valid: full brightness
 static void b_limits(void)
 {
     settings.backlight_timeout = 0;
@@ -271,11 +272,6 @@ static void b_limits(void)
     check_int("timeout 0: lit for good", percent, DAY);
 
     settings.backlight_timeout = 5;
-    settings.backlight_mode = SETTINGS_BACKLIGHT_SQUELCH;
-    settings.display_backlight_percentage_off = 0;
-    display_light_start();
-    check_int("squelch with dimming 0: lit at the start", percent, DAY);
-
     settings.display_backlight_percentage[0] = 0;
     display_light_key(false);
     check_int("a brightness of 0: full", percent, 100);

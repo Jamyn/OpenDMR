@@ -546,8 +546,8 @@ outbox shows Delivered), **Hytera** or **DMR** (AnyTone's). Messages in any of t
 <img src="manual/en/radio-info.png" alt="Radio info">
 
 Battery, time, date, location (Maidenhead locator), battery graph, up time. The menu key on time, date or location
-opens its page to type it with the digits (the menu key sets it; on the location page ▲ ▼ choose N / S, SK2 + ▲ ▼
-E / W). The battery graph has a point every 40 s (6.4 – 8.2 V).
+opens its page to type it with the digits (the menu key sets it; on the location page ▲ chooses the latitude,
+▼ the longitude, **#** switches it N / S or E / W). The battery graph has a point every 40 s (6.4 – 8.2 V).
 
 ### Satellite
 

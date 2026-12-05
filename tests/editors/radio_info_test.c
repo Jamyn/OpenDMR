@@ -374,9 +374,8 @@ static void ri_impossible_date(void)
     check("the clock not moved to 3 March", (sets == 0) && !((f.month == 3) && (f.day == 3)));
 }
 
-// Known fault: the location typed is set in the settings but never marked to be saved: radio_info.c doesn't call
-// settings_changed() before settings_save_if_changed() (gps_screen.c and gps.c do). The save at power off skips it
-// too; only another setting changed later (a zone, a snapshot) writes it, with the whole settings
+// A location typed is marked to be saved, then saved at once: settings_save_if_changed() writes only settings marked
+// changed, and so does the save at power off (settings clean before, so nothing else carries it)
 static void ri_location_kept(void)
 {
     settings.location_lat = 0x7F000000UL;

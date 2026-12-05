@@ -250,14 +250,11 @@ RADIO_INFO = CProgram(
                                              'src/app/radio_info.c'),
     includes=EDITORS.includes, flags=EDITORS.flags + ('-DRADIO_INFO_ONLY',),
 )
-RADIO_INFO_SCENARIOS = ('ri_list', 'ri_time', 'ri_date', 'ri_location', 'ri_graph')
+RADIO_INFO_SCENARIOS = ('ri_list', 'ri_time', 'ri_date', 'ri_location', 'ri_location_kept', 'ri_graph')
 RADIO_INFO_BUGS = (
     fault('ri_impossible_date', "radio_info.c set_entry(): a date is checked for day <= 31 only, so 2026-02-31 is "
           "taken and datetime_from_fields() sets the clock to 3 March, a date not typed",
           '31 February refused', 'the clock not moved to 3 March'),
-    fault('ri_location_kept', "radio_info.c set_entry(): the location is written to the settings and "
-          "settings_save_if_changed() called without settings_changed(), so it is not written to the flash, nor at "
-          "power off: lost unless another setting changed later carries it", 'marked to be saved, and saved'),
     fault('ri_location_past_pole', "radio_info.c set_entry(): only the degrees are checked (lat > 90), so 90.5 N is "
           "taken as the radio's place, past the pole", '90.5 N refused', 'not set to 90.5 N'),
     fault('ri_location_past_date_line', "radio_info.c set_entry(): only the degrees are checked (lon > 180), so "

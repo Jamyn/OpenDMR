@@ -22,6 +22,9 @@ REQUIRED = {
         'blank codeplug, first saved channel, full banks and zone position on save (#208, #211)',
     'tests/codeplug/test_custom_data.py':
         'key settings kept in the custom data over saves and power cuts (#124 #194 #210 #223)',
+    'tests/debug_log/test_debug_log.py': 'the debug log: its formatter, the ring of sectors and the owner\'s reader',
+    'tests/fm/test_fm.py': 'the FM broadcast receiver: power up, tuning, seeking, RDS',
+    'tests/language/test_language.py': 'the interface language slots and the English fallback',
     'tests/calibration/test_factory_cal.py':
         'factory calibration selection, read-only stock table, and fallback after flash timeout',
     'tests/codeplug/test_dcs_codes.py': 'the DCS code list and D345 read as D346 (#206)',

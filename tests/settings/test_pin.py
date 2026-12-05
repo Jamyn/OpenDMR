@@ -5,8 +5,9 @@ import pytest
 
 from testlib.cc import CProgram
 
-PIN = CProgram('settings_pin', sources=('tests/settings/pin_test.c', 'src/services/security.c'),
-               includes=('src/services', 'src/drivers'))
+PIN = CProgram('settings_pin',
+               sources=('tests/settings/pin_test.c', 'tests/lib/c/flash_window.c', 'src/services/security.c'),
+               includes=('tests/lib/c', 'src/services', 'src/drivers'))
 
 
 @pytest.mark.parametrize('scenario', ('stored', 'blank', 'set', 'refused', 'write_fails', 'other_radio', 'bad_block',

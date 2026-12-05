@@ -1,6 +1,9 @@
 // The services and screens below the cable command line (cli_fakes.h): recording fakes. vTaskDelay() is where the
 // command line waits for the UI task, so the UI task's part runs there: main.c's event hook, then the home screen.
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
@@ -22,6 +25,7 @@
 #include "systime.h"
 #include "language.h"
 #include "font_cjk.h"
+#include "dmr_sms.h"
 #include "cli_fakes.h"
 
 fake_t fake;
@@ -66,9 +70,16 @@ void fake_reset(void)
     fake.aprs_result = 7;
     fake.position_result = true;
     fake.data_result = 9;
-    fake.sms_format_kept = true;
     fake.sms_result = true;
     fake.fm_ok = true;
+    fake_tune();
+    fake.tunes = 0;
+}
+
+void fake_tune(void)
+{
+    fake.radio_channel = fake.vfo_home ? fake.vfo[fake.vfo_current] : fake.channel;
+    fake.tunes++;
 }
 
 /* ---- The UI ---- */
@@ -102,7 +113,13 @@ bool ui_notify(text_id_t line1, text_id_t line2, ui_notice_kind_t kind, uint32_t
     fake.notice_line2 = (int)line2;
     fake.notice_kind = (int)kind;
     fake.notice_ms = ms;
-    return ui_post(&(ui_event_t){.type = UI_EVENT_NOTICE});
+    // ui.c ui_notify(): the time capped at UI_NOTICE_MS_MAX, sent in 100 ms steps in the event's modifiers
+    ui_event_t ev = {.type = UI_EVENT_NOTICE, .key = (uint8_t)kind, .what = (uint16_t)line1, .steps = (int16_t)line2};
+
+    ms = (ms > UI_NOTICE_MS_MAX) ? UI_NOTICE_MS_MAX : ms;
+    ev.modifiers = (uint8_t)((ms + 99) / 100);
+    fake.notice_shown_ms = 100u * ev.modifiers;
+    return ui_post(&ev);
 }
 
 const ui_screen_t *ui_top_screen(void)
@@ -134,22 +151,29 @@ bool key_settings_describe(char *out, size_t size)
     return describe(fake.key_settings_text, out, size);
 }
 
-// The UI task's turn: each data event posted goes to main.c's hook, then to the screen on top; the home screens take
-// a "set" as vfo_screen.c and channel_screen.c do (UI_DATA_CLI_SET: cli_apply_set() on the VFO or channel shown)
+// The UI task's turn: each event posted goes to main.c's hook, then to the screen on top; the home screens take a
+// "set" as vfo_screen.c and channel_screen.c do (UI_DATA_CLI_SET: cli_apply_set() on the VFO or channel shown); then
+// the radio is tuned to the screens' channel (ui.c ui_tune())
 void vTaskDelay(const TickType_t ticks)
 {
     fake.delay_ms += ticks;
     while (fake.ui_running && (ui_taken < fake.posts)) {
         const ui_event_t *ev = &fake.posted[ui_taken++];
+        int marked = fake.vfo_marked[0] + fake.vfo_marked[1];
+        bool taken = false;
 
         cli_ui_event(ev);
         if ((ev->type == UI_EVENT_DATA) && (ev->what & UI_DATA_CLI_SET)) {
             if (fake.top == &vfo_screen) {
-                (void)cli_apply_set(&fake.vfo[fake.vfo_current]);
+                taken = cli_apply_set(&fake.vfo[fake.vfo_current]);
             } else if (fake.top == &channel_screen) {
-                (void)cli_apply_set(&fake.channel);
+                taken = cli_apply_set(&fake.channel);
             }
         }
+        if (taken || (fake.vfo_marked[0] + fake.vfo_marked[1] != marked)) {
+            fake.set_taken_ms = fake.delay_ms;
+        }
+        fake_tune();
     }
 }
 
@@ -190,7 +214,7 @@ bool radio_get_channel(codeplug_channel_t *channel)
     if (fake.no_radio_channel) {
         return false;
     }
-    *channel = fake.vfo_home ? fake.vfo[fake.vfo_current] : fake.channel;
+    *channel = fake.radio_channel;
     return true;
 }
 
@@ -275,21 +299,6 @@ uint32_t systime_get_ms(void)
 
 /* ---- APRS, text messages ---- */
 
-uint8_t extra_options_aprs_via(void) { return fake.aprs_via; }
-uint32_t extra_options_aprs_dmr_gateway(void) { return fake.aprs_gateway; }
-
-void extra_options_set_aprs_via(uint8_t via)
-{
-    fake.aprs_via_sets++;
-    fake.aprs_via = via;
-}
-
-void extra_options_set_aprs_dmr_gateway(uint32_t id)
-{
-    fake.aprs_gateway_sets++;
-    fake.aprs_gateway = id;
-}
-
 void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)
 {
     *flags = fake.aprs_flags;
@@ -310,35 +319,43 @@ bool dmr_aprs_send_position(int32_t latitude_e7, int32_t longitude_e7, uint16_t 
     return fake.position_result;
 }
 
-uint8_t sms_dmr_format(void) { return fake.sms_format; }
+// sms.c's: the format is the options' (extra_options.c, linked)
+uint8_t sms_dmr_format(void)
+{
+    return extra_options_sms_format();
+}
 
 void sms_set_dmr_format(uint8_t format)
 {
-    fake.sms_format_sets++;
-    if (fake.sms_format_kept) {
-        fake.sms_format = format;
-    }
+    extra_options_set_sms_format(format);
 }
 
+// sms.c sms_send()'s refusal of the text: none, or over SMS_CHARS UTF-16 units (dmr_sms.c, linked); the rest is the
+// radio's answer (sms_result)
 bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
 {
+    int units = dmr_sms_units(text);
+
     fake.sms_sends++;
     fake.sms_dst = dst;
     fake.sms_group = group;
     snprintf(fake.sms_m17, sizeof(fake.sms_m17), "%s", m17_dst ? m17_dst : "(null)");
     snprintf(fake.sms_text, sizeof(fake.sms_text), "%s", text);
-    return fake.sms_result;
+    return (units > 0) && (units <= SMS_CHARS) && fake.sms_result;
 }
 
 /* ---- The chips ---- */
 
+// trx_spi.c trx_spi_read(): the register sent with bit 7 set (a read), so the chip sees the low 7 bits
 uint16_t trx_spi_read(uint8_t reg)
 {
+    uint8_t command = (uint8_t)(reg | 0x80);
+
     if (fake.spi_reads++ == 0) {
-        fake.spi_first = reg;
+        fake.spi_first = command;
     }
-    fake.spi_last = reg;
-    return (uint16_t)(0xA500 | reg); // a value naming its register
+    fake.spi_last = command;
+    return (uint16_t)(0xA500 | (command & 0x7F)); // a value naming the register the chip read
 }
 
 bool rda5807_read(uint8_t reg, uint16_t *value)
@@ -371,3 +388,40 @@ uint16_t font_cjk_gb2312_to_unicode(uint8_t high, uint8_t low)
     (void)low;
     return 0;
 }
+
+/* ---- strtol() and strtoul() with the radio's 32-bit long (cli_long32.h) ---- */
+
+#if LONG_MAX > 0x7FFFFFFFL
+long cli_strtol32(const char *word, char **end, int base)
+{
+    long long v = strtoll(word, end, base);
+
+    if ((v > INT32_MAX) || (v < INT32_MIN)) {
+        errno = ERANGE;
+        return (v > INT32_MAX) ? INT32_MAX : INT32_MIN;
+    }
+    return (long)v;
+}
+
+// A minus sign: the value negated in 32 bits, as C's strtoul()
+unsigned long cli_strtoul32(const char *word, char **end, int base)
+{
+    const char *p = word;
+
+    while ((*p == ' ') || (*p == '\t')) {
+        p++;
+    }
+    bool minus = (*p == '-');
+    unsigned long long v = strtoull(minus ? p + 1 : p, end, base);
+
+    if ((end != NULL) && (*end == (minus ? p + 1 : p))) { // no digits: as strtoul(), nothing read
+        *end = (char *)word;
+        return 0;
+    }
+    if (v > UINT32_MAX) {
+        errno = ERANGE;
+        return UINT32_MAX;
+    }
+    return minus ? (unsigned long)(uint32_t)(0u - (uint32_t)v) : (unsigned long)v;
+}
+#endif

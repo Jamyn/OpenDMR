@@ -21,7 +21,8 @@ typedef struct {
     // ui_notify()
     int notices;
     int notice_line1, notice_line2, notice_kind;
-    uint32_t notice_ms;
+    uint32_t notice_ms;       // as asked
+    uint32_t notice_shown_ms; // as ui.c ui_notify() shows it: at most UI_NOTICE_MS_MAX, in 100 ms steps
     // the UI task, run by vTaskDelay() while ui_running: main.c's hook (cli_ui_event()) on the data events posted,
     // then the home screen on top taking a "set" (vfo_screen.c / channel_screen.c)
     bool ui_running;
@@ -35,7 +36,12 @@ typedef struct {
     codeplug_channel_t vfo[2];
     int vfo_marked[2]; // vfo_screen_mark_changed() per VFO
     codeplug_channel_t channel; // the channel screen's channel in RAM
-    bool no_radio_channel;      // radio_get_channel(): false (else the home screen's channel)
+    // the channel the radio is on (radio_get_channel()): changed only when the UI task tunes (fake_tune(), as
+    // ui.c ui_tune() after each event), never by a screen's own edit
+    codeplug_channel_t radio_channel;
+    bool no_radio_channel; // radio_get_channel(): false
+    int tunes;
+    uint32_t set_taken_ms;  // delay_ms when a home screen or the hook took a "set" (0: none)
     uint32_t target_id;         // tx_target_get()
     // the dual watch
     dual_watch_info_t dual;
@@ -47,9 +53,6 @@ typedef struct {
     uint8_t signal, noise;
     uint16_t rf_id, rf_3d;
     // APRS
-    uint8_t aprs_via;
-    uint32_t aprs_gateway;
-    int aprs_via_sets, aprs_gateway_sets;
     uint32_t aprs_flags;
     int32_t aprs_lat, aprs_lon;
     int aprs_sends;
@@ -69,18 +72,15 @@ typedef struct {
     radio_request_t data_result;
     uint32_t now_ms; // systime_get_ms()
     // text messages
-    uint8_t sms_format;
-    bool sms_format_kept; // sms_set_dmr_format() takes the value given
-    int sms_format_sets;
-    int sms_sends;
+    int sms_sends; // sms_send() asked, whatever it answered
     uint32_t sms_dst;
     bool sms_group;
     char sms_m17[32];
     char sms_text[1600];
-    bool sms_result;
+    bool sms_result; // the radio's answer for a text sms.c takes (sms.c sms_send(): 1 .. SMS_CHARS units)
     // the chips
     int spi_reads;
-    uint8_t spi_first, spi_last;
+    uint8_t spi_first, spi_last; // the command octets sent (trx_spi.c: the register with bit 7 set, a read)
     uint16_t fm_reg[256];
     bool fm_ok;
     int fm_reads, fm_writes;
@@ -90,6 +90,8 @@ extern fake_t fake;
 
 // Everything back as at power on: the VFO screen home with VFO A on 433.500 MHz FM, the UI task running
 void fake_reset(void);
+// The radio tuned to the home screen's channel (the UI task's ui_tune()); a test calls it after changing one itself
+void fake_tune(void);
 
 // The screens SCREENS[] names in cli_ui.c (each its own object, so the state's "screen" names it)
 extern const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen,

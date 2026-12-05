@@ -32,6 +32,13 @@ void *cli_low_memory(size_t size)
             munmap(p, size);
         }
     }
-    return NULL;
+#ifdef MAP_32BIT // x86-64 Linux: the first 2 GB, where the hints were not taken
+    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+
+    if (p != MAP_FAILED) {
+        return p;
+    }
+#endif
+    return NULL; // the test then skips the scenarios that need it
 }
 #endif

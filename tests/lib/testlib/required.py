@@ -94,6 +94,11 @@ REQUIRED = {
         'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn',
     'tests/position/test_position.py':
         'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone',
+    'tests/p25/test_p25_phy.py':
+        'the HR_C7000 physical layer: P25 receive set up and blocks, the transmit FIFO and send RAM halves (a call '
+        'decoded whole), the FM recording for the software receivers read back sample for sample',
+    'tests/language/test_font_cjk.py':
+        'the font files in the flash: glyphs at the right size drawn level for level, GB2312 names, damaged files',
     'tests/radio_glue/test_radio_glue.py':
         'the NXDN, M17, YSF, D-STAR and P25 receivers and transmitters: calls shown and ended, voice decoded in order, '
         'what goes on the air read back by each core, the PTT, M17 texts, YSF room commands, P25 trunk following',

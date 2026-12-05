@@ -54,5 +54,5 @@ def test_debug_log_ring_and_reader(check_c, tmp_path, monkeypatch, scenario):
     area, expected = tmp_path / 'area.bin', tmp_path / 'expected.txt'
     check_c(DEBUG_LOG, args=(scenario, str(area), str(expected)))
     want = expected.read_bytes().decode('utf-8')
-    if want:  # the scenario says what the reader must show
-        assert reader_prints(area.read_bytes(), monkeypatch) == want
+    assert want, '%s wrote no expected reader output' % scenario  # every ring scenario says what the reader shows
+    assert reader_prints(area.read_bytes(), monkeypatch) == want

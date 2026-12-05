@@ -23,14 +23,18 @@ void check_int(const char *what, long got, long want)
     }
 }
 
+static bool no_dump; // --no-dump: the FAIL lines alone (a known fault is matched against them)
+
 void check_str(const char *what, const char *got, const char *want)
 {
     if ((got == NULL) || (strcmp(got, want) != 0)) {
-        printf("FAIL %s: is \"%s\", expected \"%s\"\n  on the screen:", what, got ? got : "(none)", want);
-        for (int i = 0; i < shown_count; i++) {
-            printf(" [%s]", shown[i].text);
+        printf("FAIL %s: is \"%s\", expected \"%s\"\n", what, got ? got : "(none)", want);
+        for (int i = 0; !no_dump && (i < shown_count); i++) {
+            printf("%s [%s]", i ? "" : "  on the screen:", shown[i].text);
         }
-        printf("\n");
+        if (!no_dump && shown_count) {
+            printf("\n");
+        }
         failures++;
     }
 }
@@ -361,7 +365,7 @@ static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("usage: editors <scenario>\n");
+        printf("usage: editors <scenario> [--no-dump]\n");
         return 2;
     }
     for (unsigned t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
@@ -371,8 +375,10 @@ int main(int argc, char **argv)
                 codeplug_fixture();
                 ui_unit_reset(&fake_home);
                 flash_stub_writes = 0;
+                no_dump = (argc > 2) && (strcmp(argv[2], "--no-dump") == 0);
                 s->run();
-                if (failures) {
+                printf("END %d\n", failures); // ran to the end (a known fault is matched against all of it)
+                if (failures && !no_dump) {
                     screen();
                     screen_dump();
                 }

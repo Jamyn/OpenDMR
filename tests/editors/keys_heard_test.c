@@ -231,6 +231,15 @@ static void ks_defaults(void)
     tap(UI_KEY_RED);
     check_int("Defaults saved", fake_custom_writes, 2);
     check("a key map block stored", custom_data_find(CUSTOM_DATA_TYPE_KEYMAP, &stored) && (stored > 0));
+    // keymap.c's block: a uint32_t version, then 4 bytes (key, modifiers, long, 0) for each action from 0
+    uint8_t block[256] = {0};
+    uint32_t version = 0;
+    check("read at its size", (stored <= sizeof(block)) && custom_data_read(CUSTOM_DATA_TYPE_KEYMAP, block, stored));
+    memcpy(&version, block, sizeof(version));
+    check("a version keymap_load() takes", version != 0);
+    const uint8_t *number_entry = block + 4 + (4 * KEYMAP_NUMBER_ENTRY), *contacts = block + 4 + (4 * KEYMAP_CONTACT_LIST);
+    check("stored: number entry #", (number_entry[0] == UI_KEY_HASH) && !number_entry[1] && !number_entry[2]);
+    check("stored: the contact list SK2+#", (contacts[0] == UI_KEY_HASH) && (contacts[1] == UI_MODIFIER_SK2));
     keymap_binding_t other = {.key = UI_KEY_9, .modifiers = UI_MODIFIER_SK2};
     keymap_set(KEYMAP_NUMBER_ENTRY, other); // RAM only: the restart reads the saved map
     other.key = UI_KEY_8;
@@ -299,6 +308,12 @@ static void lh_rows(void)
     snprintf(want, sizeof(want), "%s 91  TS1  43.65N 79.", text(TEXT_TG));
     check("row 3: the talk group, its timeslot, the place", (y_of(want, &line) > y3) &&
                                                             (strncmp(line, want, strlen(want)) == 0));
+    // a shorter line: the coordinates whole
+    last_heard_add(3104444, 1, LAST_HEARD_TS_UNKNOWN, "VE3DDD");
+    last_heard_set_location(3104444, -3460370, -5838160);
+    screen();
+    snprintf(want, sizeof(want), "%s 1  34.60S 58.38W", text(TEXT_TG));
+    check("a short line: the place whole", screen_has(want) && (y_of(want, NULL) > y_of("VE3DDD", NULL)));
 }
 
 // No wrapping; SK2 + DOWN the last, SK2 + UP the first; green transmits to its talk group (timeslot as heard),

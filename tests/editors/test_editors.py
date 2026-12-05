@@ -115,16 +115,17 @@ def run(check_c, scenario, checks=()):
         check_c(EDITORS, args=(scenario,))
         return
     try:
-        check_c(EDITORS, args=(scenario,))
+        check_c(EDITORS, args=(scenario, '--no-dump'))
     except pytest.fail.Exception as e:
-        out = str(e)
-        failed = [line[5:] for line in out.splitlines() if line.startswith('FAIL ')]
-        ours = lambda line: any(line == c or line.startswith(c + ':') for c in checks)
-        if (' exit 1\n' in out) and failed and all(ours(line) for line in failed) and \
-                all(any(line == c or line.startswith(c + ':') for line in failed) for c in checks):
-            raise KnownFault(out) from None
+        lines = str(e).splitlines()
+        fails = lines[1:-1]
+        named = lambda line, c: line == 'FAIL ' + c or line.startswith('FAIL ' + c + ':')
+        # all of the output (check_c keeps 60 lines): the run's end, and nothing but the named checks, each failing
+        if (len(lines) < 60) and (lines[0] == 'editors exit 1') and (lines[-1] == 'END %d' % len(fails)) and \
+                fails and all(any(named(line, c) for c in checks) for line in fails) and \
+                all(any(named(line, c) for line in fails) for c in checks):
+            raise KnownFault(str(e)) from None
         raise
-
 
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
            'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',

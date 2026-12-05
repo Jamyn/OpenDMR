@@ -410,6 +410,8 @@ static void cancel_and_ok(void)
     check_str("after a change: Cancel", soft_right(), text(TEXT_UI_CANCEL));
     go(TEXT_DMR_MIC_GAIN);
     left(3);
+    check("both changed before Cancel", (settings.beep_volume_divider != before.beep_volume_divider) &&
+                                            (settings.mic_gain_dmr != before.mic_gain_dmr));
     tap(UI_KEY_RED);
     check("Cancel: the settings as before", (settings.beep_volume_divider == before.beep_volume_divider) &&
                                                 (settings.mic_gain_dmr == before.mic_gain_dmr));
@@ -630,11 +632,23 @@ static void aprs_decode(long f[A_N])
     f[A_REST] = (long)(((p1 >> 21) << 16) | ((uint32_t)(p2 >> 12) << 8) | (state & 0xE1u));
 }
 
-// count taps of key on the selected row, which edits field: after each, every other field as it was
+// count taps of key on the selected row, which edits field: after each, every other field as it was; and nothing
+// changed since the last edit (moving between the rows, showing them)
+static long aprs_last[A_N];
+static bool aprs_last_set;
+
 static void aprs_taps(uint8_t key, bool sk2, int count, int field_edited, const char *name)
 {
     long before[A_N], now[A_N];
 
+    aprs_decode(now);
+    for (int i = 0; aprs_last_set && (i < A_N); i++) {
+        if (now[i] != aprs_last[i]) {
+            printf("FAIL APRS before %s: field %d changed since the last edit, %ld -> %ld\n", name, i, aprs_last[i],
+                   now[i]);
+            failures++;
+        }
+    }
     for (int n = 0; n < count; n++) {
         aprs_decode(before);
         if (sk2) {
@@ -647,10 +661,12 @@ static void aprs_taps(uint8_t key, bool sk2, int count, int field_edited, const 
             if ((i != field_edited) && (now[i] != before[i])) {
                 printf("FAIL APRS %s, tap %d: field %d changed too, %ld -> %ld\n", name, n + 1, i, before[i], now[i]);
                 failures++;
-                return;
+                break;
             }
         }
     }
+    aprs_decode(aprs_last);
+    aprs_last_set = true;
 }
 
 // The APRS fields where aprs.c reads them (p0: mode 31..29, low speed 28..24, fast rate 23..16, turn slope 15..8,
@@ -740,6 +756,8 @@ static void aprs_via_left(void)
     go(TEXT_APRS_SEND_VIA);
     check_str("AFSK", value(), "AFSK");
     tap(UI_KEY_LEFT);
+    check("LEFT at AFSK: AFSK, or the known jump to Both, nothing else",
+          (fake_aprs_via == APRS_VIA_AFSK) || (fake_aprs_via == APRS_VIA_BOTH));
     check_str("LEFT at AFSK: AFSK", value(), "AFSK");
     check_int("LEFT at AFSK: stored AFSK", fake_aprs_via, APRS_VIA_AFSK);
 }
@@ -827,7 +845,7 @@ static void ranges(void)
                 const char *bad = NULL;
                 int n;
 
-                for (n = 0; (n < 300) && !bad; n++) {
+                for (n = 0; (n < 420) && !bad; n++) { // the user power: 410 steps of 10 with SK2
                     if (pass >= 2) {
                         sk2_tap(key);
                     } else {

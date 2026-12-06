@@ -40,7 +40,6 @@ typedef struct {
     // ui.c ui_tune() after each event), never by a screen's own edit
     codeplug_channel_t radio_channel;
     bool no_radio_channel; // radio_get_channel(): false
-    int tunes;
     uint32_t set_taken_ms;  // delay_ms when a home screen or the hook took a "set" (0: none)
     uint32_t target_id;         // tx_target_get()
     // the dual watch

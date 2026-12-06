@@ -76,13 +76,11 @@ void fake_reset(void)
     fake.sms_result = true;
     fake.fm_ok = true;
     fake_tune();
-    fake.tunes = 0;
 }
 
 void fake_tune(void)
 {
     fake.radio_channel = fake.vfo_home ? fake.vfo[fake.vfo_current] : fake.channel;
-    fake.tunes++;
 }
 
 /* ---- The UI ---- */

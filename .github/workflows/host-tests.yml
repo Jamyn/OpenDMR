@@ -15,6 +15,8 @@ jobs:
           # macOS left out for now: its jobs often wait for a runner until GitHub cancels them
           # - {os: macos-latest, python: '3.x'}
           - {os: windows-latest, python: '3.x'}
+          # the same from a checkout whose path has a space (the maintainer's platform), in parallel
+          - {os: windows-latest, python: '3.x', spaced: true}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -22,6 +24,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: ${{ matrix.spaced && 'with space/OpenDMR' || '.' }}
     env:
       OPENDMR_REQUIRE: all  # the sanitizers too, except on Windows (MSYS2 has none)
       PYTHONDONTWRITEBYTECODE: '1'  # no __pycache__ in the checkout, which the last step would report
@@ -29,6 +32,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
+          path: ${{ matrix.spaced && 'with space/OpenDMR' || '' }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -40,18 +44,11 @@ jobs:
           echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
       - run: python -m pip install pytest numpy ${{ matrix.coverage && 'gcovr' || '' }}
       # basetemp outside the checkout: the C test programs, and with coverage their .gcno/.gcda files, are built there
-      - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/pt"
+      - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/${{ matrix.spaced && 'with space/pt' || 'pt' }}"
         env:
           OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
       - name: every required test module ran
         run: python tests/lib/testlib/required_modules.py "$RUNNER_TEMP/results.xml"
-      - name: the tests again from a copy in a path with spaces
-        if: runner.os == 'Windows'
-        run: |
-          mkdir -p "$RUNNER_TEMP/with space"
-          cp -r . "$RUNNER_TEMP/with space/OpenDMR"
-          cd "$RUNNER_TEMP/with space/OpenDMR"
-          python -m pytest tests -q --basetemp="$RUNNER_TEMP/with space/pt"
       - name: coverage report
         if: matrix.coverage
         # the firmware code only: not the test drivers (tests/, *_test.c, */test/) or the host tools and their stubs
@@ -87,14 +84,14 @@ jobs:
         with:
           report_type: test_results
           files: ${{ runner.temp }}/results.xml
-          flags: ${{ matrix.os }}
+          flags: ${{ matrix.os }}${{ matrix.spaced && '-spaced' || '' }}
           disable_search: true
           use_oidc: true
           cleanup: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-${{ matrix.os }}-${{ matrix.python }}
+          name: results-${{ matrix.os }}-${{ matrix.python }}${{ matrix.spaced && '-spaced' || '' }}
           path: ${{ runner.temp }}/results.xml
       - name: nothing written in the tree
         if: always()  # after a failed step too; ignored files (build output, caches) count

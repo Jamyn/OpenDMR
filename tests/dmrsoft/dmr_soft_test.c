@@ -1807,6 +1807,7 @@ static void api(void)
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IONBF, 0); // each FAIL line out before a sanitizer stops it (_IOLBF: buffered on Windows)
     static const struct {
         const char *name;
         void (*fn)(void);

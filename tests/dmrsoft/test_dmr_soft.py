@@ -65,4 +65,4 @@ def test_dmr_soft(check_c, vocoder_checked_out, scenario, checks):
 def test_dmr_soft_engine_data_limit(check_c, compiler, vocoder_checked_out):
     if not compiler.sanitize:
         need('sanitizers', 'the write past the arrays is seen only with the sanitizers')
-    sanitized(check_c, SOFT, ('tx_data_engine_long',), r"dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds for type 'uint8_t \[12\]'")
+    sanitized(check_c, SOFT, ('tx_data_engine_long',), r"dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds for type 'uint8_t ?\[12\]'")  # gcc spaces it, clang not

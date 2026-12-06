@@ -54,4 +54,4 @@ def test_hotspot_bptc_bounds(check_c, compiler, request):
         strict=True, raises=KnownFault,
         reason='hotspot.c:751 BPTCdecode(): 13 bytes from inputData[21] (12 in the burst) write 8 bools past '
                'BPTCRaw[196] and read a byte past the 33-byte burst, each network frame'))
-    sanitized(check_c, HOTSPOT_BPTC, ('bptc_bounds',), r"AddressSanitizer: global-buffer-overflow(?s:.*)#\d+ \S+ in BPTCdecode\b(?s:.*)global variable 'BPTCRaw'")
+    sanitized(check_c, HOTSPOT_BPTC, ('bptc_bounds',), r"AddressSanitizer: global-buffer-overflow(?s:.*)global variable 'BPTCRaw'")  # named with or without symbols

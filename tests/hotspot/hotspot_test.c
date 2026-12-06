@@ -1559,6 +1559,7 @@ static const scenario_t SCENARIOS[] = {
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IONBF, 0); // each FAIL line out before a sanitizer stops it (_IOLBF: buffered on Windows)
     if (argc < 2) {
         printf("usage: hotspot_test <scenario>\n");
         return 2;

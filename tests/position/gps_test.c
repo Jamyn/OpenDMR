@@ -596,6 +596,7 @@ static const struct {
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IONBF, 0); // each FAIL line out before a sanitizer stops it (_IOLBF: buffered on Windows)
     if (argc != 2) {
         printf("usage: %s <scenario>\n", argv[0]);
         return 2;

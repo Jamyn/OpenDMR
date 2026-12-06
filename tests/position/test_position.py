@@ -25,7 +25,8 @@ APRS_SCENARIOS = (
 APRS_FAULTS = (
     fault('minutes_round_up', "aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
                               "is sent as '4500.100N', 9 characters: not an APRS position",
-          'minutes round up: uncompressed position not DDMM.hhN/DDDMM.hhW'),
+          'minutes round up: uncompressed position not DDMM.hhN/DDDMM.hhW: "4500.100N/07500.100W" '
+          '(info "!4500.100N/07500.100W>")'),
     fault('beacon_after_channel_change', "aprs.c: a manual beacon in the tick that reset() the beaconing (channel or "
                                          "mode change) goes out before check() set the position: sent at 0 N 0 E when "
                                          "the location is the settings'",

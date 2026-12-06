@@ -1,7 +1,9 @@
 # Codecov for the fork's host tests (tests/README.md, Coverage); the only Codecov file. Codecov counts a line whose
 # branches were only partly taken as a "partial", not covered, so its figure sits below gcovr's line coverage.
-# The project check fails a push that lowers coverage by more than 1% from its parent; the patch check only reports:
-# a merge of upstream brings code these tests were not written for.
+# Project checks: "default" fails a push that lowers coverage by more than 1% from the commit Codecov compares it with
+# (its parent, or the nearest ancestor with a report); "floor" fails it under 80% (Codecov's figure, lines with
+# partly taken branches counted as partial), so small drops cannot add up. The patch check only reports: a merge of
+# upstream brings code these tests were not written for.
 codecov:
   branch: testing  # the branch the host tests live on, shown by default
 comment: false
@@ -14,6 +16,9 @@ coverage:
         threshold: 1%
         only_pulls: false  # pushes to testing are not in a pull request
         if_not_found: failure
+      floor:
+        target: 80%
+        only_pulls: false
     patch:
       default:
         informational: true

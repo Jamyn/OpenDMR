@@ -18,24 +18,10 @@ static char described[256];
 
 static const char *field(const char *key)
 {
-    static char out[96];
-    size_t n = strlen(key);
-
-    out[0] = '\0';
     if (!key_settings_describe(described, sizeof(described))) {
-        return out;
+        return "";
     }
-    for (const char *line = described; *line;) {
-        const char *end = strchr(line, '\n');
-        size_t length = end ? (size_t)(end - line) : strlen(line);
-
-        if ((length > n) && (strncmp(line, key, n) == 0) && (line[n] == '=')) {
-            snprintf(out, sizeof(out), "%.*s", (int)(length - n - 1), line + n + 1);
-            break;
-        }
-        line += length + (end ? 1 : 0);
-    }
-    return out;
+    return described_field(described, key);
 }
 
 static bool same(keymap_binding_t a, keymap_binding_t b)

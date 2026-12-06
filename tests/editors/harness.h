@@ -69,6 +69,7 @@ const char *screen_title(void);
 const char *soft_left(void); // "" when none
 const char *soft_right(void);
 void screen_dump(void);      // on failure: what was drawn
+const char *described_field(const char *described, const char *key); // "" when it is not there
 
 /* ---- the codeplug ---- */
 #define CHANNEL_RECORD(n) (0x3790u + ((uint32_t)(n) - 1u) * 56u) // channels 1 - 128: the EEPROM part's bank

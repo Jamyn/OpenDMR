@@ -45,24 +45,10 @@ static void zones(void)
 static const char *field(const char *key)
 {
     static char described[256];
-    static char out[96];
-    size_t n = strlen(key);
-
-    out[0] = '\0';
     if (!ui_list_describe(described, sizeof(described)) && !quick_menu_describe(described, sizeof(described))) {
-        return out;
+        return "";
     }
-    for (const char *line = described; *line;) {
-        const char *end = strchr(line, '\n');
-        size_t length = end ? (size_t)(end - line) : strlen(line);
-
-        if ((length > n) && (strncmp(line, key, n) == 0) && (line[n] == '=')) {
-            snprintf(out, sizeof(out), "%.*s", (int)(length - n - 1), line + n + 1);
-            break;
-        }
-        line = end ? end + 1 : line + length;
-    }
-    return out;
+    return described_field(described, key);
 }
 
 // DOWN until the row named name is selected

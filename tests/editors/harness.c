@@ -186,6 +186,26 @@ void screen_dump(void)
     }
 }
 
+// The value of key in a describe text (key=value lines), "" when it is not there; kept until the next call
+const char *described_field(const char *described, const char *key)
+{
+    static char out[96];
+    size_t n = strlen(key);
+
+    out[0] = '\0';
+    for (const char *line = described; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t length = end ? (size_t)(end - line) : strlen(line);
+
+        if ((length > n) && (strncmp(line, key, n) == 0) && (line[n] == '=')) {
+            snprintf(out, sizeof(out), "%.*s", (int)(length - n - 1), line + n + 1);
+            break;
+        }
+        line += length + (end ? 1 : 0);
+    }
+    return out;
+}
+
 /* ---- the codeplug ---- */
 
 static uint8_t *before;

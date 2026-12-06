@@ -12,6 +12,7 @@
 #include "flash_window.h"
 #include "font.h"
 #include "lockouts.h"
+#include "radio.h"
 #include "sound.h"
 #include "ui.h"
 
@@ -107,6 +108,7 @@ extern uint32_t fake_tx_id;
 extern bool fake_tx_private;
 extern int fake_tx_sets;
 extern int fake_tx_timeslot;
+extern radio_tx_check_t fake_tx_check; // what radio_tx_check() answers
 extern int fake_own_id;
 extern bool fake_dtmf_ok;
 extern uint8_t fake_dtmf[CODEPLUG_DTMF_CODE_LENGTH];

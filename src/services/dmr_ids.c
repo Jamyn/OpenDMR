@@ -145,8 +145,9 @@ static bool list_entry_bytes(uint32_t list, uint32_t n, char *out, size_t size, 
     for (uint32_t i = 0; i <= (n % NEW_CHUNK); i++) {
         uint8_t head[2]; // shared, length
 
+        // an entry that only repeats the start of the one before has no new bytes: flash_read() refuses 0 octets
         if (!flash_read(ours.base + at, head, 2) || (head[0] > length) || ((head[0] + head[1]) > NEW_TEXT_MAX) ||
-            !flash_read(ours.base + at + 2, (uint8_t *)&text[head[0]], head[1])) {
+            ((head[1] > 0) && !flash_read(ours.base + at + 2, (uint8_t *)&text[head[0]], head[1]))) {
             return false;
         }
         length = head[0] + head[1];

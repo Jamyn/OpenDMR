@@ -7,7 +7,7 @@ from testlib.cc import BuildError, NoCompiler, build_c, build_failed, find_gcc, 
 # hooks: a test whose program did not build is no xfail, and each such program is named once at the end
 from testlib.cc import pytest_runtest_makereport, pytest_terminal_summary  # noqa: F401
 
-pytest_plugins = ['pytester', 'testlib.guards']  # pytester: tests/selftest runs small pytest sessions of its own
+pytest_plugins = ['pytester', 'testlib.guards', 'testlib.prebuild']  # pytester: tests/selftest runs pytest sessions
 
 _found = []  # [Compiler or NoCompiler], filled on first use
 
@@ -49,8 +49,10 @@ def check_c(compiler, tmp_path_factory):
 
     def check(prog, timeout=300, *, args=()):
         if prog.name not in built:  # keyed by name, as the executable is: two recipes with one name are refused
+            from testlib.prebuild import take  # here: loaded as a plugin first (pytest_plugins)
+            exe = take(prog)  # built in parallel before the tests ran, or None
             try:
-                built[prog.name] = (prog, build_c(compiler, prog, out))
+                built[prog.name] = (prog, exe if exe is not None else build_c(compiler, prog, out))
             except BuildError as e:
                 built[prog.name] = (prog, e)
         first, exe = built[prog.name]

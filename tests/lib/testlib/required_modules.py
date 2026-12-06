@@ -60,6 +60,7 @@ REQUIRED = {
     'tests/selftest/test_need.py': 'the runner: prerequisites skip or fail',
     'tests/selftest/test_submodule.py': 'the runner: submodule checks',
     'tests/selftest/test_guards.py': 'an expected failure must name the failure it expects',
+    'tests/selftest/test_prebuild.py': 'which C programs are built ahead, and how many at once',
     'tests/selftest/test_required_modules.py': 'this check',
     'tests/tools/test_elf.py': 'the debug tools read firmware symbols without a toolchain, on every platform',
     'tests/tools/test_snapshot.py': 'the bench snapshot: its settings layout and addresses against the firmware',

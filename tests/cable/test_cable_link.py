@@ -3,7 +3,7 @@ never run on what an earlier request left in the buffer (#323). The C test is te
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, run as run_known
+from testlib.known_fault import fault, plain, run as run_known
 
 LINK = CProgram(
     'cable_link', sources=('tests/cable/link_test.c', 'tests/lib/c/flash_window.c', 'src/services/cable_link.c',
@@ -21,25 +21,19 @@ AREAS = ('secured', 'reads', 'raw_write', 'window_write', 'x2_oversized', 'comma
          'update', 'speed', 'busy')
 
 
-@pytest.mark.parametrize('scenario', FIXED + SHORT + AREAS)
-def test_cable_link(check_c, scenario):
-    check_c(LINK, args=(scenario,))
+FAULTS = (
+    # Codex review of the #323 fix (2026-12-04): cable_link_handle_pending() reads request_length before it sets
+    # handling, so the stall monitor's call from the 1 ms interrupt in between runs the same request a second time
+    fault('monitor_reentry', 'cable_link.c cable_link_handle_pending(): the length is read before handling is set, so '
+                             'the stall monitor interrupting there runs the same request again (D t answered twice)',
+          'D t run once, whichever call the interrupt came at'),
+    fault('cli_oversized', "cable_link.c expected_length(): a 'D' 't' stating more than the buffer is taken after its "
+                           "4 header octets and handed to the command line, not refused as an 'X' 2 of that length is "
+                           "(#125); cli.c cli_command() then cuts the length to the buffer's",
+          "D t stating 65535 octets: refused, the buffer not run as a line"),
+)
 
 
-# Codex review of the #323 fix (2026-12-04): cable_link_handle_pending() reads request_length before it sets
-# handling, so the stall monitor's call from the 1 ms interrupt in between runs the same request a second time
-@pytest.mark.parametrize('scenario,checks', [fault(
-    'monitor_reentry', 'cable_link.c cable_link_handle_pending(): the length is read before handling is set, so the '
-                       'stall monitor interrupting there runs the same request again (D t answered twice)',
-    'D t run once, whichever call the interrupt came at')])
-def test_cable_link_monitor_reentry(check_c, scenario, checks):
-    run_known(check_c, LINK, scenario, checks)
-
-
-@pytest.mark.parametrize('scenario,checks', [fault(
-    'cli_oversized', "cable_link.c expected_length(): a 'D' 't' stating more than the buffer is taken after its 4 "
-                     "header octets and handed to the command line, not refused as an 'X' 2 of that length is (#125); "
-                     "cli.c cli_command() then cuts the length to the buffer's",
-    "D t stating 65535 octets: refused, the buffer not run as a line")])
-def test_cable_link_oversized_line(check_c, scenario, checks):
+@pytest.mark.parametrize('scenario,checks', plain(FIXED + SHORT + AREAS) + list(FAULTS))
+def test_cable_link(check_c, scenario, checks):
     run_known(check_c, LINK, scenario, checks)

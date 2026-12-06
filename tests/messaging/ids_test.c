@@ -481,8 +481,10 @@ static char *field(char **p)
 // each line: id, callsign, name, city, state, country (or "-" and an id that is not there). An ID not found after a
 // read of 0 octets is CPS-022 (ours_empty_suffix), counted in *skipped; every other ID is checked in full
 #define CPS_022_LOST 2441u // IDs of test_dmr_ids.py's database not found after a read of 0 octets
+#define CPS_022_SUM 0x40B15B04u // and which ones: their sum and mixed xor
+#define CPS_022_XOR 0xD11DF9D6u
 
-static unsigned check_lookups(const char *path, unsigned *skipped)
+static unsigned check_lookups(const char *path, unsigned *skipped, uint32_t *lost_sum, uint32_t *lost_xor)
 {
     FILE *f = fopen(path, "r");
     char line[512];
@@ -511,6 +513,8 @@ static unsigned check_lookups(const char *path, unsigned *skipped)
         if (!dmr_ids_info(id, &info)) {
             if (fw_empty_reads != empty_reads) {
                 CHECK(fw_stray_reads == 0);
+                *lost_sum += id;
+                *lost_xor ^= id * 2654435761u; // the set of IDs, not only how many
                 (*skipped)++;
                 n++;
                 continue;
@@ -539,11 +543,16 @@ static void ours_lookup(const char *image, const char *lookups)
     load_image(image);
     CHECK(dmr_ids_count() > 1000);
     unsigned skipped = 0;
-    unsigned n = check_lookups(lookups, &skipped);
+    uint32_t lost_sum = 0, lost_xor = 0;
+    unsigned n = check_lookups(lookups, &skipped, &lost_sum, &lost_xor);
     CHECK(n > 1000);
     CHECK(fw_stray_reads == 0);
     // exactly the IDs CPS-022 loses in this database: its fix makes this fail, and the skip in check_lookups() goes
     CHECK(skipped == CPS_022_LOST);
+    if ((lost_sum != CPS_022_SUM) || (lost_xor != CPS_022_XOR)) {
+        printf("FAIL other IDs lost to CPS-022: sum 0x%08X xor 0x%08X\n", (unsigned)lost_sum, (unsigned)lost_xor);
+        stop();
+    }
     // callers' text comes from it too
     char text[64];
     contact_id = 0;
@@ -657,12 +666,15 @@ static void ours_empty_suffix(const char *image, const char *lookups)
     (void)lookups;
     load_image(image);
     dmr_ids_info_t info;
-    if (!dmr_ids_info(3100005, &info)) {
-        printf("FAIL an entry that adds no characters not read: 3100005 not found\n");
+    unsigned empty_reads = fw_empty_reads;
+    bool found = dmr_ids_info(3100005, &info);
+    CHECK(fw_stray_reads == 0);
+    if (!found && (fw_empty_reads != empty_reads)) { // the fault itself, not some other way of losing the entry
+        printf("FAIL an entry that adds no characters not read: 3100005 lost to a read of 0 octets\n");
         stop();
     }
+    CHECK(found);
     CHECK(!strcmp(info.callsign, "W1AWX") && !info.name[0] && !info.city[0]);
-    CHECK(fw_stray_reads == 0);
 }
 
 // The offsets in the header lead to tables inside the database, or the ID is not found

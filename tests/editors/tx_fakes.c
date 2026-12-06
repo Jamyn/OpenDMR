@@ -14,7 +14,6 @@
 char fake_tx_log[512];
 uint32_t fake_tx_at[32]; // fake_now_ms() of each change logged
 int fake_tx_changes;
-radio_tx_check_t fake_tx_check = RADIO_TX_OK;
 bool fake_repeater_failed;
 bool fake_sound_playing;
 int fake_aprs_after_ptt;
@@ -41,7 +40,6 @@ static bool plain;
 static uint16_t signal1, signal2;
 static const int16_t speaker_dtmf[] = {9, 0}; // fake_sound while sound_play_dtmf() has the speaker
 
-radio_tx_check_t radio_tx_check(void) { return fake_tx_check; }
 void radio_transmit(bool on)
 {
     if ((on != keyed) || (on && plain)) {

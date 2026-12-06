@@ -227,6 +227,8 @@ const int16_t *fake_sound;
 void sound_play(const int16_t *melody) { fake_sound = melody; }
 int fake_radio_sets;
 codeplug_channel_t fake_radio_set;
+radio_tx_check_t fake_tx_check = RADIO_TX_OK;
+radio_tx_check_t radio_tx_check(void) { return fake_tx_check; }
 void radio_set_channel(const codeplug_channel_t *channel)
 {
     fake_radio_sets++;

@@ -69,7 +69,7 @@ def images():
     cut = build(last)
     unterminated = reseal(cut, len(cut) - 1)
     # filled to the slot's end: the last string ends at byte 16383
-    pad = langfile.SLOT_SIZE - len(build(lang('es', 'Español', 'Spanish', {'TEXT_BATTERY': 'Batería', 'TEXT_TIME': 'Hora'})))
+    pad = langfile.SLOT_SIZE - len(cut)
     full = build(lang('es', 'Español', 'Spanish', {'TEXT_BATTERY': 'Batería', 'TEXT_TIME': 'Hora' + 'a' * pad}))
     assert len(full) == langfile.SLOT_SIZE
     counted = bytearray(build(ES))

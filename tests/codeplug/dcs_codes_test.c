@@ -144,6 +144,22 @@ int main(void)
     channel_reads("saved with D343N / D351I", STORED_DCS(0x343), STORED_DCSI(0x351), D(0x343), DI(0x351));
     channel_reads("saved with D346N / D346I", STORED_DCS(0x346), STORED_DCSI(0x346), D(0x346), DI(0x346));
 
+    // va3bpf/OpenDMR#378: the 104 standard codes, not OpenGD77's 83. The 21 added are offered and read as they are
+    // (D455 is common on GMRS repeaters, #375); a valid octal number that is not a DCS code is still not offered
+    static const uint16_t added[] = {0x036, 0x053, 0x122, 0x145, 0x212, 0x225, 0x246, 0x252, 0x255, 0x266, 0x274,
+                                     0x325, 0x332, 0x356, 0x446, 0x452, 0x454, 0x455, 0x462, 0x523, 0x526};
+    for (size_t i = 0; i < sizeof(added) / sizeof(added[0]); i++) {
+        in_list(D(added[i]), true);
+        in_list(DI(added[i]), true);
+    }
+    int dcs_entries = tones_position(DI(0x754)) - tones_position(D(0x023)) + 1;
+    if (dcs_entries != 104 * 2) {
+        printf("FAIL tone list: %d DCS entries from D023N to D754I, expected 208 (104 codes, N and I)\n", dcs_entries);
+        failures++;
+    }
+    in_list(D(0x457), false);
+    channel_reads("saved with D455N / D036I (#378)", STORED_DCS(0x455), STORED_DCSI(0x036), D(0x455), DI(0x036));
+
     // A CTCSS tone (BCD in the codeplug, 0.1 Hz once read) and no tone are not touched by the DCS mapping
     channel_reads("saved with 88.5 Hz / none", 0x0885, 0xFFFF, 885, CODEPLUG_CSS_NONE);
 

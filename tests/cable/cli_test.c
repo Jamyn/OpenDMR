@@ -784,6 +784,9 @@ static void scenario_set_vfo(void)
     expect((a->rx_tone == 600) && (a->tx_tone == 2609), "tones_edges", "60.0 and 260.9 Hz");
     reply_is("tones_none", "set rx_tone=none tx_tone=none", "ok\n");
     expect((a->rx_tone == CODEPLUG_CSS_NONE) && (a->tx_tone == CODEPLUG_CSS_NONE), "tones_none", "no tones");
+    reply_is("tones_dcs_added", "set rx_tone=D455N tx_tone=D036I", "ok\n"); // codes added by #378
+    expect((a->rx_tone == (TONES_DCS | 0x455)) && (a->tx_tone == (TONES_DCS | TONES_DCS_INVERTED | 0x036)),
+           "tones_dcs_added", "D455N / D036I stored");
     expect(strstr(cli("set rx_tone=D023N tx_tone=88.5"), "ok") &&
            strstr(cli("state channel"), "on_mode=FM rx_tone=D023N tx_tone=88.5\n"), "tone_round_trip",
            "a tone set reads back in the same words");
@@ -849,6 +852,7 @@ static void scenario_set_refusals(void)
     set_refused("tone_dot", "set rx_tone=88.", "error: rx_tone=88.\n");
     set_refused("tone_word", "set rx_tone=off", "error: rx_tone=off\n");
     set_refused("dcs_octal", "set rx_tone=D028N", "error: rx_tone=D028N\n");
+    set_refused("dcs_not_a_code", "set tx_tone=D457N", "error: tx_tone=D457N\n"); // octal, not a DCS code (#378)
     set_refused("dcs_polarity", "set tx_tone=D023X", "error: tx_tone=D023X\n");
     set_refused("dcs_short", "set tx_tone=D23N", "error: tx_tone=D23N\n");
     set_refused("dcs_case", "set tx_tone=d023N", "error: tx_tone=d023N\n");

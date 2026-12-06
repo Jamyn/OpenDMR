@@ -1500,11 +1500,21 @@ static void scenario_fm(void)
     reply_is("write_i2c", "fm write 2 1", "error: i2c\n");
 }
 
+static unsigned writes_elsewhere; // flash_write() calls outside the octets a "flash write" line names
+
+static void write_only_0x9000(uint32_t address, uint32_t length)
+{
+    writes_elsewhere += (address < 0x9000) || ((uint64_t)address + length > 0x9004);
+}
+
 static void scenario_flash_write(void)
 {
     uint8_t got[6];
 
+    fw_on_write = write_only_0x9000;
     reply_is("write", "flash write 0x9000 a55a0001", "ok\n");
+    fw_on_write = NULL;
+    expect(writes_elsewhere == 0, "write", formatted("%u writes outside 0x9000..0x9003", writes_elsewhere));
     expect(flash_read(0x8FFF, got, 6) && (memcmp(got, "\xff\xa5\x5a\x00\x01\xff", 6) == 0), "write",
            formatted("flash at 0x8fff: %02x %02x %02x %02x %02x %02x", got[0], got[1], got[2], got[3], got[4],
                      got[5]));

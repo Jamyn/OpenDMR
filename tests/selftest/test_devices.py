@@ -202,9 +202,9 @@ def test_a_transmitting_test_skips_until_the_bench_states_its_load_and_licence(b
     result.assert_outcomes(passed=1, skipped=4)
     assert 'transmits 144.1000 MHz, low power, dummy load, at most 0.5 s: give --rf-load dummy --licence amateur' in \
         result.stdout.str()
-    bench(TX, '--radio', 'COM6', '--rf-load', 'antenna', '--licence', 'amateur').assert_outcomes(passed=1, skipped=4)
-    assert 'this bench has --rf-load antenna' in bench(TX, '--radio', 'COM6', '--rf-load', 'antenna', '--licence',
-                                                       'amateur').stdout.str()
+    result = bench(TX, '--radio', 'COM6', '--rf-load', 'antenna', '--licence', 'amateur')
+    result.assert_outcomes(passed=1, skipped=4)
+    assert 'this bench has --rf-load antenna' in result.stdout.str()
 
 
 def test_ptt_keys_releases_however_the_test_ends_and_checks_frequency_and_time(bench):

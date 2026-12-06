@@ -54,3 +54,4 @@ def test_a_prebuilt_program_is_taken_only_for_the_same_compiler(monkeypatch):
     assert prebuild.take(A, Compiler('gcc', {'PYTEST_CURRENT_TEST': 'x'}, 'x86_64-linux-gnu', True)) == 'alpha.exe'
     assert prebuild.take(A, Compiler('gcc', {}, 'x86_64-linux-gnu', False)) is None  # sanitizers: other flags
     assert prebuild.take(CProgram('alpha', sources=('other.c',)), cc) is None
+    assert prebuild.take(A, Compiler('gcc', {'CPATH': '/x'}, 'x86_64-linux-gnu', True)) is None

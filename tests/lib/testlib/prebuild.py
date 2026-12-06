@@ -73,8 +73,10 @@ def pytest_collection_finish(session):
 
 
 def _same(a, b):
-    """what the build depends on; not env, which pytest changes during a test (PYTEST_CURRENT_TEST)"""
-    return (a.path, a.machine, a.sanitize) == (b.path, b.machine, b.sanitize)
+    """what the build depends on, the environment too (CPATH...) but for what pytest sets during a test"""
+    def key(cc):
+        return cc.path, cc.machine, cc.sanitize, {k: v for k, v in cc.env.items() if k != 'PYTEST_CURRENT_TEST'}
+    return key(a) == key(b)
 
 
 def take(prog, compiler):

@@ -8,12 +8,19 @@ the exception. The self-tests (tests/selftest/) test xfails themselves and are l
 import pytest
 
 
+def _ini(config, name):
+    try:
+        return config.getini(name)
+    except ValueError:  # an older pytest has no such option
+        return False
+
+
 def _named(item, call):
     """every xfail marker names its exception, runs the test and is strict; none was set by pytest.xfail()"""
     if call.excinfo is not None and call.excinfo.errisinstance(pytest.xfail.Exception):
         return False
     marks = list(item.iter_markers('xfail'))
-    strict = item.config.getini('xfail_strict')
+    strict = item.config.getini('xfail_strict') or _ini(item.config, 'strict')  # pytest 9: strict=true implies it
     return bool(marks) and all(m.kwargs.get('raises') and m.kwargs.get('run', True) and m.kwargs.get('strict', strict)
                                for m in marks)
 

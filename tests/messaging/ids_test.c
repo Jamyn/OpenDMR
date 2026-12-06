@@ -442,7 +442,7 @@ static void country_builtin(void)
 
 /* ---- ours ---- */
 
-// An ID of test_dmr_ids.py's database whose entries are read without a read of 0 octets (CPS-022, ours_empty_suffix)
+// An ID of test_dmr_ids.py's database with a callsign, name and city of its own
 #define WHOLE_ID 3100001
 
 static uint32_t image_base;
@@ -478,13 +478,8 @@ static char *field(char **p)
     return s;
 }
 
-// each line: id, callsign, name, city, state, country (or "-" and an id that is not there). An ID not found after a
-// read of 0 octets is CPS-022 (ours_empty_suffix), counted in *skipped; every other ID is checked in full
-#define CPS_022_LOST 2441u // IDs of test_dmr_ids.py's database not found after a read of 0 octets
-#define CPS_022_SUM 0x40B15B04u // and which ones: their sum and mixed xor
-#define CPS_022_XOR 0xD11DF9D6u
-
-static unsigned check_lookups(const char *path, unsigned *skipped, uint32_t *lost_sum, uint32_t *lost_xor)
+// each line: id, callsign, name, city, state, country (or "-" and an id that is not there)
+static unsigned check_lookups(const char *path)
 {
     FILE *f = fopen(path, "r");
     char line[512];
@@ -509,16 +504,7 @@ static unsigned check_lookups(const char *path, unsigned *skipped, uint32_t *los
         char text[200], want[200];
 
         memset(&info, 0xAA, sizeof(info));
-        unsigned empty_reads = fw_empty_reads;
         if (!dmr_ids_info(id, &info)) {
-            if (fw_empty_reads != empty_reads) {
-                CHECK(fw_stray_reads == 0);
-                *lost_sum += id;
-                *lost_xor ^= id * 2654435761u; // the set of IDs, not only how many
-                (*skipped)++;
-                n++;
-                continue;
-            }
             printf("FAIL %u not found\n", (unsigned)id);
             stop();
         }
@@ -542,17 +528,10 @@ static void ours_lookup(const char *image, const char *lookups)
 {
     load_image(image);
     CHECK(dmr_ids_count() > 1000);
-    unsigned skipped = 0;
-    uint32_t lost_sum = 0, lost_xor = 0;
-    unsigned n = check_lookups(lookups, &skipped, &lost_sum, &lost_xor);
+    unsigned n = check_lookups(lookups);
     CHECK(n > 1000);
     CHECK(fw_stray_reads == 0);
-    // exactly the IDs CPS-022 loses in this database: its fix makes this fail, and the skip in check_lookups() goes
-    CHECK(skipped == CPS_022_LOST);
-    if ((lost_sum != CPS_022_SUM) || (lost_xor != CPS_022_XOR)) {
-        printf("FAIL other IDs lost to CPS-022: sum 0x%08X xor 0x%08X\n", (unsigned)lost_sum, (unsigned)lost_xor);
-        stop();
-    }
+    CHECK(fw_empty_reads == 0); // flash.c refuses a read of 0 octets
     // callers' text comes from it too
     char text[64];
     contact_id = 0;
@@ -659,8 +638,8 @@ static void ours_garbled(const char *image, const char *lookups)
     }
 }
 
-// CPS-022: a name that adds no characters to the one before it (front coded: shared length, 0 new) is a read of
-// 0 octets, which flash.c refuses; 3100005's name is empty (test_dmr_ids.py)
+// A name that adds no characters to the one before it (front coded: shared length, 0 new) has nothing to read, and
+// flash.c refuses a read of 0 octets (CPS-022); 3100005's name is empty (test_dmr_ids.py)
 static void ours_empty_suffix(const char *image, const char *lookups)
 {
     (void)lookups;

@@ -1500,34 +1500,45 @@ static void scenario_fm(void)
     reply_is("write_i2c", "fm write 2 1", "error: i2c\n");
 }
 
-static unsigned writes_elsewhere; // flash_write() calls outside the octets a "flash write" line names
+static uint32_t may_write_from, may_write_to; // the octets the "flash write" line being sent names (none: equal)
+static unsigned writes_elsewhere;              // flash_write() calls outside them
 
-static void write_only_0x9000(uint32_t address, uint32_t length)
+static void write_named_only(uint32_t address, uint32_t length)
 {
-    writes_elsewhere += (address < 0x9000) || ((uint64_t)address + length > 0x9004);
+    writes_elsewhere += (address < may_write_from) || ((uint64_t)address + length > may_write_to);
+}
+
+static void may_write(uint32_t from, uint32_t to)
+{
+    may_write_from = from;
+    may_write_to = to;
 }
 
 static void scenario_flash_write(void)
 {
     uint8_t got[6];
 
-    fw_on_write = write_only_0x9000;
+    fw_on_write = write_named_only;
+    may_write(0x9000, 0x9004);
     reply_is("write", "flash write 0x9000 a55a0001", "ok\n");
-    fw_on_write = NULL;
-    expect(writes_elsewhere == 0, "write", formatted("%u writes outside 0x9000..0x9003", writes_elsewhere));
     expect(flash_read(0x8FFF, got, 6) && (memcmp(got, "\xff\xa5\x5a\x00\x01\xff", 6) == 0), "write",
            formatted("flash at 0x8fff: %02x %02x %02x %02x %02x %02x", got[0], got[1], got[2], got[3], got[4],
                      got[5]));
+    may_write(0x9010, 0x9011);
     reply_is("write_decimal", "flash write 36880 c3", "ok\n"); // 0x9010
+    may_write(0, 0);
     expect(flash_read(0x9010, got, 2) && (got[0] == 0xC3) && (got[1] == 0xFF), "write_decimal", "c3 at 0x9010");
     reply_is("odd", "flash write 0x9100 abc", "error: hex\n");
     reply_is("empty_digits", "flash write 0x9100 zz", "error: hex\n");
     reply_is("address", "flash write 9100h 00", "error: 9100h\n");
     reply_is("args", "flash write 0x9100", "error: args\n");
     expect(flash_read(0x9100, got, 2) && (got[0] == 0xFF) && (got[1] == 0xFF), "refused", "nothing written");
+    may_write(0x9200, 0x9201);
     fw_fails = true;
     reply_is("flash_fails", "flash write 0x9200 00", "error: flash\n");
     fw_fails = false;
+    fw_on_write = NULL;
+    expect(writes_elsewhere == 0, "write", formatted("%u writes outside the octets named", writes_elsewhere));
 }
 
 static const struct {

@@ -1,6 +1,7 @@
 // The text messages' screens (src/app/sms_screen.c) on the real UI stack, over a store in RAM (sms_fakes.c): the boxes'
 // rows, reading, Send again and Reply in the message's own mode only (#244), deleting with SK2 + the left key (#164),
-// writing to the channel's talk group or a radio, the quick texts, the DMR format option.
+// writing to the channel's talk group or a radio, the quick texts, the DMR format option, the PTT's reason when a
+// message is not sent (Rx Only, out of band, RF no lock).
 #include <stdlib.h>
 
 #include "harness.h"
@@ -159,6 +160,136 @@ static void sms_resend_own_mode(void)
     check("on an M17 channel, the last one done: sent", (fake_sms_sends == 3) && fake_sms_sent[2].accepted);
     sent_check("the M17 one", 2, 0, false, "VA3ABC", "qsy 446.100");
     check("sending", notice_says(TEXT_SMS_SENDING));
+}
+
+// The PTT's reasons a message is not sent, and what the notice says
+static const struct {
+    radio_tx_check_t why;
+    text_id_t notice;
+    const char *name;
+} refusals[] = {
+    {RADIO_TX_RX_ONLY, TEXT_RX_ONLY, "Rx Only"},
+    {RADIO_TX_OUT_OF_BAND, TEXT_OUT_OF_BAND, "out of band"},
+    {RADIO_TX_RF_NO_LOCK, TEXT_RF_NO_LOCK, "RF no lock"},
+};
+
+// A message is not sent where the PTT may not transmit, and the notice says the PTT's reason, as the transmit screen
+// does (manual: "Messages Rx Only")
+static void sms_send_refused_why(void)
+{
+    char label[96];
+
+    fake_sms_reset();
+    fake_sms_preset("QRT");
+    fake_radio_on(CODEPLUG_MODE_DMR);
+    fake_tx_target_id = 91;
+    open_menu_row(2);
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_GREEN); // a quick text inserted: the text to send
+    screen();
+    check("QRT inserted: 3 of 140", screen_has("3/140"));
+    int depth = ui_unit_depth();
+
+    for (unsigned i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
+        int asked = fake_sms_sends;
+
+        fake_tx_check = refusals[i].why;
+        tap(UI_KEY_GREEN);
+        snprintf(label, sizeof(label), "%s: the store asked and refused", refusals[i].name);
+        check(label, (fake_sms_sends == asked + 1) && !fake_sms_sent[asked].accepted);
+        snprintf(label, sizeof(label), "%s: an error beep", refusals[i].name);
+        check(label, beep == SOUND_ERROR);
+        snprintf(label, sizeof(label), "%s: the notice says why", refusals[i].name);
+        check(label, notice_says(refusals[i].notice));
+        snprintf(label, sizeof(label), "%s: still writing", refusals[i].name);
+        check_int(label, ui_unit_depth(), depth);
+        screen();
+        snprintf(label, sizeof(label), "%s: the text kept", refusals[i].name);
+        check(label, screen_has("3/140"));
+    }
+
+    int sends = fake_sms_sends;
+    fake_tx_check = RADIO_TX_OK;
+    tap(UI_KEY_GREEN);
+    check("allowed again: sent", (fake_sms_sends == sends + 1) && fake_sms_sent[sends].accepted);
+    sent_check("allowed again", sends, 91, true, "", "QRT");
+    check_int("allowed again: the writing screen closed", ui_unit_depth(), depth - 1);
+    check("allowed again: sending", notice_says(TEXT_SMS_SENDING));
+    fake_sms_finish(SMS_SENT);
+
+    // M17 has the PTT's reason too
+    fake_radio_on(CODEPLUG_MODE_M17);
+    tap(UI_KEY_GREEN); // Write message again
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_GREEN);
+    fake_tx_check = RADIO_TX_RX_ONLY;
+    tap(UI_KEY_GREEN);
+    check("an M17 channel, Rx Only: an error beep", beep == SOUND_ERROR);
+    check("an M17 channel, Rx Only: the notice says why", notice_says(TEXT_RX_ONLY));
+
+    // a channel that cannot carry a message says that first
+    fake_radio_on(CODEPLUG_MODE_FM);
+    tap(UI_KEY_GREEN);
+    check("an FM channel, Rx Only: an error beep", beep == SOUND_ERROR);
+    check("an FM channel, Rx Only: a channel needed, it says", notice_says(TEXT_SMS_NO_CHANNEL));
+    fake_tx_check = RADIO_TX_OK;
+}
+
+// Send again, reading an outbox message: refused for the PTT's reason too
+static void sms_resend_refused_why(void)
+{
+    char label[96];
+
+    fake_sms_reset();
+    sms_t dmr = message(SMS_MODE_DMR, 1234, 91, true, "", "net tonight");
+    sms_t m17 = message(SMS_MODE_M17, 0, 0, false, "VA3ABC", "qsy 446.100");
+    fake_sms_add(SMS_OUTBOX, &dmr);
+    fake_sms_add(SMS_OUTBOX, &m17); // the newest: row 0
+
+    fake_radio_on(CODEPLUG_MODE_DMR);
+    open_menu_row(1);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_GREEN); // the DMR one
+    screen();
+    check_str("reading the DMR one: titled by its talk group", screen_title(), "TG 91");
+    int depth = ui_unit_depth();
+
+    for (unsigned i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
+        int asked = fake_sms_sends;
+
+        fake_tx_check = refusals[i].why;
+        tap(UI_KEY_GREEN);
+        snprintf(label, sizeof(label), "%s: the store asked and refused", refusals[i].name);
+        check(label, (fake_sms_sends == asked + 1) && !fake_sms_sent[asked].accepted);
+        snprintf(label, sizeof(label), "%s: an error beep", refusals[i].name);
+        check(label, beep == SOUND_ERROR);
+        snprintf(label, sizeof(label), "%s: the notice says why", refusals[i].name);
+        check(label, notice_says(refusals[i].notice));
+        snprintf(label, sizeof(label), "%s: still reading it", refusals[i].name);
+        check_int(label, ui_unit_depth(), depth);
+    }
+
+    int sends = fake_sms_sends;
+    fake_tx_check = RADIO_TX_OK;
+    tap(UI_KEY_GREEN);
+    check("allowed again: sent", (fake_sms_sends == sends + 1) && fake_sms_sent[sends].accepted);
+    sent_check("sent again", sends, 91, true, "", "net tonight");
+    check_int("allowed again: back to the outbox", ui_unit_depth(), depth - 1);
+    check("allowed again: sending", notice_says(TEXT_SMS_SENDING));
+    fake_sms_finish(SMS_SENT);
+
+    // the selection stays on row 1: now the M17 one
+    fake_radio_on(CODEPLUG_MODE_M17);
+    tap(UI_KEY_GREEN);
+    screen();
+    check_str("reading the M17 one", screen_title(), "VA3ABC");
+    fake_tx_check = RADIO_TX_OUT_OF_BAND;
+    tap(UI_KEY_GREEN);
+    check("the M17 one: an error beep", beep == SOUND_ERROR);
+    check("the M17 one: the notice says why", notice_says(TEXT_OUT_OF_BAND));
+    check_int("the M17 one: still reading it", ui_unit_depth(), depth);
+    fake_tx_check = RADIO_TX_OK;
 }
 
 // #244: Reply opens the writing screen to the sender, in the message's own mode only (an M17 one on a DMR channel
@@ -537,6 +668,8 @@ static void sms_notice_read(void)
 const scenario_t sms_scenarios[] = {
     {"sms_notice_read", sms_notice_read},
     {"sms_resend_own_mode", sms_resend_own_mode},
+    {"sms_resend_refused_why", sms_resend_refused_why},
+    {"sms_send_refused_why", sms_send_refused_why},
     {"sms_reply_own_mode", sms_reply_own_mode},
     {"sms_delete", sms_delete_keys},
     {"sms_rows", sms_rows},

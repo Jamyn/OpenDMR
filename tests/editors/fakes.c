@@ -351,6 +351,7 @@ void fakes_reset(void)
     fake_tx_private = false;
     fake_tx_sets = 0;
     fake_tx_timeslot = 0;
+    fake_tx_check = RADIO_TX_OK;
     fake_own_id = -1;
     fake_dtmf_ok = true;
     memset(fake_dtmf, 0, sizeof(fake_dtmf));

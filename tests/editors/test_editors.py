@@ -154,8 +154,8 @@ def test_keys_heard(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)
 
 
-SMS = ('sms_notice_read', 'sms_resend_own_mode', 'sms_reply_own_mode', 'sms_delete', 'sms_rows', 'sms_compose', 'sms_quick_text_menu',
-       'sms_format_option')
+SMS = ('sms_notice_read', 'sms_resend_own_mode', 'sms_resend_refused_why', 'sms_send_refused_why', 'sms_reply_own_mode',
+       'sms_delete', 'sms_rows', 'sms_compose', 'sms_quick_text_menu', 'sms_format_option')
 SMS_BUGS = (
     fault('sms_quick_text_too_long', 'sms_screen.c insert(): a quick text is checked against the 255 octets typed, '
                                      'not the 140 characters sms.c sends, so three quick texts make a message that '

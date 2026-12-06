@@ -115,7 +115,8 @@ int sms_unread(void)
 }
 
 // sms.c sms_send(): refused while the last one is still going, empty, past 140 characters, off a DMR / M17 channel,
-// or (DMR) to ID 0 or past 24 bits; else stored at the top of the outbox as Sending, going until fake_sms_finish()
+// where the PTT may not transmit (fake_tx_check), or (DMR) to ID 0 or past 24 bits; else stored at the top of the
+// outbox as Sending, going until fake_sms_finish()
 bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
 {
     const char *to = m17_dst ? m17_dst : "";
@@ -131,7 +132,8 @@ bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
     }
     fake_sms_sends++;
     int units = dmr_sms_units(text);
-    if (going || (units == 0) || (units > SMS_CHARS) || !fake_radio_has_channel) {
+    if (going || (units == 0) || (units > SMS_CHARS) || !fake_radio_has_channel ||
+        (radio_tx_check() != RADIO_TX_OK)) {
         return false;
     }
     sms_t m = {.status = SMS_SENDING};

@@ -54,6 +54,7 @@ def sanitized(check_c, prog, args, diagnostic):
     try:
         check_c(prog, args=args)
     except pytest.fail.Exception as e:
-        if re.search(diagnostic, str(e)):
-            raise KnownFault(str(e)) from None
+        text = str(e)
+        if re.search(diagnostic, text) and not re.search(r'^FAIL', text, re.M):  # no check failed before it
+            raise KnownFault(text) from None
         raise

@@ -25,11 +25,11 @@ APRS_SCENARIOS = (
 APRS_FAULTS = (
     fault('minutes_round_up', "aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
                               "is sent as '4500.100N', 9 characters: not an APRS position",
-          'minutes round up'),
+          'minutes round up: uncompressed position not DDMM.hhN/DDDMM.hhW'),
     fault('beacon_after_channel_change', "aprs.c: a manual beacon in the tick that reset() the beaconing (channel or "
                                          "mode change) goes out before check() set the position: sent at 0 N 0 E when "
                                          "the location is the settings'",
-          'after a channel change'),
+          'after a channel change: beacon at 0.0000 0.0000, expected 45.1234 -75.6789'),
 )
 
 
@@ -51,7 +51,7 @@ def test_gps(check_c, compiler, request, scenario):
         request.applymarker(pytest.mark.xfail(
             strict=True, raises=KnownFault, reason="gps.c nmea_time(): days * 86400 in int32_t overflows for dates "
             "from 2038-01-19 (undefined behaviour, caught by UBSan)"))
-        sanitized(check_c, GPS, (scenario,), r'gps\.c:\d+:\d+: runtime error: signed integer overflow')
+        sanitized(check_c, GPS, (scenario,), r'gps\.c:\d+:\d+: runtime error: signed integer overflow: \d+ \* 86400 ')
         return
     check_c(GPS, args=(scenario,))
 

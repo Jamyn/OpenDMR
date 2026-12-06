@@ -58,7 +58,7 @@ CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back'
 CHANNEL_DETAILS_BUGS = (
     fault('cd_deleted_contact', 'channel_details.c format_item(): a channel contact whose slot was deleted shows an '
                                 'empty value, not its number (codeplug_get_contact() reads a free slot as a contact)',
-          'a deleted contact: its number'),
+          'a deleted contact: its number: is "", expected "3"'),
 )
 
 
@@ -73,7 +73,8 @@ QUICK_MENU = ('qm_channel_rows', 'qm_vfo_rows', 'qm_cancel', 'qm_ok', 'qm_dmr_fi
 QUICK_MENU_BUGS = (
     fault('qm_scan_limit_cancel', 'quick_menu.c put_back(): Cancel does not restore the VFO scan limits changed with '
                                   'LEFT / RIGHT (not in the before struct), and leave() saves them',
-          'cancel: the scan low limit back', 'cancel: the scan high limit back'),
+          'cancel: the scan low limit back: is 0, expected 14400000',
+          'cancel: the scan high limit back: is 14500000, expected 0'),
 )
 
 

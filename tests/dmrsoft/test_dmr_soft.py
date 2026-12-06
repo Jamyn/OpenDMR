@@ -50,7 +50,7 @@ def vocoder_checked_out():
 FAULTS = (
     fault('rx_privacy', 'dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the HR_C7000 '
                         'engine drops PI bursts, hr_c7000.c:509-514, 843-845)',
-          'privacy'),
+          'privacy: 42 encrypted voice frames played, expected none'),
 )
 
 
@@ -65,4 +65,4 @@ def test_dmr_soft(check_c, vocoder_checked_out, scenario, checks):
 def test_dmr_soft_engine_data_limit(check_c, compiler, vocoder_checked_out):
     if not compiler.sanitize:
         need('sanitizers', 'the write past the arrays is seen only with the sanitizers')
-    sanitized(check_c, SOFT, ('tx_data_engine_long',), r'dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds')
+    sanitized(check_c, SOFT, ('tx_data_engine_long',), r"dmr_soft\.c:\d+:\d+: runtime error: index \d+ out of bounds for type 'uint8_t \[12\]'")

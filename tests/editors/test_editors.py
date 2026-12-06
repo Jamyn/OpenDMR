@@ -263,13 +263,8 @@ RADIO_INFO_BUGS = (
 )
 
 
-@pytest.mark.parametrize('scenario', RADIO_INFO_SCENARIOS)
-def test_radio_info(check_c, scenario):
-    check_c(RADIO_INFO, args=(scenario,))
-
-
-@pytest.mark.parametrize('scenario,checks', RADIO_INFO_BUGS)
-def test_radio_info_known_faults(check_c, scenario, checks):
+@pytest.mark.parametrize('scenario,checks', plain(RADIO_INFO_SCENARIOS) + list(RADIO_INFO_BUGS))
+def test_radio_info(check_c, scenario, checks):
     run_known(check_c, RADIO_INFO, scenario, checks)
 
 

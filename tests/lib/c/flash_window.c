@@ -12,6 +12,7 @@ static uint8_t flash[FLASH_WINDOW_SIZE];
 bool fw_fails;
 int fw_fail_after = -1;
 int fw_refused, fw_writes;
+static bool batch_dirty; // a write since the outermost flash_batch_start()
 unsigned fw_stray_reads, fw_empty_reads;
 int fw_batch_depth;
 bool fw_quiet;
@@ -83,13 +84,10 @@ static void stray(const char *where, uint32_t address, uint32_t length)
     fw_stray_reads++;
 }
 
-// flash.c: false for 0 octets (flash_read_raw()) and outside the window (in_window())
+// flash.c: false outside the window (in_window()) and for 0 octets (flash_read_raw()); a stray read is counted
+// whatever its length
 bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
 {
-    if (length == 0) {
-        fw_empty_reads++;
-        return false;
-    }
     if (!in_window(address, length)) {
         stray(": past the window", address, length);
         return false;
@@ -106,6 +104,10 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
             stray("", address, length);
         }
     }
+    if (length == 0) {
+        fw_empty_reads++;
+        return false;
+    }
     memcpy(data, &flash[address], length);
     return true;
 }
@@ -121,6 +123,7 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
         fw_writes++;
         return true;
     }
+    batch_dirty = batch_dirty || (fw_batch_depth > 0);
     if (fw_fails) {
         return false;
     }
@@ -141,11 +144,15 @@ void flash_batch_start(void)
     fw_batch_depth++;
 }
 
-// flash.c programs the batch's last sector here: an injected failure shows here too
+// flash.c programs the batch's last sector here, if a write left one to program: an injected failure shows here too.
+// Writes are seen at once (flash.c keeps them in its sector buffer until then); an erase that fails is not modelled
 bool flash_batch_end(void)
 {
-    fw_batch_depth--;
-    return !fw_fails && (fw_fail_after != 0);
+    bool dirty = batch_dirty;
+    if (--fw_batch_depth == 0) {
+        batch_dirty = false;
+    }
+    return !dirty || (!fw_fails && (fw_fail_after != 0));
 }
 
 // power.c's: each saver once (codeplug_init() registers its own again at every call)

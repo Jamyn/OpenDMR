@@ -22,6 +22,7 @@
 #include "sound.h"
 #include "dmr_ids.h"
 #include "flash_window.h"
+#include "scenario.h"
 
 #define CHECK(c)                                                                                                    \
     do {                                                                                                            \
@@ -64,6 +65,8 @@ bool radio_get_channel(codeplug_channel_t *c)
     c->mode = (uint8_t)channel_mode;
     return channel_present;
 }
+static radio_tx_check_t tx_result = RADIO_TX_OK;
+radio_tx_check_t radio_tx_check(void) { return tx_result; }
 uint8_t extra_options_sms_format(void) { return sms_format; }
 void extra_options_set_sms_format(uint8_t f) { sms_format = f; }
 uint32_t datetime_now(void) { return clock_s; }
@@ -715,6 +718,44 @@ static void junk_records(void)
     CHECK(sms_count(2) == 2 && sms_count(3) == 0);
 }
 
+// A channel the PTT may not transmit on (Rx Only, out of the band): no text message or acknowledgement sent there
+static void send_rx_only_dmr(void)
+{
+    fresh();
+    tx_result = RADIO_TX_RX_ONLY;
+    channel_mode = CODEPLUG_MODE_DMR;
+    bool taken = sms_send(1234, false, "", "hi");
+    check("DMR, a channel that may not transmit: refused, nothing sent",
+          !taken && (dmr_sends == 0) && (sms_count(SMS_OUTBOX) == 0));
+}
+
+static void send_rx_only_m17(void)
+{
+    fresh();
+    tx_result = RADIO_TX_OUT_OF_BAND;
+    bool taken = sms_send(0, false, "N0CALL", "hi");
+    check("M17, a channel that may not transmit: refused, nothing sent",
+          !taken && (m17_sends == 0) && (sms_count(SMS_OUTBOX) == 0));
+}
+
+static void ack_rx_only(void)
+{
+    fresh();
+    channel_mode = CODEPLUG_MODE_DMR;
+    tx_result = RADIO_TX_RX_ONLY;
+    dmr_in(DMR_SMS_MOTOROLA, 3100001, trxDMRID, false, "please ack", 33, true);
+    sms_tick();
+    advance(1100);
+    sms_tick();
+    check("acknowledgement: not sent on a channel that may not transmit", dmr_sends == 0);
+    advance(6000);
+    sms_tick();
+    tx_result = RADIO_TX_OK; // then a channel that may transmit
+    sms_tick();
+    check("acknowledgement: given up when its time is up", dmr_sends == 0);
+    check("... the message itself kept", sms_count(SMS_INBOX) == 1);
+}
+
 static void presets(void)
 {
     fresh();
@@ -753,18 +794,23 @@ static const struct { const char *name; void (*run)(void); } scenarios[] = {
     {"send_refused", send_refused}, {"send_m17", send_m17}, {"send_dmr", send_dmr},
     {"ack_delivered", ack_delivered}, {"receive_dmr", receive_dmr}, {"tms_ack_sent", tms_ack_sent},
     {"repeats", repeats}, {"flash_fails", flash_fails}, {"junk_records", junk_records}, {"presets", presets},
+    {"send_rx_only_dmr", send_rx_only_dmr}, {"send_rx_only_m17", send_rx_only_m17}, {"ack_rx_only", ack_rx_only},
 };
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        printf("usage: sms_test <scenario>\n");
+    if ((argc != 2) && ((argc != 3) || strcmp(argv[2], "--no-dump"))) {
+        printf("usage: sms_test <scenario> [--no-dump]\n");
         return 2;
     }
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
         if (!strcmp(argv[1], scenarios[i].name)) {
             scenarios[i].run();
             CHECK(lock_depth == 0);
+            if (failures) { // check(): FAIL lines, then END (testlib/known_fault.py)
+                printf("END %d\n", failures);
+                return 1;
+            }
             printf("ok %s\n", argv[1]);
             return 0;
         }

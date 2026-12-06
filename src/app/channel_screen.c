@@ -972,9 +972,10 @@ static const char *power_text(void)
 {
     int power = (channel.libre_dmr_power != 0) ? (channel.libre_dmr_power - 1) : settings.tx_power_level;
 
-    return (codeplug_mode_can_transmit(channel.mode) && codeplug_frequency_can_transmit(channel.tx_freq))
+    return (codeplug_mode_can_transmit(channel.mode) && codeplug_frequency_can_transmit(channel.tx_freq) &&
+            !codeplug_channel_rx_only(&channel))
                ? bars_power_label((power < 10) ? power : 9)
-               : text(TEXT_RX_ONLY); // AM, USB, LSB; the aviation band
+               : text(TEXT_RX_ONLY); // AM, USB, LSB; the aviation band; Rx Only set; a P25 control channel
 }
 
 static void draw(void)

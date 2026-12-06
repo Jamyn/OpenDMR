@@ -82,8 +82,10 @@ endif
 else ifneq ($(DEBUG_LANG),)
 $(error DEBUG_LANG is for a debug build: make DEBUG=mic DEBUG_LANG=$(DEBUG_LANG))
 endif
+# ckcpu.ld runs code from RAM: the linker puts .text_in_ram and .m17_overlay in LOAD segments shared with variables,
+# which marks them RWX. The radio is sent the flat .bin, so the mark is unused (as in tools/debug/updater/build.sh)
 LDFLAGS := $(CPU) -nostartfiles -Wl,--gc-sections -Wl,--undefined=serial_update_marker $(DEBUG_KEEP) \
-           -Wl,-Map,$(TARGET).map -T ckcpu.ld
+           -Wl,-Map,$(TARGET).map -T ckcpu.ld -Wl,--no-warn-rwx-segments
 LIBS    := -lm -lc -lgcc
 
 # Layers, see docs/architecture.md

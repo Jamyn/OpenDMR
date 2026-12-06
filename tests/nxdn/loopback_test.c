@@ -186,6 +186,10 @@ int main(int argc, char **argv)
     nxdn_rx_init(&rx, on_frame, NULL);
     quiet(1600); // 200 ms before the first call
     int prefix = 0;
+    if (argc > 2) {
+        printf("one scenario at most\n");
+        return 2;
+    }
     if (argc == 2) {
         if (strcmp(argv[1], "truncated") && strcmp(argv[1], "corrupt")) {
             printf("no scenario %s\n", argv[1]);

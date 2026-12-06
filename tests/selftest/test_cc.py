@@ -1,5 +1,6 @@
 """testlib.cc: the compiler found and checked, C programs built with one flag set and run with a time limit"""
 import os
+import re
 import stat
 import sys
 
@@ -84,7 +85,9 @@ def test_sanitizers_catch_an_out_of_bounds_write(compiler, tmp_path):
         pytest.skip('%s has no address/undefined sanitizers' % compiler.path)
     prog = program(tmp_path, 'int a[2];\nint main(int c, char **v) { (void)v; a[c + 1] = 1; return 0; }\n')
     r = run_c(compiler, build_c(compiler, prog, tmp_path))
-    assert r.returncode != 0 and ('AddressSanitizer' in r.stderr or 'runtime error' in r.stderr), r.stderr
+    # UBSan's bounds check fires first on gcc; ASan's report where it does not
+    assert r.returncode != 0 and re.search(r'runtime error: index 2 out of bounds|AddressSanitizer: global-buffer-overflow',
+                                           r.stderr), r.stderr
 
 
 REQUIRE_COMPILER = 'from testlib.cc import NoCompiler, require_compiler\n\ndef test_it():\n' \

@@ -39,7 +39,7 @@ bool dmr_ids_country(uint32_t id, char *country, size_t size)
     return country[0] != '\0';
 }
 #if !defined(SCREENS_ONLY) // its program has the RSSI screen's (screens_fakes.c)
-int16_t radio_signal_dbm(void) { return -80; }
+int radio_signal_dbm(void) { return -80; }
 #else
 int radio_signal_dbm(void);
 #endif

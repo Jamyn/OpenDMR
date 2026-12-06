@@ -12,7 +12,7 @@ SOURCES = ('src/services/dmr_ids.c', 'src/services/dmr_countries.c')
 PLAIN = ('legacy_sizes', 'legacy_compressed', 'legacy_two_areas', 'legacy_empty', 'legacy_bad_header',
          'legacy_text_cut', 'caller_text', 'country_builtin', 'lookup_modes')
 OURS = ('ours_lookup', 'ours_header', 'ours_damaged', 'ours_garbled', 'ours_empty_suffix',
-        'ours_bad_offsets')  # a header offset past the database read outside it (fixed by #383)
+        'ours_bad_offsets', 'ours_bad_tables', 'ours_end_spill', 'ours_bad_blocks')  # offsets past the database (fixed by #383)
 OURS_FAULTS = ()
 
 _TOOLS = str(ROOT / 'tools' / 'ids')

@@ -656,6 +656,20 @@ static void ours_empty_suffix(const char *image, const char *lookups)
     CHECK(!strcmp(info.callsign, "W1AWX") && !info.name[0] && !info.city[0]);
 }
 
+// The first stray read was the one a scenario set up (at from .. from + span), or it fails with another check
+static void stray_was(const char *fail, uint32_t from, uint32_t span)
+{
+    if (fw_stray_reads == 0) {
+        return;
+    }
+    if ((uint32_t)(fw_first_stray - from) < span) {
+        printf("FAIL %s\n", fail);
+    } else {
+        printf("FAIL a stray read at 0x%X, not the one tested\n", (unsigned)fw_first_stray);
+    }
+    stop();
+}
+
 // The offsets in the header lead to tables inside the database, or the ID is not found
 static void ours_bad_offsets(const char *image, const char *lookups)
 {
@@ -663,7 +677,7 @@ static void ours_bad_offsets(const char *image, const char *lookups)
     static const uint32_t fields[] = {32, 36, 40, 44, 48, 52}; // index, prefix, country names, directory, names, other
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
         load_image(image);
-        uint32_t bad = 0xFFFFFF00u;
+        uint32_t bad = (i % 2) ? 0xFFFF0000u : 0xFFFFFF00u; // the sum with the base 256 octets or 64 KB below it
         memcpy(fw_at(NEW_HEADER) + fields[i], &bad, 4);
         dmr_ids_init();
         dmr_ids_info_t info;
@@ -673,10 +687,124 @@ static void ours_bad_offsets(const char *image, const char *lookups)
         (void)dmr_ids_lookup(3100001, text, sizeof(text));
         char c[64];
         (void)dmr_ids_country(3100000, c, sizeof(c));
-        if (fw_stray_reads) {
-            printf("FAIL header offset at %u read outside the database\n", (unsigned)fields[i]);
+        char fail[64];
+        snprintf(fail, sizeof(fail), "header offset at %u read outside the database", (unsigned)fields[i]);
+        stray_was(fail, image_base + bad, 0x10000); // a table there, read from its start or its entries
+        if (fields[i] == 52) { // other places not readable: 3100001 (a Canadian in the US prefix) without a place
+            CHECK(dmr_ids_info(3100001, &info) && !strcmp(info.callsign, "VA3XYZ") && !info.city[0] &&
+                  !info.country[0]);
+        }
+    }
+}
+
+// Offsets inside the database (a country's lists, a list's every 16th entry) lead into it too, or the ID is not found
+static void ours_bad_tables(const char *image, const char *lookups)
+{
+    (void)lookups;
+    for (int what = 0; what < 4; what++) {
+        load_image(image);
+        uint32_t directory, names, countries, bad = 0xFFFFFF00u;
+        memcpy(&countries, fw_at(NEW_HEADER) + 16, 4);
+        memcpy(&directory, fw_at(NEW_HEADER) + 44, 4);
+        memcpy(&names, fw_at(NEW_HEADER) + 48, 4);
+        for (uint32_t c = 0; c < countries; c++) {
+            if (what < 3) { // each country's callsign prefixes, states, places: 256 octets below the base
+                memcpy(fw_at(image_base + directory + 12 * c + 4 * (uint32_t)what), &bad, 4);
+            }
+        }
+        if (what == 3) { // the names list's offsets of its 16th entries: each to 256 octets below the base
+            uint32_t count;
+            memcpy(&count, fw_at(image_base + names), 4);
+            for (uint32_t k = 0; k < (count + 15) / 16; k++) {
+                uint32_t below = 0u - names - 0x100u;
+                memcpy(fw_at(image_base + names + 4 + 4 * k), &below, 4);
+            }
+        }
+        dmr_ids_info_t info;
+        char text[100];
+        for (uint32_t id = 3020000; id < 3102000; id += 13) { // 3100171: the first names chunk's entry 0
+            (void)dmr_ids_info(id, &info);
+            (void)dmr_ids_lookup(id, text, sizeof(text));
+        }
+        char fail[64];
+        snprintf(fail, sizeof(fail), "table offset %d read outside the database", what);
+        stray_was(fail, image_base - 0x100, 0x100);
+    }
+}
+
+// A read that starts inside the database and runs past its end (into the header sector) is refused too
+static void ours_end_spill(const char *image, const char *lookups)
+{
+    (void)lookups;
+    dmr_ids_info_t info;
+    uint32_t size, names;
+    for (int what = 0; what < 4; what++) {
+        load_image(image);
+        memcpy(&size, fw_at(NEW_HEADER) + 24, 4);
+        memcpy(&names, fw_at(NEW_HEADER) + 48, 4);
+        uint32_t start = 0, span = 1, id_from = 3020000, id_to = 3102000; // where the read across the end starts
+        if (what == 0) { // the block index's offset 2 octets before the end: its first ID read across it
+            uint32_t at = size - 2;
+            memcpy(fw_at(NEW_HEADER) + 32, &at, 4);
+            start = size - 2;
+        } else if (what == 1) { // the names list's first entry 3 octets before the end, 40 octets long: its text read across it
+            uint32_t at = size - 3 - names;
+            memcpy(fw_at(image_base + names + 4), &at, 4);
+            fw_at(image_base + size - 3)[0] = 0;
+            fw_at(image_base + size - 3)[1] = 40;
+            start = size - 1;
+        } else if (what == 2) { // a full block (the first one) as the database's last 4 KB, all IDs below 9999999
+            uint32_t blocks = size / 0x1000, index = 0x1000, value;
+            memcpy(fw_at(NEW_HEADER) + 12, &blocks, 4);
+            memcpy(fw_at(NEW_HEADER) + 32, &index, 4); // the index where the second block was
+            memcpy(fw_at(image_base + size - 0x1000), fw_at(image_base), 0x1000);
+            for (uint32_t k = 0; k < blocks; k++) {
+                value = (k + 1 < blocks) ? k : 9000000;
+                memcpy(fw_at(image_base + index + 4 * k), &value, 4);
+            }
+            start = size - 32; // the bit reader's last refill of 32 octets
+            span = 32;
+            id_from = 9999999;
+            id_to = 10000000;
+        } else { // the names list 4 octets before the end: its count there, its offsets of each 16th entry past it
+            uint32_t at = size - 4, count = 256;
+            memcpy(fw_at(NEW_HEADER) + 48, &at, 4);
+            memcpy(fw_at(image_base + size - 4), &count, 4);
+            start = size;
+        }
+        dmr_ids_init();
+        fw_allow_reset();
+        fw_allow(image_base, NEW_HEADER);
+        for (uint32_t id = id_from; id < id_to; id += 13) {
+            (void)dmr_ids_info(id, &info);
+        }
+        char fail[64];
+        snprintf(fail, sizeof(fail), "read %d ran past the end of the database", what);
+        stray_was(fail, image_base + start, span);
+        if (what == 3) { // 3100171's name, the names list's entry 0, not read: the ID not found (not found without it)
+            CHECK(!dmr_ids_info(3100171, &info));
+        }
+    }
+}
+
+// A block count the database can't hold (one more, or a sum in the index search that wraps): the header refused,
+// checked before any lookup (with the count taken, a lookup may not end)
+static void ours_bad_blocks(const char *image, const char *lookups)
+{
+    (void)lookups;
+    uint32_t size;
+    for (int what = 0; what < 2; what++) {
+        load_image(image);
+        memcpy(&size, fw_at(NEW_HEADER) + 24, 4);
+        uint32_t blocks = what ? 0xFFFFFFFFu : (size / 0x1000) + 1;
+        memcpy(fw_at(NEW_HEADER) + 12, &blocks, 4);
+        dmr_ids_init();
+        if (dmr_ids_count() != 0) {
+            printf("FAIL a block count of %d past the database taken\n", what);
             stop();
         }
+        dmr_ids_info_t info;
+        CHECK(!dmr_ids_info(3100001, &info) && (fw_stray_reads == 0));
     }
 }
 
@@ -689,6 +817,7 @@ static const struct { const char *name; void (*run)(void); } plain[] = {
 static const struct { const char *name; void (*run)(const char *, const char *); } with_image[] = {
     {"ours_lookup", ours_lookup}, {"ours_header", ours_header}, {"ours_damaged", ours_damaged},
     {"ours_garbled", ours_garbled}, {"ours_bad_offsets", ours_bad_offsets}, {"ours_empty_suffix", ours_empty_suffix},
+    {"ours_bad_tables", ours_bad_tables}, {"ours_end_spill", ours_end_spill}, {"ours_bad_blocks", ours_bad_blocks},
 };
 
 int main(int argc, char **argv)

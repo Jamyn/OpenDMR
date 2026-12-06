@@ -92,9 +92,6 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
         stray(": past the window", address, length);
         return false;
     }
-    if (fw_fails) {
-        return false;
-    }
     if (allowed_count > 0) {
         bool inside = false;
         for (int i = 0; i < allowed_count; i++) {
@@ -106,6 +103,9 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
     }
     if (length == 0) {
         fw_empty_reads++;
+        return false;
+    }
+    if (fw_fails) {
         return false;
     }
     memcpy(data, &flash[address], length);
@@ -123,7 +123,6 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
         fw_writes++;
         return true;
     }
-    batch_dirty = batch_dirty || (fw_batch_depth > 0);
     if (fw_fails) {
         return false;
     }
@@ -135,6 +134,7 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
         fw_fail_after--;
     }
     memcpy(&flash[address], data, length);
+    batch_dirty = batch_dirty || (fw_batch_depth > 0); // a refused write leaves nothing to program
     fw_writes++;
     return true;
 }

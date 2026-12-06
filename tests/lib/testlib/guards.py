@@ -20,7 +20,8 @@ def _named(item, call):
     if call.excinfo is not None and call.excinfo.errisinstance(pytest.xfail.Exception):
         return False
     marks = list(item.iter_markers('xfail'))
-    strict = item.config.getini('xfail_strict') or _ini(item.config, 'strict')  # pytest 9: strict=true implies it
+    # xfail_strict as set; if not set, pytest 9's strict = true implies it
+    strict = item.config.getini('xfail_strict') if 'xfail_strict' in item.config.inicfg else _ini(item.config, 'strict')
     return bool(marks) and all(m.kwargs.get('raises') and m.kwargs.get('run', True) and m.kwargs.get('strict', strict)
                                for m in marks)
 

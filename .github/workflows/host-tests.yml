@@ -14,8 +14,8 @@ jobs:
           - {os: ubuntu-latest, python: '3.x', coverage: true}
           # macOS left out for now: its jobs often wait for a runner until GitHub cancels them
           # - {os: macos-latest, python: '3.x'}
-          - {os: windows-latest, python: '3.x'}
-          # the same from a checkout whose path has a space (the maintainer's platform), in parallel
+          # Windows once, from a checkout and a basetemp whose paths have a space (the maintainer's platform):
+          # a path that is not quoted fails only where there is a space, so this run covers a path without one too
           - {os: windows-latest, python: '3.x', spaced: true}
     runs-on: ${{ matrix.os }}
     permissions:

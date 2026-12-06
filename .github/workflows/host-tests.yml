@@ -44,7 +44,9 @@ jobs:
           echo GCC=C:\msys64\ucrt64\bin\gcc.exe>> %GITHUB_ENV%
       - run: python -m pip install pytest numpy ${{ matrix.coverage && 'gcovr' || '' }}
       # basetemp outside the checkout: the C test programs, and with coverage their .gcno/.gcda files, are built there
-      - run: python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/${{ matrix.spaced && 'with space/pt' || 'pt' }}"
+      - run: |
+          mkdir -p "$RUNNER_TEMP/with space"  # pytest makes --basetemp, not its parent
+          python -m pytest tests -v --junitxml="$RUNNER_TEMP/results.xml" --basetemp="$RUNNER_TEMP/${{ matrix.spaced && 'with space/pt' || 'pt' }}"
         env:
           OPENDMR_COVERAGE: ${{ matrix.coverage && '1' || '' }}
       - name: every required test module ran

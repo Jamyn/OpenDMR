@@ -632,6 +632,18 @@ static void dtmf(void)
     check("not pending after: taken again", ysf_radio_send_dtmf(code));
 }
 
+// A DTMF command still pending when the receiver stops (the channel changed before the task sent it): dropped, so the
+// next one is taken
+static void dtmf_stop(void)
+{
+    static const uint8_t code[] = {1, 2, 0xFF};
+    ysf_radio_start();
+    check("taken", ysf_radio_send_dtmf(code));
+    ysf_radio_stop();
+    ysf_radio_start();
+    check("started again: a new one taken", ysf_radio_send_dtmf(code));
+}
+
 // The PTT through ysf_radio_transmit()
 static void tx_ptt(void)
 {
@@ -683,6 +695,7 @@ const scenario_t ysf_scenarios[] = {
     {"ysf_tx_key_fails", tx_key_fails},
     {"ysf_tx_dgid_range", tx_dgid_range},
     {"ysf_dtmf", dtmf},
+    {"ysf_dtmf_stop", dtmf_stop},
     {"ysf_tx_ptt", tx_ptt},
     {"ysf_loopback", loopback},
     {NULL, NULL},

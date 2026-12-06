@@ -527,6 +527,19 @@ static void tx_sms(void)
     check("not keyed: failed", m17_radio_sms_failed() && !m17_radio_sms_busy());
 }
 
+// A text message still pending when the receiver stops (the channel changed before the task sent it): failed, not
+// left busy, so the next one is taken
+static void tx_sms_stop(void)
+{
+    m17_radio_start();
+    check("taken", m17_radio_send_sms("VE3XYZ", "73"));
+    m17_radio_stop();
+    check("stopped before it was sent: not busy", !m17_radio_sms_busy());
+    check("stopped before it was sent: failed", m17_radio_sms_failed());
+    m17_radio_start();
+    check("started again: a new one taken", m17_radio_send_sms("VE3XYZ", "73"));
+}
+
 // The PTT through m17_radio_transmit()
 static void tx_ptt(void)
 {
@@ -584,6 +597,7 @@ const scenario_t m17_scenarios[] = {
     {"m17_tx_key_fails", tx_key_fails},
     {"m17_tx_underruns_low", tx_underruns_low},
     {"m17_tx_sms", tx_sms},
+    {"m17_tx_sms_stop", tx_sms_stop},
     {"m17_tx_ptt", tx_ptt},
     {"m17_loopback", loopback},
     {NULL, NULL},

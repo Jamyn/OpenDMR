@@ -46,7 +46,11 @@ def test_nxdn_glue(check_c, scenario, checks):
 M17 = ('m17_rx_call', 'm17_rx_eot', 'm17_rx_timeout', 'm17_rx_late_lich', 'm17_rx_muted', 'm17_rx_playback_full', 'm17_rx_noise',
        'm17_rx_sms', 'm17_rx_stop_start', 'm17_tx_call', 'm17_tx_partial', 'm17_tx_dc_block', 'm17_tx_key_fails',
        'm17_tx_underruns_low', 'm17_tx_sms', 'm17_tx_ptt', 'm17_loopback')
-M17_BUGS = ()
+M17_BUGS = (
+    fault('m17_tx_sms_stop', "m17_radio.c m17_radio_stop() leaves pkt_pending set: a message not yet sent when the "
+          "channel changes keeps the radio busy, never failed, and every later one is refused",
+          'stopped before it was sent: not busy', 'stopped before it was sent: failed', 'started again: a new one taken'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(M17) + list(M17_BUGS))
@@ -57,7 +61,10 @@ def test_m17_glue(check_c, scenario, checks):
 YSF = ('ysf_rx_call', 'ysf_rx_late', 'ysf_rx_late_caller', 'ysf_rx_timeout', 'ysf_rx_other_dgid', 'ysf_rx_muted',
        'ysf_rx_playback_full', 'ysf_rx_noise', 'ysf_rx_stop_start', 'ysf_tx_call', 'ysf_tx_partial', 'ysf_tx_lead',
        'ysf_tx_key_fails', 'ysf_tx_dgid_range', 'ysf_dtmf', 'ysf_tx_ptt', 'ysf_loopback')
-YSF_BUGS = ()
+YSF_BUGS = (
+    fault('ysf_dtmf_stop', "ysf_radio.c ysf_radio_stop() leaves dtmf_pending set: a DTMF command not yet sent when "
+          "the channel changes keeps every later one refused", 'started again: a new one taken'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(YSF) + list(YSF_BUGS))
@@ -111,6 +118,9 @@ AFRX_BUGS = (
     fault('a_missed_early', "afrx.c task_main(): the halves missed are counted as (now - last_half) / 32 ms - 1, "
           "truncated: two halves lost, the half after them read sooner after its end than half 10 was, counted as one",
           'the halves that went by unread counted'),
+    fault('a_data_stale', "afrx.c: afrx_start() and afrx_stop() leave data_want set, so a data request still waiting "
+          "for tx_ready() when the channel changes is sent by the next receiver (M17: an unrequested transmission)",
+          'the next receiver sends no data it was not asked for'),
 )
 
 

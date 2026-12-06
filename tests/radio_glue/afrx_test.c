@@ -523,6 +523,33 @@ static void a_data(void)
     afrx_stop();
 }
 
+static int next_datas;
+static void next_data(void)
+{
+    note("next data");
+    next_datas++;
+}
+
+// A data request still waiting for tx_ready() (a repeater that does not answer) when its receiver stops: not the next
+// receiver's to send. M17's data() (m17_radio.c) has no tx_ready() and keys the transmitter whatever is pending
+static void a_data_stale(void)
+{
+    tx_ready_after = 1000000;
+    afrx_start(&ops);
+    afrx_data();
+    run_task(100);
+    check_int("waiting for tx_ready(): nothing sent", datas, 0);
+    afrx_stop();
+
+    afrx_ops_t next = ops;
+    next.tx_ready = NULL;
+    next.data = next_data;
+    afrx_start(&next);
+    run_task(100);
+    check_int("the next receiver sends no data it was not asked for", next_datas, 0);
+    afrx_stop();
+}
+
 // The samples' clock: none before 3 halves; then the end of each sample, from the earliest of the halves' ends seen.
 // Polled every 4 ms: late by the polling, at most 4 ms; with precise_clock to some us
 static long clock_error(void)
@@ -615,6 +642,7 @@ static const scenario_t scenarios[] = {
     {"a_missed_early", a_missed_early},
     {"a_ptt", a_ptt},
     {"a_data", a_data},
+    {"a_data_stale", a_data_stale},
     {"a_clock", a_clock},
     {"a_fifo", a_fifo},
     {NULL, NULL},

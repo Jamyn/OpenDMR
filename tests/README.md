@@ -49,7 +49,7 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `tools/` | PC tools that ship with the firmware (the release tool) |
 | `selftest/` | the runner itself (compiler discovery, skips, `OPENDMR_REQUIRE`, undeclared markers) |
 | `lib/testlib/` | the helpers: `need()` for a prerequisite, `cc.py` to find gcc and build a C program, `required_modules.py` for the modules CI must run, the coverage summary |
-| `lib/c/` | C shared by several tests: `flashsim.c`, the SPI flash under the firmware's own `flash.c`; `m17_spec.h`, the M17 specification's CRC and addresses; `scenario.c`, a program's scenarios run one a run with their `FAIL` and `END` lines |
+| `lib/c/` | C shared by several tests: `flashsim.c`, the SPI flash under the firmware's own `flash.c`; `m17_spec.h`, the M17 specification's CRC and addresses; `radio_task_fakes.h`, the radio task tests' checks, call log and fake clock and task; `scenario.c`, a program's scenarios run one a run with their `FAIL` and `END` lines |
 
 ## Adding a regression test
 

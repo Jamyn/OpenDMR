@@ -27,7 +27,7 @@ def test_jobs(monkeypatch):
     monkeypatch.delenv('OPENDMR_BUILD_JOBS')
     assert 1 <= prebuild.jobs() <= 4
     monkeypatch.setenv('OPENDMR_BUILD_JOBS', 'many')
-    with pytest.raises(ValueError):
+    with pytest.raises(pytest.UsageError):
         prebuild.jobs()
 
 
@@ -41,3 +41,16 @@ def test_names_that_clash_are_left_to_check_c():
     # check_c refuses two recipes under one name; on Windows two names differing in case are one executable
     other = module('other', A=CProgram('alpha', sources=('other.c',)), C=CProgram('ALPHA', sources=('c.c',)))
     assert prebuild._programs(items(module('one', A=A), other)) == []
+
+
+def test_a_prebuilt_program_is_taken_only_for_the_same_compiler(monkeypatch):
+    from concurrent.futures import Future
+    from testlib.cc import Compiler
+    built = Future()
+    built.set_result('alpha.exe')
+    cc = Compiler('gcc', {}, 'x86_64-linux-gnu', True)
+    monkeypatch.setattr(prebuild, '_cc', cc)
+    monkeypatch.setitem(prebuild._builds, 'alpha', (A, built))
+    assert prebuild.take(A, Compiler('gcc', {'PYTEST_CURRENT_TEST': 'x'}, 'x86_64-linux-gnu', True)) == 'alpha.exe'
+    assert prebuild.take(A, Compiler('gcc', {}, 'x86_64-linux-gnu', False)) is None  # sanitizers: other flags
+    assert prebuild.take(CProgram('alpha', sources=('other.c',)), cc) is None

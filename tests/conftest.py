@@ -48,17 +48,18 @@ def check_c(compiler, tmp_path_factory):
     out = tmp_path_factory.mktemp('c')
 
     def check(prog, timeout=300, *, args=()):
-        if prog.name not in built:  # keyed by name, as the executable is: two recipes with one name are refused
+        if prog.name.lower() not in built:  # keyed by name, as the executable is (one file on Windows whatever the
+            # case): two recipes with one name are refused
             from testlib.prebuild import take  # here: loaded as a plugin first (pytest_plugins)
-            exe = take(prog)  # built in parallel before the tests ran, or None
+            exe = take(prog, compiler)  # built in parallel before the tests ran, or None
             try:
-                built[prog.name] = (prog, exe if exe is not None else build_c(compiler, prog, out))
+                built[prog.name.lower()] = (prog, exe if exe is not None else build_c(compiler, prog, out))
             except BuildError as e:
-                built[prog.name] = (prog, e)
-        first, exe = built[prog.name]
+                built[prog.name.lower()] = (prog, e)
+        first, exe = built[prog.name.lower()]
         if first != prog:
-            pytest.fail('two C programs are named %s, with different sources or flags: give each its own name'
-                        % prog.name, pytrace=False)
+            pytest.fail('two C programs are named %s (case aside), with different sources or flags: give each its own '
+                        'name' % prog.name, pytrace=False)
         if isinstance(exe, BuildError):
             build_failed(exe, prog.name)
         r = run_c(compiler, exe, args=args, timeout=timeout)

@@ -5,11 +5,14 @@ CProgram objects are known before the tests run; check_c builds any other progra
 OPENDMR_BUILD_JOBS sets how many builds run at once (default: the CPUs, at most 4; 1 builds each when first used).
 """
 import os
+
+import pytest
 from concurrent.futures import ThreadPoolExecutor
 
 from testlib.cc import BuildError, CProgram, NoCompiler, build_c, find_gcc
 
 _pool = None
+_cc = None    # the compiler the builds used: check_c takes them only if its own is the same
 _builds = {}  # program name -> (CProgram, Future of the executable's path)
 
 
@@ -19,7 +22,7 @@ def jobs():
         try:
             return max(1, int(value))
         except ValueError:
-            raise ValueError('OPENDMR_BUILD_JOBS=%s: give a number of builds at once' % value)
+            raise pytest.UsageError('OPENDMR_BUILD_JOBS=%s: give a number of builds at once' % value)
     return min(os.cpu_count() or 1, 4)
 
 
@@ -50,7 +53,8 @@ def _build(cc, prog, out):
 
 
 def pytest_collection_finish(session):
-    global _pool
+    global _pool, _cc
+    _builds.clear()  # a session of its own (pytest.main() run twice in one process)
     n = jobs()
     if n < 2 or session.config.option.collectonly:
         return
@@ -62,19 +66,28 @@ def pytest_collection_finish(session):
     if len(progs) < 2:
         return
     out = session.config._tmp_path_factory.mktemp('prebuilt')
+    _cc = cc
     _pool = ThreadPoolExecutor(max_workers=n)
     for prog in progs:
         _builds[prog.name] = (prog, _pool.submit(_build, cc, prog, out))
 
 
-def take(prog):
+def _same(a, b):
+    """what the build depends on; not env, which pytest changes during a test (PYTEST_CURRENT_TEST)"""
+    return (a.path, a.machine, a.sanitize) == (b.path, b.machine, b.sanitize)
+
+
+def take(prog, compiler):
     """the executable (or BuildError) built for prog, None when it was not prebuilt (check_c builds it then)"""
     entry = _builds.get(prog.name)
-    if entry is None or entry[0] != prog:
+    if entry is None or entry[0] != prog or not _same(compiler, _cc):
         return None
     return entry[1].result()
 
 
 def pytest_sessionfinish(session):
+    global _pool
     if _pool is not None:
         _pool.shutdown(wait=True, cancel_futures=True)  # an interrupted run does not wait for unused builds
+        _pool = None
+    _builds.clear()

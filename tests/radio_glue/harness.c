@@ -3,24 +3,6 @@
 
 #include "glue.h"
 
-int failures;
-
-void check(const char *what, bool ok)
-{
-    if (!ok) {
-        printf("FAIL %s\n", what);
-        failures++;
-    }
-}
-
-void check_int(const char *what, long got, long want)
-{
-    if (got != want) {
-        printf("FAIL %s: is %ld, expected %ld\n", what, got, want);
-        failures++;
-    }
-}
-
 void check_playback(const char *what, int decoded)
 {
     char line[120];

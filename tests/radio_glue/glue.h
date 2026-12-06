@@ -14,14 +14,7 @@
 #include "afrx.h"
 
 /* ---- checks: one scenario a run (harness.c), FAIL lines, END n at the end ---- */
-extern int failures;
-void check(const char *what, bool ok);
-void check_int(const char *what, long got, long want);
-
-typedef struct {
-    const char *name;
-    void (*run)(void);
-} scenario_t;
+#include "scenario.h"
 
 /* ---- the clock: xTaskGetTickCount() in ms (configTICK_RATE_HZ 1000), systime_get_us() with it ---- */
 extern uint32_t fake_ms;

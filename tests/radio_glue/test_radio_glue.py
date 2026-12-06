@@ -8,7 +8,7 @@ from testlib.known_fault import fault, plain, run as run_known
 
 GLUE = CProgram(
     'radio_glue',
-    sources=('tests/radio_glue/harness.c', 'tests/radio_glue/fakes.c', 'tests/radio_glue/channel.c',
+    sources=('tests/radio_glue/harness.c', 'tests/lib/c/scenario.c', 'tests/radio_glue/fakes.c', 'tests/radio_glue/channel.c',
              'tests/radio_glue/nxdn_glue_test.c', 'tests/radio_glue/m17_glue_test.c',
              'tests/radio_glue/ysf_glue_test.c', 'tests/radio_glue/dstar_glue_test.c',
              # the glue under test, its core, last heard
@@ -24,7 +24,7 @@ GLUE = CProgram(
              'p25/c/p25/p25_tsbk.c', 'p25/c/p25/p25_trunking.c',
              # the test tone's cosine (imbe_fx.h cos_q12)
              'p25/c/imbe/imbe_tables.c'),
-    includes=('tests/radio_glue', 'src/services', 'src/dmr', 'src/ui', 'src/ui/text', 'src/hal', 'src/drivers', 'src/config',
+    includes=('tests/radio_glue', 'tests/lib/c', 'src/services', 'src/dmr', 'src/ui', 'src/ui/text', 'src/hal', 'src/drivers', 'src/config',
               'src/freertos/include', 'src/freertos/portable/CK803', 'vocoder/c/ambe', 'p25/c/p25', 'p25/c/imbe'),
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC;
     # src/services/nxdn_core.c:192 shifts a negative correlation left (as tests/nxdn): defined by GCC

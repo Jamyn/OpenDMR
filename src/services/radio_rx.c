@@ -69,9 +69,8 @@
 #define RSSI_SQUELCH_MIN_DBM (-128)
 #define RSSI_SQUELCH_STEP    3
 #define CSS_HOLD           6 // checks a receive tone may be missing before the speaker closes
-// AM and SSB: how long the signal stays under the closing level before the squelch closes. The RSSI follows the
-// modulation: AM's envelope dips on deep modulation and fades, SSB has no carrier and drops to the noise between words
-#define SQUELCH_HOLD_AM_MS  200
+// SSB: how long the signal stays under the closing level before the squelch closes (no carrier: the RSSI drops to the
+// noise between words). AM closes by the noise, as FM (squelch_check())
 #define SQUELCH_HOLD_SSB_MS 500
 #define SIGNAL_SAMPLES     10
 #define SIGNAL_MOVE        2 // the shown signal follows the average when it moved this much
@@ -321,6 +320,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         rs.channel.tx_freq = next->tx_freq;
         lna(true, rs.channel.rx_freq);
         trx_tune(rs.channel.rx_freq);
+        trx_am_gain_reset(); // AM: the gain from the top on the new frequency
         return;
     }
 
@@ -663,25 +663,29 @@ void squelch_check(void)
     uint8_t signal;
     uint8_t noise;
     bool fm = is_fm();
-    bool monitor = monitored(); // held open: FM over any noise reading, AM / SSB from 0
-    int level = monitor ? (fm ? SQUELCH_OPEN : 0) : (fm ? squelch_level() : rssi_squelch_level());
+    // AM by the noise as FM: its gain follows the signal (trx_am_gain_step()), the RSSI stays near one reading
+    bool by_noise = fm || (rs.channel.mode == CODEPLUG_MODE_AM);
+    uint8_t am_cut = trx_am_gain_step(); // dB the AM gain took off (0 outside AM)
+    bool monitor = monitored(); // held open: FM / AM over any noise reading, SSB from 0
+    int level = monitor ? (by_noise ? SQUELCH_OPEN : 0) : (by_noise ? squelch_level() : rssi_squelch_level());
     // the receive tone of the channel, unless the analog filter of the quick menu is "none" (trxAnalogFilterLevel)
     bool tone = fm && !monitor && (rs.channel.rx_tone != CODEPLUG_CSS_NONE) && (settings.analog_filter_level != 0);
     bool open;
     bool close;
 
     trx_read_signal(&signal, &noise);
+    signal = (uint8_t)(((signal + am_cut) > 255) ? 255 : (signal + am_cut)); // the S meter: the AM gain added back
     signal_raw = signal;
     noise_raw = noise;
     add_sample(signal);
 
-    if (fm) {
+    if (by_noise) {
         open = (noise < level);
         close = (noise > (level + SQUELCH_HYSTERESIS));
     } else {
         // 3 dB under the opening level, and for the hold time in a row: a moment under it (a dip of the modulation, a
         // pause between words) doesn't close it
-        int hold = (codeplug_mode_is_ssb(rs.channel.mode) ? SQUELCH_HOLD_SSB_MS : SQUELCH_HOLD_AM_MS) / SAMPLE_MS;
+        int hold = SQUELCH_HOLD_SSB_MS / SAMPLE_MS; // SSB: no carrier in the pauses
 
         open = (signal >= level);
         if (signal >= (level - SQUELCH_HYSTERESIS)) {

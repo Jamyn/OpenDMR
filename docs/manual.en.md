@@ -187,8 +187,9 @@ The one the keys change is white, with a ^ in its colour under each digit its st
 the 2nd to 4th decimals, 25 kHz the 2nd and 3rd, 6.25 kHz the 3rd to 5th, 5 and 10 kHz one digit. The top line shows the VFO and the step itself.
 
 **AM, USB and LSB are receive only** (the RF chip can only transmit FM): the bottom bar shows `Rx Only`, and the PTT
-shows "Switch to FM or DMR". Their squelch is on the signal strength (0 %: always open); it closes after the signal
-stayed under it for 0.2 s (AM) or 0.5 s (USB, LSB), so the pauses in speech don't cut the audio. In USB and LSB the knob
+shows "Switch to FM or DMR". AM's squelch goes by the noise, as FM's, and its gain follows the signal, so a strong
+station doesn't overdrive it; USB's and LSB's by the signal strength (0 %: always open), closing after the signal stayed
+under it for 0.5 s, so the pauses in speech don't cut the audio. In USB and LSB the knob
 tunes 100 Hz a click; tune to the suppressed carrier (e.g. 144.300 MHz), then a little either way until the voice sounds
 right. The mode is kept with the channel and the VFO; the CPS sees such a channel as analog.
 

@@ -6,7 +6,8 @@
 #               firmware loader)
 #   make clean
 #
-# The toolchain (not in the repository, README "Building") in toolchain/MinGW/csky-elfabiv2-tools/bin, on the PATH or with CROSS=.
+# The toolchain (not in the repository, README "Building": tools/toolchain/build.sh, on Windows toolchain/csky-gnu-win64/bin),
+# on the PATH or with CROSS=.
 
 CROSS   ?= csky-elfabiv2-
 CC      := $(CROSS)gcc
@@ -111,7 +112,7 @@ check-cpu: $(TARGET).elf
 	else \
 	  echo "  ERROR: $< is $$cpu code, not ck803s: the CK803S cannot run it."; \
 	  echo "  The toolchain lost $(CPU) or links another multilib (README, \"Building\": the"; \
-	  echo "  csky-elfabiv2-gcc driver of the Xuantie-800 CDS is needed, toolchain/MinGW)."; \
+	  echo "  csky-elfabiv2-gcc driver of tools/toolchain/build.sh is needed)."; \
 	  echo "  ALLOW_WRONG_CPU=1 builds it anyway, as a warning."; \
 	  exit 1; \
 	fi

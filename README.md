@@ -65,20 +65,28 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
    默认分支是开发分支 `develop`；要发布版的源码加 `-b main`（或 `-b v<版本>`）。
    已经 clone 的，在根目录运行 `git submodule update --init`。
 
-2. 工具链（不在仓库里）：**玄铁 Xuantie-800 GCC 13.3.0（csky-elfabiv2）**，随 C-Sky Development Suite (CDS) 5.2.21
-   提供，注册后从 <https://www.xrvm.cn/community/download?versionId=4498138066258563072> 下载。
-   把 CDS 自带的 MinGW 目录放到仓库根目录的 `toolchain/`，得到 `toolchain/MinGW/csky-elfabiv2-tools/bin` 和
-   `toolchain/MinGW/msys/1.0/bin`（make）。
+2. 工具链（不在仓库里）：**GNU GCC 13.3.0 + binutils 2.42 + newlib 4.2.0（csky-elfabiv2）**，由
+   [tools/toolchain/build.sh](tools/toolchain/build.sh) 从 GNU 官方源码编译（源码包校验 SHA-256）。
 
-   `make` 会检查镜像是 CK803S 代码，否则报错停下（`make check-cpu`）：没有 `csky-elfabiv2-gcc` 驱动的工具链会丢掉
-   `-mcpu` 和 multilib，链上 ck810 的 libc，电台启动不了。`ALLOW_WRONG_CPU=1` 把检查降为警告（确有其他目标时用）。
+   - Windows：从 [Releases](https://github.com/va3bpf/OpenDMR/releases/tag/toolchain-gcc-13.3.0) 下载
+     `csky-gnu-win64.zip`（或在 Linux / WSL 里用 [tools/toolchain/build-windows.sh](tools/toolchain/build-windows.sh)
+     自己编），解压到仓库根目录，得到 `toolchain/csky-gnu-win64/bin`。make 用 MSYS2（<https://www.msys2.org>）的：
+     在 MSYS2 终端里运行 `pacman -S make`。
+   - Linux / WSL：`sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget xz-utils`，
+     然后 `tools/toolchain/build.sh`（8 核约 45 分钟），装到 `~/csky-gnu`。
 
-3. 把这两个目录加到 PATH，在 `src/` 里运行 `make`：
+   两种工具链编出的固件逐字节相同。`make` 会检查镜像是 CK803S 代码，否则报错停下（`make check-cpu`）：没有
+   `csky-elfabiv2-gcc` 驱动的工具链会丢掉 `-mcpu` 和 multilib，链上 ck810 的 libc，电台启动不了。
+   `ALLOW_WRONG_CPU=1` 把检查降为警告（确有其他目标时用）。
+
+3. 把工具链和 make 加到 PATH，在 `src/` 里运行 `make`：
 
    ```powershell
-   $env:PATH = "$PWD\toolchain\MinGW\csky-elfabiv2-tools\bin;$PWD\toolchain\MinGW\msys\1.0\bin;$env:PATH"
+   $env:PATH = "$PWD\toolchain\csky-gnu-win64\bin;C:\msys64\usr\bin;$env:PATH"
    cd src; make
    ```
+
+   Linux / WSL：`cd src && make CROSS=~/csky-gnu/bin/csky-elfabiv2-`。
 
 输出 `src/build/opendmr.bin`（另有 `.elf`、`.map`，和带原厂升级模式文件头的 `opendmr_BFUV32.bin`）。
 声码器由 `src/Makefile` 直接从 `vocoder/c/ambe/` 编进来。中文字库文件：`py tools/fonts/mkfont_pack.py` → `tools/fonts/build/cjk.bin`；语言和字库由 CPS（或

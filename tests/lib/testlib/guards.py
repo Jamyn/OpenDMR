@@ -8,15 +8,21 @@ the exception. The self-tests (tests/selftest/) test xfails themselves and are l
 import pytest
 
 
-def _named(item):
-    return any(mark.kwargs.get('raises') for mark in item.iter_markers('xfail'))
+def _named(item, call):
+    """every xfail marker names its exception, runs the test and is strict; none was set by pytest.xfail()"""
+    if call.excinfo is not None and call.excinfo.errisinstance(pytest.xfail.Exception):
+        return False
+    marks = list(item.iter_markers('xfail'))
+    strict = item.config.getini('xfail_strict')
+    return bool(marks) and all(m.kwargs.get('raises') and m.kwargs.get('run', True) and m.kwargs.get('strict', strict)
+                               for m in marks)
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
     rep = outcome.get_result()
-    if getattr(rep, 'wasxfail', None) is None or 'selftest' in item.path.parts or _named(item):
+    if getattr(rep, 'wasxfail', None) is None or 'selftest' in item.path.parts or _named(item, call):
         return
     rep.outcome = 'failed'
     rep.longrepr = ('%s: an expected failure that does not name the failure it expects (%s). Any failure meets it. '

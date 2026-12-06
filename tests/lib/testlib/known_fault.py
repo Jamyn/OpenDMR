@@ -56,7 +56,7 @@ def sanitized(check_c, prog, args, diagnostic):
     except pytest.fail.Exception as e:
         text = str(e)
         # check_c keeps the last 60 lines: a full tail may have lost a FAIL line before the report, so it is not met
-        whole = len(text.splitlines()) - 1 < 60  # the first line is check_c's own
+        whole = text.count('\n') < 60  # check_c's line, then the output: 60 kept lines may be a cut tail
         if whole and re.search(diagnostic, text) and not re.search(r'^FAIL', text, re.M):  # no check failed first
             raise KnownFault(text) from None
         raise

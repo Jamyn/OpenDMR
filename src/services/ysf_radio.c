@@ -628,6 +628,7 @@ void ysf_radio_stop(void)
         return;
     }
     afrx_stop();
+    dtmf_pending = false; // asked, not sent: dropped
     call.active = false;
     call_publish();
 }

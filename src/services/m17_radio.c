@@ -611,6 +611,10 @@ void m17_radio_stop(void)
         return;
     }
     afrx_stop();
+    if (pkt_pending) { // asked, not sent: failed (as dmr_soft_stop()), set before busy ends (sms.c reads both)
+        pkt_failed = true;
+        pkt_pending = false;
+    }
     call.active = false;
     call_publish();
 }

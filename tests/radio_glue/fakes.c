@@ -53,7 +53,7 @@ int fake_mic_halves;
 int fake_mic_mode;
 int fake_ptt_release_after = -1;
 bool fake_key_fails;
-int fake_fifo_prepares, fake_fifo_keys, fake_fifo_finishes;
+int fake_fifo_keys, fake_fifo_finishes;
 bool fake_fifo_finish_keyed;
 uint32_t fake_fifo_underruns;
 uint32_t fake_mod_scale;
@@ -120,7 +120,6 @@ void afrx_fifo_prepare(uint32_t mod_scale)
 {
     fifo_level = 0; // p25_phy_tx_reset()
     fifo_keyed = false;
-    fake_fifo_prepares++;
     fake_mod_scale = mod_scale;
 }
 
@@ -315,7 +314,7 @@ void p25_phy_tx_put(const uint8_t *dibits, int n)
 
 uint8_t fake_decoded[VOX_MAX][9];
 int fake_decoded_n;
-int fake_vocoder_resets, fake_encodes;
+int fake_vocoder_resets;
 
 void fake_ambe_of(int a, int b, uint8_t out[9])
 {
@@ -337,7 +336,6 @@ void vocoderReset(void) { fake_vocoder_resets++; }
 void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
 {
     fake_ambe_of(pcm[0], pcm[80], out9);
-    fake_encodes++;
 }
 static int16_t play_frame[VOICE_PLAY_SAMPLES];
 int fake_decoded_in_place;
@@ -357,13 +355,12 @@ void vocoderDecodeFrame(const uint8_t *in9, int16_t *pcm)
 
 /* ---- the playback ---- */
 
-int fake_play_prepares, fake_play_ends, fake_play_puts, fake_play_starts, fake_play_stops;
+int fake_play_prepares, fake_play_ends, fake_play_puts, fake_play_stops;
 bool fake_play_full;
 
 void voice_play_start(const voice_play_cfg_t *cfg)
 {
     (void)cfg;
-    fake_play_starts++;
 }
 void voice_play_stop(void) { fake_play_stops++; }
 void voice_play_prepare(void) { fake_play_prepares++; }
@@ -397,10 +394,9 @@ void voice_play_end(void) { fake_play_ends++; }
 #include "c2enc.h"
 
 uint8_t fake_c2_decoded[C2_MAX][8];
-int fake_c2_decoded_n, fake_c2_dec_inits, fake_c2_enc_inits;
+int fake_c2_decoded_n;
 int fake_c2_encodes;
 int16_t fake_c2_enc_max[C2_MAX][2];
-int16_t fake_c2_enc_first[C2_MAX];
 const int16_t c2_sintab[1024]; // the test sweep's (m17_tx_source 1), not tested here
 static int c2_enc_k;
 
@@ -414,7 +410,6 @@ void fake_c2_frame(int k, uint8_t out[8])
 void c2dec_init(c2dec_t *d)
 {
     (void)d;
-    fake_c2_dec_inits++;
 }
 
 void c2dec_decode(c2dec_t *d, const uint8_t frame[C2DEC_BYTES], int16_t pcm[C2DEC_SAMPLES])
@@ -432,7 +427,6 @@ void c2dec_decode(c2dec_t *d, const uint8_t frame[C2DEC_BYTES], int16_t pcm[C2DE
 void c2enc_init(c2enc_t *e)
 {
     (void)e;
-    fake_c2_enc_inits++;
     c2_enc_k = 0;
 }
 
@@ -448,7 +442,6 @@ void c2enc_encode(c2enc_t *e, const int16_t pcm[C2DEC_SAMPLES], uint8_t frame[C2
             }
             fake_c2_enc_max[fake_c2_encodes][h] = (int16_t)m;
         }
-        fake_c2_enc_first[fake_c2_encodes] = pcm[0];
     }
     fake_c2_encodes++;
     fake_c2_frame(c2_enc_k++, frame);

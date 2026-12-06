@@ -34,7 +34,7 @@ extern int fake_mic_halves;        // the mic's halves given so far
 extern int fake_mic_mode;          // 0: half k all k + 1; 1: a square wave +-4000, 20 samples a period; 2: DC 2400
 extern int fake_ptt_release_after; // the PTT released once the mic gave this many halves (-1: never by itself)
 extern bool fake_key_fails;        // afrx_fifo_key() false: the transmitter could not be keyed
-extern int fake_fifo_prepares, fake_fifo_keys, fake_fifo_finishes;
+extern int fake_fifo_keys, fake_fifo_finishes;
 extern bool fake_fifo_finish_keyed;
 extern uint32_t fake_fifo_underruns;    // what afrx_fifo_finish() returns
 extern uint32_t fake_mod_scale;         // afrx_fifo_prepare()'s
@@ -56,12 +56,12 @@ extern int fake_fifo_overflows;
 #define VOX_MAX 512
 extern uint8_t fake_decoded[VOX_MAX][9];
 extern int fake_decoded_n;
-extern int fake_vocoder_resets, fake_encodes;
+extern int fake_vocoder_resets;
 void fake_ambe_for(int first_half, uint8_t out[9]); // the fake encoder's frame for mic halves first_half, +1
 void fake_ambe_of(int a, int b, uint8_t out[9]);    // ... for the samples a (first half) and b (0, 0: silence)
 
 /* ---- the playback (voice_play.c) ---- */
-extern int fake_play_prepares, fake_play_ends, fake_play_puts, fake_play_starts, fake_play_stops;
+extern int fake_play_prepares, fake_play_ends, fake_play_puts, fake_play_stops;
 extern bool fake_play_full; // voice_play_frame() NULL: the queue full
 extern int fake_play_silent;     // frames put all 0 (the decoders' fakes write no 0: silence written in place of voice)
 extern int fake_play_untouched;  // frames put with something of voice_play_frame()'s marker left: not written whole
@@ -73,10 +73,9 @@ void check_playback(const char *what, int decoded);
 /* ---- Codec 2 (c2dec.c, c2enc.c): the decoder keeps the frames, the encoder numbers its frames, keeps its input ---- */
 #define C2_MAX 512
 extern uint8_t fake_c2_decoded[C2_MAX][8];
-extern int fake_c2_decoded_n, fake_c2_dec_inits, fake_c2_enc_inits;
+extern int fake_c2_decoded_n;
 extern int fake_c2_encodes;
 extern int16_t fake_c2_enc_max[C2_MAX][2]; // each encoding's input: the largest |sample| of its two halves
-extern int16_t fake_c2_enc_first[C2_MAX];  // its first sample
 void fake_c2_frame(int k, uint8_t out[8]); // the fake encoder's k-th frame since c2enc_init()
 
 /* ---- the radio's name (codeplug), the messages (sms.c) ---- */

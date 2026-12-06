@@ -68,7 +68,6 @@ bool vocoderEncodeFrameDstar(const int16_t *pcm, uint8_t *out9)
     memcpy(out9, enc_prev, 9);
     fake_ambe_of(pcm[0], pcm[80], enc_prev);
     enc_primed = true;
-    fake_encodes++;
     return had;
 }
 

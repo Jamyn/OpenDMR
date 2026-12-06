@@ -440,8 +440,8 @@ static const afrx_ops_t *ops;
 static bool rx_running, ptt;
 static int ptt_frames;            // the PTT released once this many frames are encoded (0: by time)
 static uint32_t ptt_until_ms;
-static bool clock_known = true, key_ok = true;
-static uint32_t rx_start_us, key_at_arg, fifo_underruns;
+static bool key_ok = true;
+static uint32_t rx_start_us, key_at_arg;
 static int afrx_data_calls, keys, keys_at, prepares, finishes, finished_keyed;
 volatile uint32_t afrx_clock[2];
 
@@ -486,9 +486,6 @@ void afrx_data(void)
 
 bool afrx_sample_us(uint32_t at, uint32_t *us)
 {
-    if (!clock_known) {
-        return false;
-    }
     *us = rx_start_us + (uint32_t)(((uint64_t)at * 125u) / 16u);
     return true;
 }
@@ -522,7 +519,7 @@ uint32_t afrx_fifo_finish(bool keyed)
 {
     finishes++;
     finished_keyed += keyed;
-    return fifo_underruns;
+    return 0;
 }
 
 /* ======== the signal ======== */

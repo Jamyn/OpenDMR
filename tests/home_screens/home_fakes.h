@@ -50,8 +50,6 @@ bool shown_joined(const char *text); // drawn so, whole or in parts one after th
 extern uint32_t now_ms;
 extern codeplug_channel_t radio_channel;
 extern int radio_tunes;      // radio_set_channel() calls with a channel
-extern int radio_off_tunes;  // with NULL
-extern bool radio_receiving;
 extern bool radio_audio;
 extern bool radio_carrier;
 extern bool radio_scanning;
@@ -67,11 +65,8 @@ extern nxdn_call_t nxdn_call_now;
 extern bool m17_call_on;
 extern m17_call_t m17_call_now;
 extern bool ysf_call_on;
-extern ysf_call_t ysf_call_now;
 extern bool dstar_call_on;
-extern dstar_call_t dstar_call_now;
 extern bool p25_control;
-extern bool dmr_sync;
 extern char qso_name[48];
 extern int qso_draws;
 extern char tx_label[48];
@@ -97,7 +92,6 @@ extern int dual_watch_shows;
 extern uint32_t dmr_tx_id;
 extern uint8_t ysf_dgid_set;
 extern uint8_t m17_can_set;
-extern uint8_t scan_peak;
 extern bool monitor_on;
 extern int monitor_calls;
 extern bool followed_group;

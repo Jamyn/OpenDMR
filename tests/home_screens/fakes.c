@@ -106,7 +106,6 @@ void vPortExitCritical(void) {}
 /* The clock */
 
 uint32_t now_ms = 1000;
-volatile uint32_t systime_ms;
 
 uint32_t systime_get_ms(void)
 {
@@ -168,12 +167,9 @@ bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
 
 codeplug_channel_t radio_channel;
 int radio_tunes;
-int radio_off_tunes;
-bool radio_receiving;
 bool radio_audio;
 bool radio_carrier;
 bool radio_scanning;
-uint8_t scan_peak;
 
 void radio_set_channel(const codeplug_channel_t *channel)
 {
@@ -182,7 +178,6 @@ void radio_set_channel(const codeplug_channel_t *channel)
         radio_tunes++;
     } else {
         memset(&radio_channel, 0, sizeof(radio_channel));
-        radio_off_tunes++;
     }
 }
 
@@ -191,8 +186,8 @@ int radio_band_of(uint32_t frequency) // the settings' squelch defaults: 0 VHF, 
     return (frequency >= 40000000) ? 2 : (frequency >= 20000000) ? 1 : 0;
 }
 
-int radio_signal_dbm(void) { return radio_receiving ? -73 : -130; }
-bool radio_is_receiving(void) { return radio_receiving; }
+int radio_signal_dbm(void) { return -130; }
+bool radio_is_receiving(void) { return false; }
 bool cli_apply_set(codeplug_channel_t *c) // no cable "set" command waiting
 {
     (void)c;
@@ -238,7 +233,7 @@ bool lockouts_followed_group(bool saved)
 uint8_t radio_scan_peak(uint16_t *samples)
 {
     *samples = 4;
-    return scan_peak;
+    return 0;
 }
 
 /* Calls heard */
@@ -253,10 +248,7 @@ bool m17_call_on;
 m17_call_t m17_call_now;
 bool ysf_call_on;
 bool dstar_call_on;
-dstar_call_t dstar_call_now;
-ysf_call_t ysf_call_now;
 bool p25_control;
-bool dmr_sync;
 
 bool dmr_call(dmr_call_t *call)
 {
@@ -293,7 +285,7 @@ bool m17_radio_call(m17_call_t *out)
 bool ysf_radio_call(ysf_call_t *out)
 {
     if (ysf_call_on) {
-        *out = ysf_call_now;
+        *out = (ysf_call_t){0};
     }
     return ysf_call_on;
 }
@@ -301,13 +293,13 @@ bool ysf_radio_call(ysf_call_t *out)
 bool dstar_radio_call(dstar_call_t *out)
 {
     if (dstar_call_on) {
-        *out = dstar_call_now;
+        *out = (dstar_call_t){0};
     }
     return dstar_call_on;
 }
 
 bool p25_radio_control_heard(void) { return p25_control; }
-bool dmr_has_sync(void) { return dmr_sync; }
+bool dmr_has_sync(void) { return false; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 

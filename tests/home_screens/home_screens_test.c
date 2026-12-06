@@ -508,7 +508,9 @@ static void channel_modes(void)
     CHECK("DCS: D023N both ways, its own squelch 6 (25 %)", radio_channel.rx_tone == DCS_023N &&
                                                                shown_find("D023N") && shown_find("25%"));
     CHECK("Rx only channel: no TX frequency", shown_find("--") != NULL);
-    CHECK("its own power byte 3: level 2, 1W", shown_find("1W") != NULL);
+    // va3bpf/OpenDMR#365: a channel set Rx Only shows that where its power would be, as the VFO screen does
+    CHECK("Rx only channel: Rx Only shown, not its power; its own power byte 3 still the radio's",
+          shown_find(text(TEXT_RX_ONLY)) && !shown_find("1W") && radio_channel.libre_dmr_power == 3);
     tap(UI_KEY_UP);
     check_applied(5, "P25: the channel as in the codeplug");
     CHECK("P25: its NAC 3A5 and the mode", codeplug_p25_nac(&radio_channel) == 0x3A5 && shown_find("P25") &&

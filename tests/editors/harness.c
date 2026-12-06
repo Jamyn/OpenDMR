@@ -4,24 +4,7 @@
 #include "harness.h"
 #include "widgets.h"
 
-int failures;
 const int16_t *beep;
-
-void check(const char *what, bool ok)
-{
-    if (!ok) {
-        printf("FAIL %s\n", what);
-        failures++;
-    }
-}
-
-void check_int(const char *what, long got, long want)
-{
-    if (got != want) {
-        printf("FAIL %s: is %ld, expected %ld\n", what, got, want);
-        failures++;
-    }
-}
 
 static bool no_dump; // --no-dump: the FAIL lines alone (a known fault is matched against them)
 

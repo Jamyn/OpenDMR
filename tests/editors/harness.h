@@ -43,9 +43,7 @@ int ui_unit_draw_passes(void);   // the last ui_unit_draw(): the screen drawn to
 bool ui_unit_data_posted(uint16_t *what); // the data event ui_post() queued (taken, as the UI task does); false: none
 
 /* ---- checks (harness.c) ---- */
-extern int failures;
-void check(const char *what, bool ok);
-void check_int(const char *what, long got, long want);
+#include "scenario.h"
 void check_str(const char *what, const char *got, const char *want);
 
 /* ---- keys: each event through the UI step; beep: the key beep the last one played (NULL: none) ---- */
@@ -135,10 +133,6 @@ extern uint32_t fake_boot_image_length;
 void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
-typedef struct {
-    const char *name;
-    void (*run)(void);
-} scenario_t;
 extern const scenario_t channel_details_scenarios[];
 extern const scenario_t quick_menu_scenarios[];
 extern const scenario_t number_entry_scenarios[];

@@ -22,7 +22,6 @@ static bool going; // a message sent, not finished (sms.c out.active)
 
 fake_sms_sent_t fake_sms_sent[8];
 int fake_sms_sends;
-int fake_sms_deletes;
 bool fake_radio_has_channel = true;
 codeplug_channel_t fake_radio_channel;
 uint32_t fake_tx_target_id;
@@ -39,7 +38,6 @@ void fake_sms_reset(void)
     seq = 0;
     fake_sms_sends = 0;
     going = false;
-    fake_sms_deletes = 0;
     fake_radio_has_channel = true;
     memset(&fake_radio_channel, 0, sizeof(fake_radio_channel));
     fake_tx_target_id = 0;
@@ -96,7 +94,6 @@ bool sms_delete(int box, int index)
     }
     memmove(&boxes[box][index], &boxes[box][index + 1], (size_t)(counts[box] - index - 1) * sizeof(sms_t));
     counts[box]--;
-    fake_sms_deletes++;
     return true;
 }
 
@@ -169,11 +166,6 @@ void fake_sms_finish(uint8_t status)
         boxes[SMS_OUTBOX][0].status = status;
     }
     going = false;
-}
-
-void fake_sms_busy(void)
-{
-    going = true;
 }
 
 uint8_t sms_dmr_format(void) { return dmr_format; }

@@ -12,7 +12,6 @@ extern radio_tx_check_t fake_tx_check; // radio_tx_check() (fakes.c: sms_screen.
 extern bool fake_repeater_failed;
 extern bool fake_sound_playing;
 extern int fake_aprs_after_ptt;
-bool fake_tx_keyed(void);
 bool fake_speaker_quiet(void); // no DTMF pair nor 1750 Hz left on the speaker
 
 #endif

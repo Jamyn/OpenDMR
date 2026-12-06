@@ -19,7 +19,6 @@ typedef struct {
 
 extern fake_sms_sent_t fake_sms_sent[8];
 extern int fake_sms_sends;
-extern int fake_sms_deletes;
 extern bool fake_radio_has_channel;
 extern codeplug_channel_t fake_radio_channel;
 extern uint32_t fake_tx_target_id;
@@ -31,6 +30,5 @@ void fake_sms_preset(const char *text);
 const sms_t *fake_sms_box(int box, int index);
 void fake_radio_on(uint8_t mode); // a channel of that mode (CODEPLUG_MODE_xxx)
 void fake_sms_finish(uint8_t status); // the one going: sent, delivered or failed (sms.c finish())
-void fake_sms_busy(void);             // one going: the next refused
 
 #endif

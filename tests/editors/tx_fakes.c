@@ -66,7 +66,6 @@ void radio_tx_signal(uint16_t hz1, uint16_t hz2)
     signal1 = hz1;
     signal2 = hz2;
 }
-bool fake_tx_keyed(void) { return keyed; }
 void sound_play_dtmf(uint16_t low, uint16_t high)
 {
     (void)low;

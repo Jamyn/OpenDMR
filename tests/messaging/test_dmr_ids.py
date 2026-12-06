@@ -15,6 +15,12 @@ OURS = ('ours_lookup', 'ours_header', 'ours_damaged', 'ours_garbled', 'ours_empt
 OURS_FAULTS = (
     fault('ours_bad_offsets', 'dmr_ids.c ours_u32() trusts the header: an offset past the database reads outside it',
           'header offset at 32 read outside the database'),
+    fault('ours_bad_tables', 'dmr_ids.c trusts the offsets in its tables: one past the database reads outside it',
+          'table offset 0 read outside the database'),
+    fault('ours_end_spill', 'dmr_ids.c reads a table entry that runs past the end of the database',
+          'read 0 ran past the end of the database'),
+    fault('ours_bad_blocks', 'dmr_ids.c takes a block count the database cannot hold (the index search can wrap)',
+          'a block count of 0 past the database taken'),
 )
 
 _TOOLS = str(ROOT / 'tools' / 'ids')

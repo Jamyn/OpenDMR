@@ -14,6 +14,7 @@ int fw_fail_after = -1;
 int fw_refused, fw_writes;
 static bool batch_dirty; // a write since the outermost flash_batch_start()
 unsigned fw_stray_reads, fw_empty_reads;
+uint32_t fw_first_stray;
 int fw_batch_depth;
 bool fw_quiet;
 void (*fw_on_write)(uint32_t address, uint32_t length);
@@ -65,6 +66,11 @@ uint8_t *fw_at(uint32_t address)
     return &flash[address];
 }
 
+void fw_allow_reset(void)
+{
+    allowed_count = 0;
+}
+
 void fw_allow(uint32_t from, uint32_t to)
 {
     if (allowed_count >= (int)(sizeof(allowed) / sizeof(allowed[0]))) {
@@ -81,7 +87,9 @@ static void stray(const char *where, uint32_t address, uint32_t length)
     if (!fw_quiet) {
         printf("stray read of %u octets at 0x%X%s\n", (unsigned)length, (unsigned)address, where);
     }
-    fw_stray_reads++;
+    if (fw_stray_reads++ == 0) {
+        fw_first_stray = address;
+    }
 }
 
 // flash.c: false outside the window (in_window()) and for 0 octets (flash_read_raw()); a stray read is counted

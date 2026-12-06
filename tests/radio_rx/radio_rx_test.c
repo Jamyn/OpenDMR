@@ -57,6 +57,9 @@ bool trx_locked(void) { return true; }
 void trx_set_fm(uint8_t rx_volume) { ev("trx_set_fm(%u)", rx_volume); }
 void trx_set_dmr(void) { ev("trx_set_dmr"); }
 void trx_set_demod(trx_demod_t demod) { ev("trx_set_demod(%d)", (int)demod); }
+static uint8_t air_am_cut; // the dB the AM gain loop took off (trx_fd68xx.c), 0 outside AM
+void trx_am_gain_reset(void) { ev("trx_am_gain_reset"); }
+uint8_t trx_am_gain_step(void) { return air_am_cut; }
 void trx_set_frequency(uint32_t frequency, bool wide) { ev("trx_set_frequency(%u,%d)", (unsigned)frequency, wide); }
 void trx_tune(uint32_t frequency) { ev("trx_tune(%u)", (unsigned)frequency); }
 void trx_receive(bool wide) { ev("trx_receive(%d)", wide); }
@@ -470,54 +473,56 @@ static void tones(void)
     expect_squelch("AM channel with a receive tone, squelch 1", true, true);
 }
 
-// AM / SSB: the squelch on the signal (-128 dBm + 3 dB a level), closing 3 dB under it after the hold time
+// AM: the squelch on the noise reading, as FM (#374: the AM gain follows the signal, so the RSSI stays near one
+// reading). SSB: on the signal (-128 dBm + 3 dB a level), closing 3 dB under it after the hold time
 static void squelch_am_ssb(void)
 {
-    codeplug_channel_t c;
-    int level = -128 + (5 - 2) * 3 + 177; // squelch 5 on VHF: -119 dBm as the raw reading
+    codeplug_channel_t c, n;
+    int level = fm_level(5);
 
     boot();
     chan(&c, CODEPLUG_MODE_AM, 12000000);
     c.flag4 = FLAG4_WIDE;
-    air_signal = 0;
-    air_noise = 0; // the FM noise reading means nothing here
+    air_signal = 255; // a strong carrier doesn't open it: the noise does
+    air_noise = 200;
     tune(&c);
     check(has("trx_set_demod(%d)", TRX_DEMOD_AM), "AM channel: AM demodulator not set");
     check(has("trx_set_frequency(12000000,0)"), "AM channel tuned wide (only FM has the 25 kHz flag)");
     check(has("trx_set_fm(13)"), "AM channel: the FD6818 analog table not loaded with the factory level");
     passes(1);
-    expect_squelch("AM no signal", false, false);
-    air_signal = (uint8_t)(level - 1);
+    expect_squelch("AM strong signal, noise over the level", false, false);
+    air_noise = (uint8_t)level;
     passes(1);
-    expect_squelch("AM one under the level", false, false);
-    air_signal = (uint8_t)level;
+    expect_squelch("AM noise at the level", false, false);
+    air_signal = 0;
+    air_noise = (uint8_t)(level - 1);
     passes(1);
-    expect_squelch("AM at the level", true, true);
+    expect_squelch("AM noise one under the level, no RSSI", true, true);
+    air_noise = (uint8_t)(level + 3);
+    passes(1);
+    expect_squelch("AM noise at level + hysteresis", true, true);
+    air_noise = (uint8_t)(level + 4);
+    passes(1);
+    expect_squelch("AM noise over level + hysteresis: closed at once, no hold", false, false);
 
-    air_signal = (uint8_t)(level - 3);
-    passes(30);
-    expect_squelch("AM 3 dB under, long", true, true);
-    air_signal = (uint8_t)(level - 4);
-    passes(7);
-    expect_squelch("AM 4 dB under for 175 ms", true, true);
-    air_signal = (uint8_t)(level - 3);
+    // The S meter: the dB the AM gain took off added back, up to the top of the reading
+    air_noise = 0;
+    air_signal = 100;
+    air_am_cut = 20;
     passes(1);
-    air_signal = (uint8_t)(level - 4);
-    passes(7);
-    expect_squelch("AM dip interrupted, 175 ms again", true, true);
+    check(radio_signal_raw() == 120, "AM S meter %u, expected 100 + the 20 dB gain cut", radio_signal_raw());
+    air_signal = 250;
     passes(1);
-    expect_squelch("AM 4 dB under for 200 ms", false, false);
+    check(radio_signal_raw() == 255, "AM S meter %u past the top, expected 255", radio_signal_raw());
+    air_am_cut = 0;
 
-    // UHF: the reading is dBm + 167
-    chan(&c, CODEPLUG_MODE_AM, 44600000);
-    level = -128 + (5 - 2) * 3 + 167;
-    air_signal = (uint8_t)(level - 1);
-    tune(&c);
-    passes(1);
-    expect_squelch("UHF AM one under", false, false);
-    air_signal = (uint8_t)level;
-    passes(1);
-    expect_squelch("UHF AM at the level", true, true);
+    // A retune (12.5 kHz): the AM gain from the top on the new frequency
+    copy(&n, &c);
+    n.rx_freq += 1250;
+    n.tx_freq += 1250;
+    tune(&n);
+    check(has("trx_tune(12001250)") && count_prefix("trx_set_frequency") == 0, "AM 12.5 kHz move not a retune");
+    check(has("trx_am_gain_reset"), "AM retune didn't start the gain over");
 
     // SSB: held 500 ms
     chan(&c, CODEPLUG_MODE_USB, 14652000);

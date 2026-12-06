@@ -14,7 +14,7 @@ CLI = CProgram(
              'src/app/cli.c', 'src/app/cli_ui.c', 'src/app/cli_radio.c', 'src/app/cli_debug.c',
              'src/services/codeplug.c', 'src/ui/codeplug_text.c', 'src/ui/text/text.c', 'src/ui/text/text_en.c',
              'src/services/extra_options.c', 'src/services/dmr_sms.c', 'src/services/dmr_data.c', 'src/services/crc.c',
-             'src/services/radio_tx_check.c',
+             'src/services/radio_tx_check.c', 'src/services/tones.c',
              'tests/lib/c/flash_window.c', 'tests/lib/c/critical_none.c'),
     includes=('tests/cable', 'tests/lib/c', 'src/app', 'src/services', 'src/ui', 'src/ui/text', 'src/ui/widgets',
               'src/graphics', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/freertos/include',

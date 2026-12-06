@@ -55,6 +55,8 @@ bool trx_locked(void) { return rf_locked; }
 void trx_set_fm(uint8_t rx_volume) { ev("trx_set_fm(%u)", rx_volume); }
 void trx_set_dmr(void) { ev("trx_set_dmr"); }
 void trx_set_demod(trx_demod_t demod) { ev("trx_set_demod(%d)", (int)demod); }
+void trx_am_gain_reset(void) {}
+uint8_t trx_am_gain_step(void) { return 0; }
 void trx_set_frequency(uint32_t frequency, bool wide) { ev("trx_set_frequency(%u,%d)", (unsigned)frequency, wide); }
 void trx_tune(uint32_t frequency) { ev("trx_tune(%u)", (unsigned)frequency); }
 void trx_receive(bool wide) { ev("trx_receive(%d)", wide); }

@@ -526,6 +526,10 @@ static bool go_to_selected(void *arg)
 
 static void select_path(int i)
 {
+    // read first: from the VFO the channel screen replaces it and shows this screen again, whose enter() reloads kept
+    bool sql_kept = (path_ref(i) > 0) && (kept[i].ref == path_ref(i));
+    uint8_t sql = kept[i].sql;
+
     if (i == selected()) {
         return;
     }
@@ -536,9 +540,9 @@ static void select_path(int i)
     if (state == STATE_HANG) {
         state = STATE_WATCHING; // the hang after the other path's signal or our transmission ended
     }
-    if (ui_under(go_to_selected, NULL, keep)) {
-        if ((path_ref(i) > 0) && (kept[i].ref == path_ref(i)) && !vfo_screen_is_home()) {
-            channel_screen_set_squelch(kept[i].sql); // the home screen on that channel again, with its squelch
+    if (ui_under(go_to_selected, NULL, keep) || (ui_top_screen() == &dual_watch_screen)) {
+        if (sql_kept && !vfo_screen_is_home()) {
+            channel_screen_set_squelch(sql); // the home screen on that channel again, with its squelch
         }
         resume();
     }

@@ -12,6 +12,7 @@ extern uint32_t flashsim_erased_from, flashsim_erased_to; // the erased sectors'
 extern int flashsim_ops_left; // erases and page programs until the power goes; -1: no cut
 
 extern bool flashsim_busy; // status remains busy, so the driver reports a timeout
+extern void *flashsim_task; // xTaskGetCurrentTaskHandle(): the running task, as the test sets it (NULL at first)
 
 void flashsim_reset(void); // all 0xFF, counters zeroed, no cut
 void flashsim_reset_counters(void); // the counters and the erased span only, the memory kept

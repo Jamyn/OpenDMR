@@ -363,6 +363,49 @@ static void lh_clear(void)
     check("back", ui_top_screen() == &fake_home);
 }
 
+// The list's change as the UI task takes it: its data event to the screen on top, before any key queued after it
+static void heard(void)
+{
+    ui_event_t ev = {.type = UI_EVENT_DATA};
+
+    if (ui_unit_data_posted(&ev.what)) {
+        beep = ui_unit_event(&ev);
+    }
+}
+
+// A call moves its caller to the top (audit C-28): the highlight stays on the caller selected and green takes that
+// one, not whoever the call put at the highlighted place before the screen was drawn again
+static void lh_follows_caller(void)
+{
+    for (int i = 0; i < 6; i++) {
+        last_heard_add(3100000 + (uint32_t)i, 100 + (uint32_t)i, 0, NULL); // 3100005 newest
+    }
+    heard();
+    ui_push(&last_heard_screen, NULL);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN); // 3/6: 3100003 on TG 103
+    last_heard_add(3109999, 999, 0, NULL);
+    heard();
+    screen();
+    check("a new caller: the highlight stays on its caller", screen_has("4/7"));
+    tap(UI_KEY_GREEN);
+    check_int("a new caller: green takes the caller selected", (long)fake_tx_id, 103);
+
+    ui_push(&last_heard_screen, NULL);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN); // 3/7: 3100004 on TG 104
+    last_heard_add(3100004, 777, 1, NULL); // it calls again, on TG 777: to the top
+    heard();
+    tap(UI_KEY_GREEN);
+    check_int("it called again: green takes it, on its new talk group", (long)fake_tx_id, 777);
+
+    ui_push(&last_heard_screen, NULL); // the top one: 3100004
+    last_heard_add(3108888, 888, 0, NULL);
+    heard();
+    tap(UI_KEY_GREEN);
+    check_int("the top one selected: green takes it, not the new caller", (long)fake_tx_id, 777);
+}
+
 const scenario_t keys_heard_scenarios[] = {
     {"ks_capture", ks_capture},
     {"ks_refused", ks_refused},
@@ -374,5 +417,6 @@ const scenario_t keys_heard_scenarios[] = {
     {"lh_rows", lh_rows},
     {"lh_moves_and_tx", lh_moves_and_tx},
     {"lh_clear", lh_clear},
+    {"lh_follows_caller", lh_follows_caller},
     {NULL, NULL},
 };

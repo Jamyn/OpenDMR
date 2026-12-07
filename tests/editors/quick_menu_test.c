@@ -305,6 +305,28 @@ static void talkaround_simplex(void)
     tap(UI_KEY_RED);
 }
 
+// Talkaround is for the channel it was turned on for (audit C-28): the channel screen asks quick_menu_talkaround() for
+// each channel it puts on the radio. The main firmware turns it off with a channel change and a scan (OpenDM32
+// uiChannelMode.c), so another repeater channel is not worked direct on its output
+static void talkaround_channel(void)
+{
+    open_channel_menu(2);
+    go(C_TALKAROUND);
+    tap(UI_KEY_RIGHT);
+    press(UI_KEY_GREEN);
+    release(UI_KEY_GREEN);
+    check("channel 2: talkaround on", quick_menu_talkaround());
+    home_channel(3); // another repeater channel
+    check("another channel: talkaround off", !quick_menu_talkaround());
+    open_channel_menu(3);
+    go(C_TALKAROUND);
+    check_str("another channel's menu: talkaround off", row_value(), text(TEXT_OFF));
+    tap(UI_KEY_RED); // Cancel
+    check("cancel there: still off", !quick_menu_talkaround());
+    home_channel(2);
+    check("back on channel 2: still off", !quick_menu_talkaround());
+}
+
 static void lockout_states(void)
 {
     open_channel_menu(2);
@@ -578,6 +600,7 @@ const scenario_t quick_menu_scenarios[] = {
     {"qm_ok", ok_keeps},
     {"qm_dmr_filter", dmr_filter_limits},
     {"qm_simplex", talkaround_simplex},
+    {"qm_talkaround_channel", talkaround_channel},
     {"qm_lockout", lockout_states},
     {"qm_details", details_row},
     {"qm_channel_to_vfo", channel_to_vfo},

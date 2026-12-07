@@ -75,6 +75,11 @@ QUICK_MENU_BUGS = (
                                   'LEFT / RIGHT (not in the before struct), and leave() saves them',
           'cancel: the scan low limit back: is 0, expected 14400000',
           'cancel: the scan high limit back: is 14500000, expected 0'),
+    fault('qm_talkaround_channel', 'quick_menu.c: talkaround is one flag for every channel, so after it is turned on '
+                                   'for one repeater channel the next one transmits direct on its output too '
+                                   '(audit C-28)',
+          'another channel: talkaround off', "another channel's menu: talkaround off", 'cancel there: still off',
+          'back on channel 2: still off'),
 )
 
 
@@ -89,6 +94,11 @@ NUMBER_ENTRY_BUGS = (
     fault('ne_ysf_room_ptt_locked', 'number_entry.c send_ysf_room(): the YSF room command (DTMF data) is sent with '
                                     'the PTT locked (audit C-26)',
           'PTT locked: the room command not sent', 'PTT locked: the lock notice'),
+    fault('ne_knob_codes', 'number_entry.c handle(): the knob reaches step() before the type is checked, so it steps '
+                           'the all call to TG 16777214 and a DTMF code or YSF room command as the number strtoul() '
+                           'reads from it (audit C-28)',
+          'all call: the knob changes nothing', 'all call: still the all call', 'DTMF: the knob changes nothing',
+          'DTMF: the code sent as typed', 'YSF room: the knob changes nothing'),
 )
 
 
@@ -151,6 +161,12 @@ KEYS_HEARD_BUGS = (
     fault('ks_refused_side_beep', 'key_settings.c capture(): a side key held alone is refused on its long release, '
                                   'where ui.c plays no key beep: its ui_key_beep(SOUND_ERROR) is heard on the next key',
           'SK1 held alone: the error then, not on the next key'),
+    fault('lh_follows_caller', 'last_heard_screen.c handle(): the selection is an index into a list each call '
+                               'reorders, so a key queued after a call takes whoever the call put at that index '
+                               '(audit C-28)',
+          'a new caller: the highlight stays on its caller', 'a new caller: green takes the caller selected',
+          'it called again: green takes it, on its new talk group',
+          'the top one selected: green takes it, not the new caller'),
 )
 
 

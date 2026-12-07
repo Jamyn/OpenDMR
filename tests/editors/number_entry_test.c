@@ -397,6 +397,34 @@ static void ysf_room_ptt_locked(void)
                                              (ui_unit_notice_says() == TEXT_PTT));
 }
 
+// The knob steps a number as UP / DOWN do, never the all call or a code (audit C-28): one click left the all call a
+// group call to TG 16777214, and a DTMF code or YSF room command the number strtoul() read from it, plus one
+static void knob_codes(void)
+{
+    open_entry(NUMBER_ENTRY_TX_TARGET);
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_HASH);
+    rotary(-1);
+    check_str("all call: the knob changes nothing", digits(), "16777215");
+    ok();
+    check("all call: still the all call", (fake_tx_id == 16777215) && !fake_tx_private);
+
+    open_entry(NUMBER_ENTRY_DTMF);
+    type("12*3");
+    rotary(1);
+    check("DTMF: the knob changes nothing", (screen(), screen_has("12*3")));
+    ok();
+    check("DTMF: the code sent as typed", (fake_dtmf_sends == 1) && (fake_dtmf[0] == 1) && (fake_dtmf[1] == 2) &&
+                                              (fake_dtmf[2] == 14) && (fake_dtmf[3] == 3) && (fake_dtmf[4] == 0xFF));
+
+    open_entry(NUMBER_ENTRY_YSF_ROOM);
+    type("12345");
+    rotary(1);
+    check("YSF room: the knob changes nothing", (screen(), screen_has("#12345")));
+    tap(UI_KEY_RED);
+    check_int("YSF room: back, not sent", fake_ysf_sends, 0);
+}
+
 const scenario_t number_entry_scenarios[] = {
     {"ne_tg", talk_group},
     {"ne_pc", private_call},
@@ -411,5 +439,6 @@ const scenario_t number_entry_scenarios[] = {
     {"ne_dgid", dgid},
     {"ne_ysf_room", ysf_room},
     {"ne_ysf_room_ptt_locked", ysf_room_ptt_locked},
+    {"ne_knob_codes", knob_codes},
     {NULL, NULL},
 };

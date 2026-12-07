@@ -160,6 +160,9 @@ static void input_task(void *arg)
         if (power_off_pending() || auto_off) {
             settings_save_if_changed();
             power_off_save_all();
+            // Last, after the flash waits (the UI task may key it then): with the knob on the power stays on and the
+            // UI task never runs again to end a transmission. The radio task (above this one) ends it
+            radio_transmit(false);
             power_off();
         }
 

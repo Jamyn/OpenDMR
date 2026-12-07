@@ -36,6 +36,7 @@
 // itself, so it works even if the tasks are stalled.
 void power_check_1ms(void);
 bool power_off_pending(void);
+void power_off_request(void); // the cable's "power off": the input task saves and switches off as for the knob
 void power_off(void); // cuts the power: doesn't return
 
 // Saved before the power goes (the input task, after the settings): a screen keeping its own data registers it

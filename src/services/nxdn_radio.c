@@ -262,6 +262,8 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
             }
             return;
         }
+    } else if (!call.active && (tx_ran != 0)) {
+        return; // its RAN unknown: no call begun on it (a FACCH1 VCALL of another RAN)
     }
     if (ignored && !call.active) { // a call not for us: its frames ignored until a VCALL for us comes
         uint8_t msg[9];

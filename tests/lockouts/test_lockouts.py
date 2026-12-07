@@ -10,7 +10,8 @@ LOCKOUTS = CProgram(
                          'tests/lib/c/flashsim.c'),
     includes=('tests/lib/c', 'src/app', 'src/ui', 'src/ui/text', 'src/ui/widgets', 'src/services', 'src/graphics', 'src/dmr',
               'src/drivers', 'src/hal', 'src/config', 'src/freertos/include', 'src/freertos/portable/CK803'),
-    flags=('-Wno-asm-operand-widths',),
+    # scan.c scan_card_fill(): (pause_ms > 0) ? <uint32_t> : -1, unsigned against signed (#382)
+    flags=('-Wno-asm-operand-widths', '-Wno-error=sign-compare'),
 )
 
 

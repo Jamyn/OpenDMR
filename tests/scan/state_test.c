@@ -12,6 +12,7 @@
 #include "scan.h"
 #include "settings.h"
 #include "systime.h"
+#include "text.h"
 
 settings_t settings;
 static uint32_t now, timer;
@@ -36,6 +37,16 @@ bool m17_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 uint8_t radio_scan_peak(uint16_t *count) { *count = samples; return peak; }
+// The scan card's texts (#382, scan_card_fill()): each by its number, "#n"
+const char *text(text_id_t id)
+{
+    static char names[4][8];
+    static int next;
+    char *name = names[next++ % 4];
+
+    snprintf(name, sizeof(names[0]), "#%d", (int)id);
+    return name;
+}
 
 static void check(const char *what, bool ok)
 {

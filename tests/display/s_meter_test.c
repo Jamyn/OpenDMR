@@ -62,6 +62,19 @@ void paint_meter_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lit, in
     bar_lit = lit;
     bar_over_x = (over == THEME_COLOUR_TX) ? over_x : -1; // past S9 in the transmit colour
 }
+// Display options' Classic style (#389): the scale in segments, one paint_fill() each (#386: S1 - S9 in the receive
+// colour, over S9 in the transmit colour, the rest unlit)
+static bool classic;
+static int segments, segments_rx, segments_tx, segments_off;
+bool widgets_classic(void) { return classic; }
+void paint_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t colour, int32_t alpha)
+{
+    (void)x, (void)y, (void)w, (void)h, (void)alpha;
+    segments++;
+    segments_rx += colour == THEME_COLOUR_RX;
+    segments_tx += colour == THEME_COLOUR_TX;
+    segments_off += colour == THEME_COLOUR_OFF;
+}
 void paint_meter_column(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lit, int32_t unlit_alpha, int32_t over_h,
                         uint16_t over)
 {
@@ -155,6 +168,17 @@ static void rendering(void)
     drawn(&m, false);
     expect("a window on its last row: all drawn", -53, (background == 1) && (bars == 1) && (scale_labels == 7), 1);
     window_top = 0;
+
+    // Classic: 13 segments instead of the bar, lit to the reading in two colours
+    classic = true;
+    segments = segments_rx = segments_tx = segments_off = 0;
+    drawn(&m, false);
+    expect("classic: no bar", -53, bars, 0);
+    expect("classic: 13 segments", -53, segments, STEPS);
+    expect("classic S9 + 20 dB: S1 - S9 in the receive colour", -53, segments_rx, 9);
+    expect("classic S9 + 20 dB: +10, +20 in the transmit colour", -53, segments_tx, 2);
+    expect("classic S9 + 20 dB: the rest unlit", -53, segments_off, STEPS - 11);
+    classic = false;
 }
 
 int main(void)

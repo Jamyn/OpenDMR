@@ -14,6 +14,7 @@ unsigned flashsim_erases, flashsim_pages;
 uint32_t flashsim_erased_from = FLASH_SIZE, flashsim_erased_to;
 int flashsim_ops_left = -1;
 bool flashsim_busy;
+int flashsim_busy_reads, flashsim_erase_busy_reads;
 void *flashsim_task;
 static uint8_t command;
 static uint32_t address;
@@ -32,6 +33,7 @@ void flashsim_reset(void)
     flashsim_reset_counters();
     flashsim_ops_left = -1;
     flashsim_busy = false;
+    flashsim_busy_reads = flashsim_erase_busy_reads = 0;
     command = 0;
     address = 0;
     enabled = false;
@@ -55,8 +57,13 @@ void gpio_input(uint32_t pin) { (void)pin; }
 void delay_us(uint32_t us) { (void)us; }
 void spi0_init(void) {}
 
+#define IGNORED 0xEE // a command the busy chip did not take
+
 void spi0_write(const uint8_t *data, uint32_t size)
 {
+    if (command == IGNORED) {
+        return;
+    }
     if (command == 0x02) { // page program
         // 1 to 256 bytes from any address; past the page's end the chip wraps to its start (25Q128 datasheet)
         assert(enabled && (size > 0) && (size <= FLASH_PAGE_SIZE));
@@ -72,6 +79,10 @@ void spi0_write(const uint8_t *data, uint32_t size)
     }
     assert(command == 0);
     command = data[0];
+    if ((flashsim_busy_reads > 0) && (command != 0x05)) {
+        command = IGNORED;
+        return;
+    }
     if (size == 4) {
         address = ((uint32_t)data[1] << 16) | ((uint32_t)data[2] << 8) | data[3];
     }
@@ -83,6 +94,7 @@ void spi0_write(const uint8_t *data, uint32_t size)
         if (powered()) {
             memset(flashsim_memory + address, 0xFF, FLASH_SECTOR_SIZE);
             flashsim_erases++;
+            flashsim_busy_reads = flashsim_erase_busy_reads;
             flashsim_erased_from = (address < flashsim_erased_from) ? address : flashsim_erased_from;
             flashsim_erased_to = (address + FLASH_SECTOR_SIZE > flashsim_erased_to) ? address + FLASH_SECTOR_SIZE
                                                                                    : flashsim_erased_to;
@@ -95,7 +107,14 @@ void spi0_read(uint8_t *data, uint32_t size)
 {
     if (command == 0x05) { // status register
         assert(size == 1);
-        data[0] = flashsim_busy ? 1 : 0;
+        data[0] = (flashsim_busy || (flashsim_busy_reads > 0)) ? 1 : 0;
+        if (flashsim_busy_reads > 0) {
+            flashsim_busy_reads--;
+        }
+        return;
+    }
+    if (command == IGNORED) {
+        memset(data, 0xFF, size);
         return;
     }
     if (command == 0x9F) { // JEDEC ID: Winbond 25Q128

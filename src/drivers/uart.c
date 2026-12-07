@@ -202,8 +202,20 @@ void uart0_set_divisor(uint32_t divisor)
     for (int i = 0; (i < 100000) && (UART_USR(UART0_BASE) & 0x01); i++) {
         // busy
     }
-    UART_LCR(UART0_BASE) |= (1 << 7);
-    UART_DLL(UART0_BASE) = divisor & 0xff;
-    UART_DLH(UART0_BASE) = (divisor >> 8) & 0xff;
-    UART_LCR(UART0_BASE) &= ~(1 << 7);
+    // With the latch set, offset 0 is DLL: the receive interrupt can't take a byte and would loop for ever. LCR doesn't
+    // change while a byte comes in or waits in the receive FIFO: that FIFO reset, tried again until the latch is clear
+    taskENTER_CRITICAL();
+    for (int i = 0; i < 10000; i++) {
+        UART_FCR(UART0_BASE) = (0x01 << 6) | (0x02 << 4) | 0x03; // as setup(), the receive FIFO reset
+        UART_LCR(UART0_BASE) |= (1 << 7);
+        if (UART_LCR(UART0_BASE) & (1 << 7)) { // else DLL and DLH would be THR and IER
+            UART_DLL(UART0_BASE) = divisor & 0xff;
+            UART_DLH(UART0_BASE) = (divisor >> 8) & 0xff;
+            UART_LCR(UART0_BASE) &= ~(1 << 7);
+            if ((UART_LCR(UART0_BASE) & (1 << 7)) == 0) {
+                break;
+            }
+        }
+    }
+    taskEXIT_CRITICAL();
 }

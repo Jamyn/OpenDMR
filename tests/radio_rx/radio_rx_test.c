@@ -964,6 +964,24 @@ static void digital_signal(void)
     check(!radio_channel_busy(), "FM channel busy from a digital reading");
 }
 
+// 25 days (over 2^31 ticks) on one FM channel, no retune and no power saving cycle (eco_tick() is a fake): the
+// squelch still opens
+static void squelch_uptime(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&c);
+    passes(4); // past the settling after the tune
+    expect_squelch("closed on the quiet channel", false, false);
+    now += 2160000000u;
+    air_noise = 0;
+    passes(1);
+    expect_squelch("a carrier after 25 days on the channel", true, true);
+}
+
 // A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel())
 static void digital_retune(void)
 {
@@ -1470,7 +1488,7 @@ int main(int argc, char **argv)
         {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
         {"monitor", monitor},
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
-        {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
+        {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"squelch_uptime", squelch_uptime}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
         {"data", data},
     };

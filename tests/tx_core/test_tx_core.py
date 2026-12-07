@@ -26,6 +26,9 @@ BUGS = (
     fault('vox_release_refused', "radio_vox.c vox_post(): the VOX's release refused by the full UI queue (ui_post() "
           "does not wait) is never posted again, and the transmit screen ends the transmission only on it (audit C-25)",
           'the refused VOX release posted again'),
+    fault('vox_late_start', "radio_vox.c vox_setup(): vox_next_ms (0 at start) is not set when the VOX goes on, so "
+          "after 24.86 days of uptime (now - vox_next_ms >= 2^31) no sample is ever taken (audit C-08)",
+          'not keyed when first on after 24.86 days of uptime'),
 )
 
 

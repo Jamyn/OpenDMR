@@ -185,6 +185,27 @@ static void clock_behavior(void)
           datetime_set(leap_utc) && rtc_seconds == leap_utc && datetime_now() == leap_utc);
 }
 
+// 50 days without a time source, the clock read each second as the input task does: it counts on through the 1 ms
+// timer's 2^32 wrap (49.7 days after the start)
+static void clock_uptime(void)
+{
+    rtc_ok = true;
+    rtc_seconds = 1735689600u; // 2025-01-01 00:00:00 UTC
+    now = 1000;
+    datetime_init();
+
+    uint32_t last = datetime_now();
+    bool steady = (last == 1735689600u);
+
+    for (uint32_t s = 0; s < 50u * 86400u; s++) {
+        now += 1000;
+        uint32_t t = datetime_now();
+        steady = steady && (t == last + 1);
+        last = t;
+    }
+    check("the clock counts on through 49.7 days of uptime", steady && (last == 1735689600u + 50u * 86400u));
+}
+
 static void voice_trigger(void)
 {
     vox_reset(2 * VOX_SAMPLE_MS);
@@ -314,13 +335,15 @@ bool dmr_ids_lookup_for(uint8_t mode)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
+    if ((argc < 2) || (argc > 3)) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         return 2;
     }
     if (strcmp(argv[1], "position") == 0) {
         coordinates();
     } else if (strcmp(argv[1], "clock") == 0) {
         clock_behavior();
+    } else if (strcmp(argv[1], "clock_uptime") == 0) {
+        clock_uptime();
     } else if (strcmp(argv[1], "vox") == 0) {
         voice_trigger();
     } else if (strcmp(argv[1], "hash") == 0) {
@@ -332,5 +355,6 @@ int main(int argc, char **argv)
     } else {
         return 2;
     }
+    printf("END %d\n", failures);
     return failures != 0;
 }

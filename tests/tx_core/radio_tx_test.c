@@ -1132,6 +1132,21 @@ static void vox_release_ptt_held(void)
     vox_loop = false;
 }
 
+// First switched on after 24.86 days (2^31 ms) of uptime: its sample clock starts then, not from 0 (radio_vox.c)
+static void vox_late_start(void)
+{
+    codeplug_channel_t c;
+
+    now = 0x80000000u + 100000u;
+    boot();
+    vox_channel(&c, FLAG4_VOX);
+    vox_adc = LOUD;
+    tune(&c);
+    check(vox_running(), "the VOX not on for a VOX channel");
+    vox_samples(12, LOUD);
+    check(vox_presses == 1, "not keyed when first on after 24.86 days of uptime");
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1142,7 +1157,7 @@ int main(int argc, char **argv)
         {"signal", tx_tones_asked},   {"dmr_tx", dmr_tx},   {"digital_tx", digital_tx}, {"refused", refused},
         {"beacon", beacon},   {"data", data},       {"vox_keying", vox_keying}, {"vox_off", vox_off},
         {"vox_holds", vox_holds}, {"vox_release_refused", vox_release_refused},
-        {"vox_release_ptt_held", vox_release_ptt_held},
+        {"vox_release_ptt_held", vox_release_ptt_held}, {"vox_late_start", vox_late_start},
     };
 
     if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)

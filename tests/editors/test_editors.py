@@ -166,6 +166,13 @@ SMS_BUGS = (
                                      'not the 140 characters sms.c sends, so three quick texts make a message that '
                                      'can never be sent (it says a DMR or M17 channel is needed)',
           'three quick texts of 60: no more than 140 characters', 'what is written can be sent'),
+    fault('sms_read_over_edited_list', "ui.c ui_home() calls leave() of the top level only, and list.c leave() keeps a "
+                                       "list's changes not confirmed while it is covered: a settings list left by home "
+                                       "from the reader opened over it keeps its snapshot (config_snapshot.c), so the "
+                                       "next list saves without OK / Cancel and the power off puts the old settings "
+                                       "back over the confirmed ones",
+          'home: the change not confirmed put back, as Cancel', "the next list's change: OK asked", 'OK: home',
+          'power off: key long as confirmed'),
 )
 
 

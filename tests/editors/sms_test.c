@@ -14,6 +14,11 @@
 #include "datetime.h"
 #include "widgets.h"
 #include "tx_target.h"
+#include "config_snapshot.h"
+#include "flash_window.h"
+#include "list_screen.h"
+#include "options.h"
+#include "settings.h"
 
 static sms_t message(uint8_t mode, uint32_t src, uint32_t dst, bool group, const char *peer, const char *body)
 {
@@ -665,8 +670,63 @@ static void sms_notice_read(void)
     check_int("Back: where it was", ui_unit_depth(), depth);
 }
 
+// DOWN on the list on top until its row named label is selected
+static bool list_go(text_id_t label)
+{
+    char described[256];
+
+    for (int i = 0; i < 32; i++) {
+        if (ui_list_describe(described, sizeof(described)) &&
+            (strcmp(described_field(described, "row"), text(label)) == 0)) {
+            return true;
+        }
+        tap(UI_KEY_DOWN);
+    }
+    return false;
+}
+
+// A settings list with a change not confirmed (OK / Cancel), the notice's Read over it, then home from the reader
+// (the right key held): the change goes, as Cancel; the next list asks OK / Cancel again, and the power off puts
+// back nothing confirmed since
+static void sms_read_over_edited_list(void)
+{
+    fake_sms_reset();
+    sms_t new = message(SMS_MODE_DMR, 3021234, 1234, false, "", "just in");
+    fake_sms_add(SMS_INBOX, &new);
+    sms_screen_init();
+    config_snapshot_init();
+    settings.mic_gain_dmr = 16;
+    settings.keypad_timer_long = 10;
+
+    ui_push(&list_screen, (void *)&sound_options);
+    check("the sound options: DMR mic gain", list_go(TEXT_DMR_MIC_GAIN));
+    tap(UI_KEY_RIGHT);
+    check("a change not confirmed", settings.mic_gain_dmr != 16);
+    ui_notify_text(TEXT_SMS_NEW, "VA3XYZ Jo", UI_NOTICE_MAIL, 8000);
+    tap(UI_KEY_GREEN);
+    screen();
+    check_str("Read: the reader over the list", screen_title(), "VA3XYZ Jo");
+    hold(UI_KEY_RED);
+    check("the right key held: home", ui_top_screen() == &fake_home);
+    check_int("home: the change not confirmed put back, as Cancel", settings.mic_gain_dmr, 16);
+
+    ui_push(&list_screen, (void *)&general_options);
+    check("the general options: key long", list_go(TEXT_KEY_LONG));
+    tap(UI_KEY_RIGHT);
+    screen();
+    check_str("the next list's change: OK asked", soft_left(), text(TEXT_UI_OK));
+    tap(UI_KEY_GREEN);
+    check("OK: home", ui_top_screen() == &fake_home);
+    int changed = settings.keypad_timer_long;
+    check("OK: key long changed", changed != 10);
+    fw_power_off();
+    check_int("power off: key long as confirmed", settings.keypad_timer_long, changed);
+    check_int("power off: DMR mic gain as before", settings.mic_gain_dmr, 16);
+}
+
 const scenario_t sms_scenarios[] = {
     {"sms_notice_read", sms_notice_read},
+    {"sms_read_over_edited_list", sms_read_over_edited_list},
     {"sms_resend_own_mode", sms_resend_own_mode},
     {"sms_resend_refused_why", sms_resend_refused_why},
     {"sms_send_refused_why", sms_send_refused_why},

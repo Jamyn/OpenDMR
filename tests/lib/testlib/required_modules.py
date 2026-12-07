@@ -85,6 +85,8 @@ REQUIRED = {
         'DMR in software: 4FSK demodulation and sync, calls and data received and transmitted, timeouts',
     'tests/hotspot/test_hotspot.py':
         'the MMDVM hotspot protocol: replies, NAKs, band checks, CW ID, network and received DMR calls, timeout',
+    'tests/input/test_input.py':
+        'the keys: press, long press, repeats and release; a release the full UI queue refused posted again (C-25)',
     'tests/tx_core/test_tx_core.py':
         'PTT key-up/key-down order, back to RX in every mode, refused TX never starts, power, FM tones, VOX',
     'tests/tx_core/test_codeplug_more.py':

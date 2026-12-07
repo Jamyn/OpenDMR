@@ -113,13 +113,20 @@ void factory_cal_pa_drive(uint32_t frequency, uint16_t drive[FACTORY_CAL_LEVELS]
 void leds_green(bool on) { ev("leds_green(%d)", on); }
 void leds_red(bool on) { ev("leds_red(%d)", on); }
 
-// The UI: the VOX's PTT, and (vox_loop) the UI's answer to it, as the transmit screen does
+// The UI: the VOX's PTT, and (vox_loop) the UI's answer to it, as the transmit screen does; ui_refuse PTT events
+// refused as by ui.c's full queue
 static bool vox_loop;
-static int vox_presses, vox_releases;
+static int vox_presses, vox_releases, ui_refuse, ui_refused;
 bool ui_post(const ui_event_t *e)
 {
     if ((e->type == UI_EVENT_KEY_PRESS || e->type == UI_EVENT_KEY_RELEASE) && (e->key == UI_KEY_PTT)) {
         bool press = (e->type == UI_EVENT_KEY_PRESS);
+
+        if (ui_refuse > 0) {
+            ui_refuse--;
+            ui_refused++;
+            return false;
+        }
 
         check(e->what == UI_KEY_FROM_VOX, "a PTT event posted without UI_KEY_FROM_VOX");
         ev(press ? "vox_press" : "vox_release");
@@ -1074,6 +1081,56 @@ static void vox_holds(void)
     check(vox_presses == 6, "not keyed after the received signal");
 }
 
+// Audit C-25: the VOX's release refused by the UI's full queue (ui_post() does not wait). The transmit screen ends
+// the transmission only on that release (app/tx_screen.c handle()): it is posted again on the next pass.
+static void vox_release_refused(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    vox_loop = true;
+    vox_channel(&c, FLAG4_VOX);
+    tune(&c);
+    vox_samples(12, LOUD);
+    passes(1);
+    check(vox_presses == 1 && radio_is_transmitting(), "not transmitting by VOX");
+    ui_refuse = 1;
+    vox_samples(20, QUIET); // released after its 1 s hang: refused
+    passes(1);
+    check(ui_refused == 1, "the VOX's release not refused");
+    check(vox_releases == 1 && !radio_is_transmitting() && state_is("rx"), "the refused VOX release posted again");
+    vox_loop = false;
+}
+
+// A refused VOX release, then the PTT pressed before it went through: not posted, the PTT's own release ends the
+// transmission (as a key while keyed: vox_check())
+static void vox_release_ptt_held(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    vox_loop = true;
+    vox_channel(&c, FLAG4_VOX);
+    tune(&c);
+    vox_samples(12, LOUD);
+    passes(1);
+    check(vox_presses == 1 && radio_is_transmitting(), "not transmitting by VOX");
+    ui_refuse = 1;
+    vox_adc = QUIET;
+    while (ui_refused == 0 && radio_is_transmitting() && vox_releases == 0) {
+        passes(1);
+    }
+    check(ui_refused == 1, "the VOX's release not refused");
+    radio_vox_key(true); // the PTT pressed (input.c)
+    vox_samples(20, QUIET);
+    check(vox_releases == 0 && radio_is_transmitting(), "the VOX's release posted with the PTT held");
+    radio_vox_key(false); // its release: the transmit screen ends the transmission
+    radio_transmit(false);
+    vox_samples(20, QUIET);
+    check(vox_releases == 0 && !radio_is_transmitting(), "the VOX's release posted after the PTT's");
+    vox_loop = false;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1083,10 +1140,11 @@ int main(int argc, char **argv)
         {"power", power},     {"fm_tx", fm_tx},     {"fm_tones", fm_tones},     {"mdc", mdc},
         {"signal", tx_tones_asked},   {"dmr_tx", dmr_tx},   {"digital_tx", digital_tx}, {"refused", refused},
         {"beacon", beacon},   {"data", data},       {"vox_keying", vox_keying}, {"vox_off", vox_off},
-        {"vox_holds", vox_holds},
+        {"vox_holds", vox_holds}, {"vox_release_refused", vox_release_refused},
+        {"vox_release_ptt_held", vox_release_ptt_held},
     };
 
-    if (argc != 2) {
+    if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
         printf("usage: %s <scenario>\n", argv[0]);
         return 2;
     }
@@ -1094,6 +1152,7 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             scenarios[i].run();
             log_reset();
+            printf("END %d\n", failures);
             return failures ? 1 : 0;
         }
     }

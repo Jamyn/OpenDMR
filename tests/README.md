@@ -26,7 +26,8 @@ One folder per area of the radio a user would name. A new folder is added when i
 | `lockouts/` | scan lockouts from the quick menu and the lockout list, saved VFO lockouts across a restart; P25 talk groups locked out of trunk following (the lists, a write that fails, * on a call followed, the rows, what a restart loads) |
 | `radio/` | the radio task's state machine; transmit eligibility, refusal reasons and configured band limits; the APRS beacon: what is refused, its own frequency tuned and the channel back, the AFSK tones and timing |
 | `radio_rx/` | the radio task's receive side and API: squelch, CTCSS/DCS, the monitor (#313), channel set up per mode, digital signal, beeps, scanning, PTT, beacon and data through the task |
-| `tx_core/` | the transmit side and VOX through the radio task; codeplug writes confined to their record; DMR layer 2 error limits and layout; the MDC1200 packet decoded back |
+| `input/` | the keys as the input task reads them (`input.c`): press, long press, repeats, release, the side buttons as modifiers; a release the UI's full queue refused posted again before the key's next press (known faults: lost, the PTT's kept the radio transmitting) |
+| `tx_core/` | the transmit side and VOX through the radio task (known fault: a VOX release the UI's full queue refused never posted again); codeplug writes confined to their record; DMR layer 2 error limits and layout; the MDC1200 packet decoded back |
 | `messaging/` | text messages kept in flash (reload, full box, delete, send, acknowledgement), DMR text messages against captured radios, and DMR ID database lookups in every format |
 | `dmr/` | DMR: a channel's own DMR ID when transmitting; the Voice LC header and terminator as whole bursts (`make_lc_vectors.py` makes their vectors) |
 | `dmr_call/` | DMR call layer: channel set-up, RX group and call filters, last heard, talker alias, GPS, receive beeps, interrupt routing |

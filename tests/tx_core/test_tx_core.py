@@ -5,6 +5,7 @@ keying, hang and holds. The chips and the other radio parts are fakes in tests/t
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run
 
 RADIO_TX = CProgram(
     'radio_tx',
@@ -20,9 +21,14 @@ RADIO_TX = CProgram(
 )
 
 SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',
-             'vox_keying', 'vox_off', 'vox_holds')
+             'vox_keying', 'vox_off', 'vox_holds', 'vox_release_ptt_held')
+BUGS = (
+    fault('vox_release_refused', "radio_vox.c vox_post(): the VOX's release refused by the full UI queue (ui_post() "
+          "does not wait) is never posted again, and the transmit screen ends the transmission only on it (audit C-25)",
+          'the refused VOX release posted again'),
+)
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_radio_tx(check_c, scenario):
-    check_c(RADIO_TX, args=(scenario,))
+@pytest.mark.parametrize('scenario,checks', plain(SCENARIOS) + list(BUGS))
+def test_radio_tx(check_c, scenario, checks):
+    run(check_c, RADIO_TX, scenario, checks)

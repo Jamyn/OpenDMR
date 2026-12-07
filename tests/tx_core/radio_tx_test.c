@@ -73,6 +73,7 @@ void trx_read_signal(uint8_t *signal, uint8_t *noise)
 void trx_set_tx_tone(uint16_t tone) { ev("trx_set_tx_tone(%u)", tone); }
 void trx_set_mic_gain(uint8_t gain) { ev("trx_set_mic_gain(%u)", gain); }
 void trx_transmit_prepare(void) { ev("trx_transmit_prepare"); }
+void trx_fm_tx_cal(uint8_t deviation) { ev("trx_fm_tx_cal(%u)", deviation); }
 void trx_transmit(bool wide) { ev("trx_transmit(%d)", wide); }
 void trx_tx_tone(uint16_t hz1, uint16_t hz2, uint8_t gain) { ev("trx_tx_tone(%u,%u,%u)", hz1, hz2, gain); }
 void trx_tx_tone_end(void) { ev("trx_tx_tone_end"); }
@@ -104,6 +105,8 @@ const factory_cal_t *factory_cal_get(void) { return &cal; }
 uint8_t factory_cal_analog_rx_volume(void) { return 13; }
 uint8_t factory_cal_rx_dac_gain(void) { return 51; }
 uint16_t factory_cal_mod_bias(uint32_t frequency) { return (uint16_t)(frequency / 100000); }
+// FM transmit deviation (#405): a byte from the frequency, MHz modulo 256, to tell one TX frequency's from another's
+uint8_t factory_cal_fm_deviation(uint32_t frequency) { return (uint8_t)(frequency / 100000); }
 void factory_cal_pa_drive(uint32_t frequency, uint16_t drive[FACTORY_CAL_LEVELS])
 {
     cal_frequency = frequency;
@@ -398,7 +401,8 @@ static void power(void)
     check(pa_drive(14652000) == expected_drive(tables[0], 0), "the channel's power 1 gives %d", pa_drive(14652000));
 }
 
-// FM: the transmitter keyed in order (the tone and frequency, then the PA switch of the band, then its drive), released
+// FM: the transmitter keyed in order (the tone and frequency, the deviation of the TX frequency after the FD6818 is
+// set up for it (#405), then the PA switch of the band, then its drive), released
 // in the reverse (the drive to 0 before the switches open) and back to the receive frequency
 static void fm_tx(void)
 {
@@ -419,8 +423,8 @@ static void fm_tx(void)
     char drive[32];
     snprintf(drive, sizeof(drive), "modem_pa_drive(%d)", expected_drive(cal_points, 5));
     ORDER("key-up", "gpio(35,0)", "leds_red(1)", "trx_set_tx_tone(885)", "trx_set_frequency(14700000,1)",
-          "gpio(22,0)", "gpio(24,0)", "trx_transmit_prepare", "trx_set_mic_gain(9)", "modem_fm_transmit(1,9)",
-          "gpio(2e,1)", "trx_transmit(1)", "gpio(37,1)", drive);
+          "gpio(22,0)", "gpio(24,0)", "trx_transmit_prepare", "trx_fm_tx_cal(147)", "trx_set_mic_gain(9)",
+          "modem_fm_transmit(1,9)", "gpio(2e,1)", "trx_transmit(1)", "gpio(37,1)", drive);
     check(!rs.speaker_open && radio_is_transmitting() && state_is("tx_voice"), "not transmitting with the squelch shut");
     check(pins[PIN_PA_UHF] == 0, "the UHF PA on for a VHF transmission");
     check(count("gpio(37,1)") == 1, "the PA switched on %d times", count("gpio(37,1)"));
@@ -667,6 +671,7 @@ static void dmr_tx(void)
         check(radio_is_transmitting() && state_is("tx_voice"), "case %u: DMR not transmitting", (unsigned)i);
         check(count_prefix("trx_transmit") == 0 && pins[PIN_PA_UHF] == 0 && pins[PIN_PA_VHF] == 0,
               "case %u: the FM transmitter keyed for DMR", (unsigned)i);
+        check(count_prefix("trx_fm_tx_cal") == 0, "case %u: the FM deviation set for DMR", (unsigned)i);
         dmr_tail = true;
         log_reset();
         radio_transmit(false);

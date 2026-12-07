@@ -300,8 +300,10 @@ static void on_dibit(void *ctx, int d)
         call_begin();
         if (rx.lsf_valid) {
             lsf();
-        } else if (!call.src[0] && (rx.lich_got & 4) && !m17_lsf_voice(rx.lich_lsf)) {
-            call.muted = true; // joined late: the LICH chunk with the TYPE (2) tells before all six are in
+        } else if (!call.src[0] && (rx.lich_got & 4)) {
+            // joined late: the LICH chunk with the TYPE (2) tells before all six are in; each one again (a misread one
+            // lifts at the next)
+            call.muted = !m17_lsf_voice(rx.lich_lsf);
         }
         if (call_streams++ < 3) {
             p25_ev_log(41, rx.fn); // a stream frame received (arg: its number), before its decoding

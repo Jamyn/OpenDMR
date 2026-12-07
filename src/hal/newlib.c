@@ -105,3 +105,34 @@ _ssize_t _write_r(struct _reent *r, int fd, const void *buffer, size_t length)
     r->_errno = EBADF;
     return -1;
 }
+
+// newlib's allocator replaced by one that always fails, as its own does here (_sbrk_r() above), without its 1 KB table
+// of free blocks in the RAM. The printf family links it for growable streams, which the firmware does not use.
+void *_malloc_r(struct _reent *r, size_t size)
+{
+    (void)size;
+    r->_errno = ENOMEM;
+    return NULL;
+}
+
+void *_calloc_r(struct _reent *r, size_t count, size_t size)
+{
+    (void)count;
+    (void)size;
+    r->_errno = ENOMEM;
+    return NULL;
+}
+
+void *_realloc_r(struct _reent *r, void *pointer, size_t size)
+{
+    (void)pointer;
+    (void)size;
+    r->_errno = ENOMEM;
+    return NULL;
+}
+
+void _free_r(struct _reent *r, void *pointer)
+{
+    (void)r;
+    (void)pointer; // never one of ours: none is ever given out
+}

@@ -41,22 +41,23 @@ TaskHandle_t xTaskCreateStatic(TaskFunction_t f, const char *const name, const c
 
 /* the task's clock after `samples` samples (their true count; clk_samples keeps its low 32 bits), every half's end
    seen on time, then a burst whose symbol 0 is `age_q4` (1/16 samples) older than the newest sample */
-static void one(uint64_t samples, uint32_t age_q4)
+static void one(uint64_t samples, int32_t age_q4)
 {
     clk_samples = (uint32_t)samples;
     clk_n = CLOCK_HALVES;
     for (int i = 0; i < CLOCK_HALVES; i++) {
         clk_off[i] = OFF;
     }
-    uint64_t burst_q4 = (samples << 4) - age_q4; // its true time
+    int64_t burst_q4 = (int64_t)(samples << 4) - age_q4; // its true time (before the start: negative)
     uint32_t at = (uint32_t)burst_q4;            // as dmr_demod.c gives it: (rebased << 4) + (t >> (Q - 4))
-    uint32_t want = OFF + (uint32_t)((burst_q4 * 125u + 125u * 16u) >> 4);
+    uint32_t want = OFF + (uint32_t)((uint64_t)(burst_q4 * 125 + 125 * 16) >> 4);
     uint32_t now = OFF + (uint32_t)(samples * 125u); // the newest sample's end
     uint32_t us = 0;
     check("the clock known", afrx_sample_us(at, &us));
     check("the time as the samples counted", us == want);
-    int32_t ahead = (int32_t)(us - now); // the burst is in the past: up to its age, at most one sample later
-    check("within its age before now", (ahead <= 125) && (ahead >= -(int32_t)(age_q4 * 125u / 16u) - 125));
+    int32_t ahead = (int32_t)(us - now); // the sample's end: its age before now, give or take a sample
+    int32_t age_us = age_q4 * 125 / 16;
+    check("within its age before now", (ahead <= 125 - age_us) && (ahead >= -age_us - 125));
 }
 
 #define WRAP (1ull << 28) // the burst time's wrap, in samples
@@ -65,7 +66,7 @@ static void one(uint64_t samples, uint32_t age_q4)
 static void clock_before_wrap(void)
 {
     for (uint64_t s = 4096; s < WRAP; s = s * 3 + 7) {
-        for (uint32_t age = 0; age < 2048u * 16u; age += 5003u) {
+        for (int32_t age = 0; age < 2048 * 16; age += 5003) {
             one(s, age);
         }
     }
@@ -85,9 +86,20 @@ static void clock_after_wrap(void)
     one((1ull << 32) + 4000u, 500u * 16u);
 }
 
+// a burst found just after the receiver's start (dmr_demod.c's t still negative: at near 2^32), and a time slightly
+// ahead of the newest sample (afrx.h allows 4.6 h either side)
+static void clock_edges(void)
+{
+    one(50u, 300 * 16);
+    one(5000u, -1);
+    one(WRAP + 5000u, -1);
+    one(WRAP + 5000u, -80 * 16);
+}
+
 static const scenario_t scenarios[] = {
     {"clock_before_wrap", clock_before_wrap},
     {"clock_after_wrap", clock_after_wrap},
+    {"clock_edges", clock_edges},
     {NULL, NULL},
 };
 

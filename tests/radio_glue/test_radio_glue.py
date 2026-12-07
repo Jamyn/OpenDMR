@@ -131,6 +131,9 @@ AFRX_CLOCK_BUGS = (
           "converted against a sample count that does not, it reads 805 s (13.4 min) ahead, and dmr_soft.c's repeater "
           "mode keys and waits that long (audit C-01)",
           'the time as the samples counted', 'within its age before now'),
+    fault('clock_edges', "afrx.c afrx_sample_us(): a burst found in the receiver's first ms (dmr_demod.c's t negative, "
+          "at near 2^32) and a time after the wrap a little ahead of the newest sample read 805 s off (audit C-01)",
+          'the time as the samples counted', 'within its age before now'),
 )
 
 

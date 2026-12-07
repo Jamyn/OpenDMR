@@ -123,6 +123,7 @@ void scan_moved(scan_t *scan, uint32_t dwell_ms)
     scan->dwell_ms = dwell_ms;
     scan->due_ms = scan->step_ms + dwell_ms;
     scan->waiting = false;
+    scan->star_held = false; // moved on with * still held (past STAR_HOLD_MS): its release locks out nothing
 }
 
 void scan_start(scan_t *scan, uint32_t dwell_ms, int direction)
@@ -225,7 +226,11 @@ bool scan_tick(scan_t *scan, scan_kind_t kind)
                 scan->stopped = true; // its card stays: UP / DOWN / the knob scan again
                 return false;
             }
-            scan->due_ms = now + (settings.scan_delay * 1000U);
+            uint32_t until = now + (settings.scan_delay * 1000U);
+
+            if (!scan->star_held || ((int32_t)(until - scan->due_ms) > 0)) { // * held: a delay never cuts its hold
+                scan->due_ms = until;
+            }
             scan->state = STATE_PAUSED;
         }
     }

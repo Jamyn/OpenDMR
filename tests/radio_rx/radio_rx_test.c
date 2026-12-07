@@ -994,6 +994,107 @@ static void digital_signal(void)
     check(!radio_channel_busy(), "FM channel busy from a digital reading");
 }
 
+// The noise floor under the digital busy check (radio_rx.c noise_floor(), #404): nothing taken for 500 ms after a tune,
+// then the first reading; down at once to a lower one; up 1 dB a second to readings between the floor and 8 dB over it,
+// never under a signal; taken again on another frequency only: after a pause in the readings (the power saving) the
+// floor kept, the readings of the next 500 ms not taken
+static void noise_floor(void)
+{
+    codeplug_channel_t a, b;
+
+    boot();
+    chan(&a, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 150;
+    tune(&a);
+    passes(FLOOR_SETTLE_PASSES - 2);
+    check(!radio_channel_busy(), "a signal in the settle after a tune busy (nothing to measure it from)");
+    air_signal = 60;
+    passes(FLOOR_SETTLE_PASSES);
+    air_signal = 60 + BUSY_DB - 1;
+    passes(4);
+    check(!radio_channel_busy(), "the floor from the readings after the settle: 7 dB over it busy");
+
+    // down at once
+    air_signal = 50;
+    passes(4);
+    air_signal = 50 + BUSY_DB;
+    passes(1);
+    check(radio_channel_busy(), "the floor not down at once: 8 dB over a lower reading not busy");
+    air_signal = 50;
+    passes(4);
+    check(!radio_channel_busy(), "back to the floor: still busy");
+
+    // up 1 dB a second, to a reading under 8 dB over it
+    air_signal = 55;
+    passes(100); // 2.5 s: 2 dB
+    air_signal = 52 + BUSY_DB - 1;
+    passes(1);
+    check(!radio_channel_busy(), "up 2 dB in 2.5 s: 7 dB over it busy");
+    air_signal = 52 + BUSY_DB;
+    passes(1);
+    check(radio_channel_busy(), "up 2 dB in 2.5 s: 8 dB over it not busy (risen faster)");
+    air_signal = 52;
+    passes(4);
+
+    // never under a signal: a 60 s call busy to its end (1 dB a second would take the floor to it), then free
+    air_signal = 100;
+    passes(2400);
+    check(radio_channel_busy(), "the floor up under a call: a 60 s call not busy at its end");
+    air_signal = 52 + FREE_DB - 1;
+    passes(4);
+    check(!radio_channel_busy(), "the call over: 3 dB over the floor still busy");
+
+    // a pause (the power saving): the floor kept, the readings of the next 500 ms not taken
+    air_signal = 52; // the floor 52 again (a reading 3 dB over it lifted it a step: its last rise a second old)
+    passes(4);
+    eco_off = true;
+    passes(10);
+    eco_off = false;
+    air_signal = 42;
+    passes(10);
+    air_signal = 42 + BUSY_DB;
+    passes(1);
+    check(!radio_channel_busy(), "after a pause: a low reading in the settle taken as the floor");
+    air_signal = 52 + BUSY_DB;
+    passes(1);
+    check(radio_channel_busy(), "after a pause: the floor not kept, a signal not seen at once");
+
+    // another frequency: taken again, higher
+    chan(&b, CODEPLUG_MODE_DMR, 43100000);
+    air_signal = 80;
+    tune(&b);
+    passes(FLOOR_SETTLE_PASSES + 4);
+    air_signal = 80 + BUSY_DB - 1;
+    passes(4);
+    check(!radio_channel_busy(), "another frequency: its floor not taken again (7 dB over it busy)");
+    air_signal = 80 + BUSY_DB;
+    passes(1);
+    check(radio_channel_busy(), "another frequency: 8 dB over its floor not busy");
+}
+
+// Known fault: tuned onto a channel with a call already on it, the first reading after the settle is the call and
+// becomes the floor, which does not rise under a signal: the channel reads free for the whole call
+static void digital_tuned_on_call(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    air_signal = 100; // a call at -67 dBm; the channel's noise is at 60
+    tune(&c);
+    passes(FLOOR_SETTLE_PASSES + 4);
+    check(radio_channel_busy(), "a call on the channel tuned to: busy after the settle");
+    passes(1200);
+    check(radio_channel_busy(), "a call on the channel tuned to: busy 30 s on");
+    // the call over: the floor falls to the noise, the next call busy
+    air_signal = 60;
+    passes(8);
+    check(!radio_channel_busy(), "the call over: still busy");
+    air_signal = 100;
+    passes(1);
+    check(radio_channel_busy(), "the next call not busy");
+}
+
 // 25 days (over 2^31 ticks) on one FM channel, no retune and no power saving cycle (eco_tick() is a fake): the
 // squelch still opens
 static void squelch_uptime(void)
@@ -1603,6 +1704,7 @@ int main(int argc, char **argv)
         {"monitor", monitor},
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
         {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"digital_retune_s_meter", digital_retune_s_meter},
+        {"noise_floor", noise_floor}, {"digital_tuned_on_call", digital_tuned_on_call},
         {"squelch_uptime", squelch_uptime}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
         {"beacon_eco", beacon_eco}, {"queued_channel", queued_channel},

@@ -129,11 +129,14 @@ bool data_failed(void)
     return start_failed || data->failed();
 }
 
-// After a fault or the timeout: the engine's data state cleared
+// After a fault or the timeout: the engine's data state cleared. A burst the engine refused has nothing to clear: the
+// refusal can be for an SMS on air (sent outside this task), which a cancel would end
 void data_cancel(void)
 {
+    if (!start_failed) {
+        data->cancel();
+    }
     start_failed = false;
-    data->cancel();
 }
 
 uint32_t data_listen_ms(void)

@@ -44,4 +44,7 @@ uint32_t uart0_divisor(uint32_t baud);    // the divisor of a baud rate
 void uart1_init(uint32_t baud, uart_rx_handler_t handler);
 void uart1_receive(bool on);
 
+// Overruns (bytes lost, the receive FIFO full) the line status interrupt saw: UART0, UART1; a lower bound
+extern volatile uint32_t uart_rx_overruns[2];
+
 #endif

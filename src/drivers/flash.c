@@ -110,6 +110,8 @@ static void address_command(uint8_t *cmd, uint8_t code, uint32_t address)
     cmd[3] = address & 0xFF;
 }
 
+volatile uint32_t flash_wait_timeouts;
+
 static bool wait_ready(uint32_t timeout_ms)
 {
     const uint8_t cmd = CMD_READ_STATUS1;
@@ -123,6 +125,7 @@ static bool wait_ready(uint32_t timeout_ms)
         }
         delay_us(100);
     }
+    flash_wait_timeouts++;
     return false;
 }
 

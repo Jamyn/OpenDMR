@@ -36,6 +36,9 @@
 #include "cli.h"
 #include "cable_link.h"
 #include "systime.h"
+#include "ui.h"
+#include "flash.h"
+#include "uart.h"
 
 #define STRINGIFY(x)  #x
 #define XSTRINGIFY(x) STRINGIFY(x)
@@ -53,8 +56,18 @@ static void state_reset(cli_out_t *out)
     cli_put(out, "uptime_ms", "%lu", (unsigned long)systime_ms);
 }
 
+// "counters": what was lost on error paths since the start (each counted there, nothing else)
+static void state_counters(cli_out_t *out)
+{
+    cli_put(out, "ui_drops", "%lu", (unsigned long)ui_post_drops);
+    cli_put(out, "flash_timeouts", "%lu", (unsigned long)flash_wait_timeouts);
+    cli_put(out, "cable_overruns", "%lu", (unsigned long)uart_rx_overruns[0]);
+    cli_put(out, "gps_overruns", "%lu", (unsigned long)uart_rx_overruns[1]);
+}
+
 static const cli_state_t CORE_STATES[] = {
     {"reset", state_reset},
+    {"counters", state_counters},
     {NULL, NULL},
 };
 

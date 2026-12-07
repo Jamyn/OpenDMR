@@ -129,6 +129,7 @@ void ui_set_event_hook(bool (*hook)(const ui_event_t *ev));
 
 bool ui_post(const ui_event_t *ev); // from a task
 bool ui_post_from_isr(const ui_event_t *ev);
+extern volatile uint32_t ui_post_drops; // posts refused: the queue full
 
 void ui_push(const ui_screen_t *screen, void *arg);
 // As ui_push(), opened from a menu item: its icon (icons.h) on the screen's title (bars_draw_title())

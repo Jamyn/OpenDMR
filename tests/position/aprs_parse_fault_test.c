@@ -3,7 +3,8 @@
 // - injection: every cut and every value of every octet, each copy in a buffer of exactly its length (the sanitizer
 //   build sees a read past it): the call and the text end within their arrays
 // - past_the_ends: a position past a pole or the date line (APRS 1.0.1 ch. 6: latitude 0 - 90 degrees, longitude
-//   0 - 180, minutes under 60; ch. 9: the compressed values that decode past them) is not kept as one
+//   0 - 180, minutes under 60; ch. 9: the compressed values that decode past them) is not kept as one, nor one with
+//   60 minutes or more
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +102,19 @@ static void on_earth(const char *what, const char *hex)
     }
 }
 
+// A frame whose position is not one: not kept as a position
+static void no_position(const char *what, const char *hex)
+{
+    uint8_t frame[256];
+    int n = unhex(hex, frame, (int)sizeof(frame));
+    aprs_packet_t a;
+
+    if (parse_copy(frame, n, &a) && a.has_position) {
+        printf("FAIL %s: kept at %.6f %.6f\n", what, a.lat_e6 / 1e6, a.lon_e6 / 1e6);
+        failures++;
+    }
+}
+
 static void past_the_ends(void)
 {
     // N0CALL>APRS "!9130.00N/07500.00W>past the pole", "!4500.00N/18130.00W>past the date line"
@@ -112,6 +126,9 @@ static void past_the_ends(void)
     on_earth("Mic-E 91 30' N", "b262a6a060a0609c60868298986103f06067581c1c1c1c3e2f3e78");
     // compressed "!/{{{{{{{{>  x": the largest base 91 values, 90.02 S 180.04 E
     on_earth("compressed past the ends", "82a0a4a64040609c60868298986103f0212f7b7b7b7b7b7b7b7b3e202078");
+    // "!4575.00N/07500.00W>minutes past 60": 75 minutes
+    no_position("uncompressed 45 75' N", "82a0a4a64040609c60868298986103f021343537352e30304e2f30373530302e3030573e6d696e"
+                                       "757465732070617374203630");
 }
 
 static const scenario_t scenarios[] = {

@@ -746,6 +746,27 @@ static void rx_late_encrypted_lc(void)
     check_int("none played after the first LDU1", fake_play_puts, played);
 }
 
+// A radio that sets the link control's encrypted option (0x40) but sends a clear ALGID (0x80) in its encryption
+// syncs: the HDU's says clear, its LDU2s' too; every frame played, not those of each LDU2 muted after its LDU1
+static void rx_lc_encrypted_clear_algid(void)
+{
+    p25_call_t c;
+    p25_lc lc = lc_group(100, 1234);
+
+    lc.svc = 0x40;
+    p25_lc_pack(&lc);
+    start();
+    air_hdu(NAC, 100, P25_ALGID_CLEAR);
+    air_ldus(NAC, &lc, P25_ALGID_CLEAR, 4);
+    glue_feed_audio();
+    check("in the call, not encrypted", call_now(&c) && !c.encrypted);
+    air_tdu(NAC);
+    glue_feed_audio();
+    glue_gone(60);
+    check_int("its frames decoded", dec_n, 36);
+    check_int("LC encrypted, ALGID clear: all played", fake_play_puts, 36);
+}
+
 // Unit to unit (LCO 3): its called unit shown, last heard as a private call
 static void rx_unit_call(void)
 {
@@ -1508,6 +1529,7 @@ const scenario_t p25_scenarios[] = {
     {"p25_rx_encrypted", rx_encrypted},
     {"p25_rx_late_encrypted", rx_late_encrypted},
     {"p25_rx_late_encrypted_lc", rx_late_encrypted_lc},
+    {"p25_rx_lc_encrypted_clear_algid", rx_lc_encrypted_clear_algid},
     {"p25_rx_unit_call", rx_unit_call},
     {"p25_rx_lc_bad", rx_lc_bad},
     {"p25_rx_repeat", rx_repeat},

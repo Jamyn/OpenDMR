@@ -234,6 +234,27 @@ static void rx_late_encrypted(void)
     check_int("joined late, encrypted: nothing decoded", fake_c2_decoded_n, 0);
 }
 
+// A voice stream joined late, its first LICH chunk 2 misread as encrypted (its LSF's CRC then fails, the LICH not
+// tried again): muted from that frame only until the next chunk 2 (frame 8), its voice played from there on
+static void rx_late_lich_misread(void)
+{
+    m17_call_t c;
+
+    m17_radio_start();
+    channel_quiet(1600);
+    air_lsf(NULL, "VE3CLR", true, false);
+    air_streams(0, 2, false);
+    uint8_t type = lsf[13];
+    lsf[13] |= 0x10; // chunk 2 (LSF bytes 10 .. 14) read with encryption type 2 (AES)
+    air_streams(2, 1, false);
+    lsf[13] = type;
+    air_streams(3, 11, false);
+    glue_feed_audio();
+    glue_gone(100);
+    check("joined late, a misread chunk 2: not muted after the next one", call_now(&c) && !c.muted);
+    check("frames 0, 1 and 8 .. 13 decoded (16 Codec 2 frames)", fake_c2_decoded_n >= 16);
+}
+
 // The playback full: the newest frames dropped, counted, not decoded
 static void rx_playback_full(void)
 {
@@ -629,6 +650,7 @@ const scenario_t m17_scenarios[] = {
     {"m17_rx_late_lich", rx_late_lich},
     {"m17_rx_muted", rx_muted},
     {"m17_rx_late_encrypted", rx_late_encrypted},
+    {"m17_rx_late_lich_misread", rx_late_lich_misread},
     {"m17_rx_playback_full", rx_playback_full},
     {"m17_rx_noise", rx_noise},
     {"m17_rx_sms", rx_sms},

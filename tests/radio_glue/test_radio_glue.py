@@ -64,7 +64,7 @@ def test_nxdn_glue(check_c, scenario, checks):
     run_known(check_c, GLUE, scenario, checks)
 
 
-M17 = ('m17_rx_call', 'm17_rx_eot', 'm17_rx_timeout', 'm17_rx_late_lich', 'm17_rx_muted', 'm17_rx_playback_full', 'm17_rx_noise',
+M17 = ('m17_rx_call', 'm17_rx_eot', 'm17_rx_timeout', 'm17_rx_late_lich', 'm17_rx_late_lich_misread', 'm17_rx_muted', 'm17_rx_playback_full', 'm17_rx_noise',
        'm17_rx_sms', 'm17_rx_stop_start', 'm17_tx_call', 'm17_tx_partial', 'm17_tx_dc_block', 'm17_tx_key_fails',
        'm17_tx_underruns_low', 'm17_tx_sms', 'm17_tx_sms_stop', 'm17_tx_ptt', 'm17_loopback')
 M17_BUGS = (
@@ -113,7 +113,7 @@ def test_dstar_glue(check_c, scenario, checks):
 
 
 P25 = ('p25_rx_call', 'p25_rx_late', 'p25_rx_frames_early', 'p25_rx_timeout', 'p25_rx_short_gap',
-       'p25_rx_tdulc', 'p25_rx_other_nac', 'p25_rx_encrypted', 'p25_rx_late_encrypted', 'p25_rx_unit_call', 'p25_rx_lc_bad', 'p25_rx_repeat', 'p25_rx_playback_full',
+       'p25_rx_tdulc', 'p25_rx_other_nac', 'p25_rx_encrypted', 'p25_rx_late_encrypted', 'p25_rx_lc_encrypted_clear_algid', 'p25_rx_unit_call', 'p25_rx_lc_bad', 'p25_rx_repeat', 'p25_rx_playback_full',
        'p25_rx_retune', 'p25_rx_stop_start', 'p25_trunk_follow', 'p25_trunk_no_voice', 'p25_trunk_drop',
        'p25_trunk_off', 'p25_trunk_lockout', 'p25_trunk_encrypted', 'p25_trunk_voice_encrypted',
        'p25_trunk_filter_tg', 'p25_trunk_filter_rxg', 'p25_trunk_refused', 'p25_trunk_return_refused', 'p25_tx_call', 'p25_tx_partial',

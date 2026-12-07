@@ -41,7 +41,20 @@ NXDN = ('nx_rx_group_call', 'nx_rx_timeout', 'nx_rx_individual_ours', 'nx_rx_ind
         'nx_rx_late_entry', 'nx_rx_two_calls', 'nx_rx_noise', 'nx_rx_playback_full', 'nx_rx_stop_start',
         'nx_tx_group_call', 'nx_tx_partial', 'nx_tx_individual_low', 'nx_tx_key_fails', 'nx_tx_lead_clamp',
         'nx_tx_ptt', 'nx_loopback')
-NXDN_BUGS = ()
+NXDN_BUGS = (
+    fault('nx_rx_other_unit_facch', "audit C-21: nxdn_radio.c on_frame(): in another unit's individual call (ignored), "
+          "any FACCH1 with a good CRC clears 'ignored', and message() returns early for a message that is not a VCALL "
+          "or TX_REL: the call's next frames are played until its SACCH superframe's VCALL",
+          "a FACCH1 of another message in another unit's call: not shown",
+          "a FACCH1 of another message in another unit's call: its voice not decoded",
+          "a FACCH1 of another message in another unit's call: the speaker not readied again"),
+    fault('nx_rx_other_ran_bad_sacch', "audit C-21: nxdn_radio.c on_frame() checks the RAN only when the SACCH holds: "
+          "a frame of another RAN with its SACCH lost and its FACCH1 VCALL holding begins that call (shown, last heard, "
+          "the speaker on)",
+          'RAN 9 on a RAN 5 channel, its first SACCH lost: not shown',
+          'RAN 9, its first SACCH lost: the speaker never readied',
+          'RAN 9, its first SACCH lost: not in last heard'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(NXDN) + list(NXDN_BUGS))

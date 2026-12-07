@@ -61,6 +61,29 @@ static void air_end(void)
     channel_symbols(out, nxdn_tx_end(&air, out), 2400);
 }
 
+// a frame of msg in both FACCH1s, its single SACCH of the RAN (as a call's first frame); preamble: the preamble before
+// it; bad_sacch: the SACCH's symbols inverted (its CRC fails, the FACCH1s still hold)
+static void air_facch(const uint8_t msg[10], uint8_t ran, bool preamble, bool bad_sacch)
+{
+    static uint8_t out[NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS];
+    uint8_t mid[144];
+    int n = 0;
+
+    if (preamble) {
+        nxdn_tx_preamble(out);
+        n = NXDN_PREAMBLE_SYMS;
+    }
+    nxdn_tx_facch1(msg, mid);
+    memcpy(&mid[72], mid, 72);
+    nxdn_tx_frame(NXDN_LICH_FIRST, ran, 0, mid, &out[n]);
+    if (bad_sacch) {
+        for (int i = 10 + 8; i < 10 + 8 + 30; i++) { // after the FSW (10) and the LICH (8): the SACCH's 30 symbols
+            out[n + i] ^= 2;
+        }
+    }
+    channel_symbols(out, n + NXDN_FRAME_SYMS, 2400);
+}
+
 static void start(uint8_t ran)
 {
     nxdn_radio_set_target(ran, OWN, 1, false);
@@ -277,6 +300,62 @@ static void rx_other_ran(void)
     glue_feed_audio();
     check("RAN 9 on a RAN 0 channel: taken", call_now(&c) && (c.ran == 9));
     check_voice_end("RAN 0 takes any", 0, 16);
+}
+
+// audit C-21: another unit's individual call, a FACCH1 of another message in it (a VCALL_IV, 0x03: an encrypted
+// call's IV): still not ours, its later frames left alone until its SACCH superframe's VCALL says so again
+static void rx_other_unit_facch(void)
+{
+    nxdn_call_t c;
+    uint8_t iv[10] = {0x03};
+
+    start(5);
+    channel_quiet(1600);
+    air_begin(2345, 88, 5, NXDN_CALL_INDIVIDUAL, true);
+    air_voice(4);
+    glue_feed_audio();
+    int prepares = fake_play_prepares; // its first frame readies the speaker before its VCALL is read (on_frame())
+    air_facch(iv, 5, false, false);
+    air_voice(2);
+    glue_feed_audio();
+    check("a FACCH1 of another message in another unit's call: not shown", !call_now(&c));
+    air_voice(2);
+    channel_quiet(800);
+    glue_feed_audio();
+    check("a FACCH1 of another message in another unit's call: its voice not decoded", fake_decoded_n == 0);
+    check("a FACCH1 of another message in another unit's call: the speaker not readied again", fake_play_prepares == prepares);
+    check_int("not in last heard", last_heard_count(), 0);
+}
+
+// audit C-21: a call of another RAN whose first frame's SACCH (the RAN) fails, its FACCH1 VCALL holding: left alone;
+// a call of the channel's RAN with its first SACCH lost is still taken, from its next frames
+static void rx_other_ran_bad_sacch(void)
+{
+    nxdn_call_t c;
+
+    start(5);
+    channel_quiet(1600);
+    air_begin(1234, 100, 9, NXDN_CALL_GROUP, false);
+    air_facch(air.vcall, 9, true, true);
+    air_voice(2);
+    glue_feed_audio();
+    check("RAN 9 on a RAN 5 channel, its first SACCH lost: not shown", !call_now(&c));
+    air_voice(6);
+    channel_quiet(800);
+    glue_feed_audio();
+    check_int("the first frame's SACCH failed, the others held", (long)nxdn_radio_stats.sacch_ok, 8);
+    check("RAN 9, its first SACCH lost: the speaker never readied", fake_play_prepares == 0);
+    check_int("RAN 9, its first SACCH lost: not in last heard", last_heard_count(), 0);
+    glue_idle(500);
+    sent_n = 0;
+    fake_decoded_n = fake_play_puts = fake_play_silent = fake_decoded_in_place = 0;
+    air_begin(1234, 100, 5, NXDN_CALL_GROUP, false);
+    air_facch(air.vcall, 5, true, true);
+    air_voice(8);
+    channel_quiet(800);
+    glue_feed_audio();
+    check("RAN 5, its first SACCH lost: taken", call_now(&c) && (c.src == 1234) && (c.dst == 100) && (c.ran == 5));
+    check_voice_end("RAN 5, its first SACCH lost", 0, 32);
 }
 
 // Joining late (the VCALL frame missed): the call begins on two voice frames in step; the first one's voice, held
@@ -616,6 +695,8 @@ const scenario_t nxdn_scenarios[] = {
     {"nx_rx_ignored_then_late", rx_ignored_then_late},
     {"nx_rx_late_other_unit", rx_late_other_unit},
     {"nx_rx_late_entry", rx_late_entry},
+    {"nx_rx_other_unit_facch", rx_other_unit_facch},
+    {"nx_rx_other_ran_bad_sacch", rx_other_ran_bad_sacch},
     {"nx_rx_two_calls", rx_two_calls},
     {"nx_rx_noise", rx_noise},
     {"nx_rx_playback_full", rx_playback_full},

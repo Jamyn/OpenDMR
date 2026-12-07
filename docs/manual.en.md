@@ -363,12 +363,16 @@ While transmitting:
 
 - **SK1 + ▲** scans up, **SK1 + ▼** down. In channel mode the zone is scanned (channels with Zone Skip are skipped;
   in All Channels those with All Skip); in the VFO between the scan limits (without limits: the whole band). The
-  status bar shows the scan icon.
-- While scanning: **▲** goes on at once; **◀** reverses; when it has stopped on a signal, **\*** locks that channel /
+  status bar shows the scan icon, and the scan's card takes the transmit frequency's place with what the scan does:
+  yellow "Scanning" with its direction, blue "Paused" (paused with ▲ / ▼), green "Paused N s" (a line under it: the time left) or "Signal, holding",
+  grey "Stopped on signal"; its second line shows the keys for that moment.
+- While scanning: **▲** / **▼** pause it there (blue "Paused"), **▲** / **▼** again go on that way; paused on a signal, **▲** / **▼** go on at once too. The knob goes on to the next one at once, its way. When it has stopped on a signal, **\*** locks that channel /
   frequency out: **short** (a click) until the radio is switched off (nuisance delete, up to 64), **held** (a
   confirmation tone) for good: a channel gets Zone Skip (All Skip in All Channels) in the codeplug, a VFO frequency
   is kept in the radio (up to 32). The scan goes on, and shows how many are locked out. **PTT** stops the scan and
   transmits; **any other key** stops it.
+- After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; any other
+  key takes the card away (the channel or VFO screen as usual).
 - The channel or VFO quick menu's **Scan lockout** (Off / Temp / Permanent, with ◀ ▶ or the knob) is the current
   channel or frequency: Temp locks it out until the radio is switched off (as a short **\***), Permanent for good (as
   a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans, however it was locked out. As
@@ -504,6 +508,11 @@ Version (git commit), build time, chip, model, credits.
 <img src="manual/en/last-heard.png" alt="Last heard">
 
 Two lines a call: the caller (callsign and name, or ID), the talk group and timeslot, how long ago on the right.
+A caller whose position is known shows it after the timeslot: the distance and direction from your position, or its
+coordinates. The position comes from the call's GPS Info, or from an LRRP location report (the data packet MOTOTRBO,
+Hytera, AnyTone and TYT radios with GPS send, and OpenDMR's own APRS over DMR) sent to you or to a talk group the
+receive filters take. A report only updates the position of a station already in the list (its talk group and place
+stay); a station not there yet is added. Receive only: location requests are not answered.
 ▲ ▼ move (SK2 + ▲ ▼: first / last); menu key: transmit to that talk group from now on (SK2 + menu key: a private
 call to the caller); **#** held clears the list.
 
@@ -547,8 +556,8 @@ outbox shows Delivered), **Hytera** or **DMR** (AnyTone's). Messages in any of t
 <img src="manual/en/radio-info.png" alt="Radio info">
 
 Battery, time, date, location (Maidenhead locator), battery graph, up time. The menu key on time, date or location
-opens its page to type it with the digits (the menu key sets it; on the location page ▲ ▼ choose N / S, SK2 + ▲ ▼
-E / W). The battery graph has a point every 40 s (6.4 – 8.2 V).
+opens its page to type it with the digits (the menu key sets it; on the location page ▲ chooses the latitude,
+▼ the longitude, **#** switches it N / S or E / W). The battery graph has a point every 40 s (6.4 – 8.2 V).
 
 ### Satellite
 
@@ -641,7 +650,8 @@ Timeout; Auto night; LEDs; Timezone (an hour a step, a quarter with SK2 held); T
 Caller's place (the city and state of a DMR caller on the receive screen; the country always shows); Recent callers
 (the last two callers under the talk group line on a DMR or P25 channel, on by default); Hide freq (Off / Dual Watch / All:
 channels shown with their name and the rest of the panel, without the RX / TX frequencies, in dual watch only or on the
-channel screen too; the name takes their room; the VFO still shows its frequency);
+channel screen too; the name takes their room; the VFO still shows its frequency); Style (Colour, or Classic: the
+controls as up to 0.11; today the S meter: one bar from green to yellow, or segments in green; red over S9 in both);
 Theme (the whole look, colours and bands):
 
 | Theme | |

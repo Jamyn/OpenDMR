@@ -833,6 +833,10 @@ static bool handle_key(const ui_event_t *ev)
         case SCAN_KEY_STOPPED:
             (void)keymap_action(ev, KEYMAP_SCREEN_CHANNEL); // keeps the side key state
             return true;
+        case SCAN_KEY_AGAIN:
+            (void)keymap_action(ev, KEYMAP_SCREEN_CHANNEL);
+            scan_begin(scan.direction);
+            return true;
         default:
             break;
     }
@@ -924,7 +928,15 @@ static bool handle(const ui_event_t *ev)
 
     switch (ev->type) {
         case UI_EVENT_ROTARY:
-            scan_stop(&scan);
+            switch (scan_rotary(&scan, ev->steps)) {
+                case SCAN_KEY_USED:
+                    return true;
+                case SCAN_KEY_AGAIN:
+                    scan_begin(scan.direction);
+                    return true;
+                default:
+                    break;
+            }
             if (zone_size() > 0) {
                 channel_changed((((position + ev->steps) % zone_size()) + zone_size()) % zone_size());
             }
@@ -932,8 +944,11 @@ static bool handle(const ui_event_t *ev)
         case UI_EVENT_KEY_PRESS:
         case UI_EVENT_KEY_REPEAT:
         case UI_EVENT_KEY_LONG:
-        case UI_EVENT_KEY_RELEASE:
-            return handle_key(ev);
+        case UI_EVENT_KEY_RELEASE: {
+            bool card = scan_card_shown(&scan);
+
+            return handle_key(ev) || (card != scan_card_shown(&scan)); // a key took the scan's card away
+        }
         case UI_EVENT_TIMER: {
             bool redraw = false;
 
@@ -944,6 +959,7 @@ static bool handle(const ui_event_t *ev)
             }
             if (scan.active) {
                 redraw = scan_step();
+                redraw = scan_view_changed(&scan) || redraw;
                 if (scan.active) {
                     ui_timer_start(SCAN_TICK_MS);
                 }
@@ -992,6 +1008,9 @@ static void draw(void)
     char cc_text[16];
     char detail[24];
     char squelch[24];
+    scan_card_t scan_card;
+    char scan_title[32];
+    char scan_right[24];
     uint32_t now = ui_frame_ms();
     dmr_call_t call;
     p25_call_t p25;
@@ -1037,11 +1056,15 @@ static void draw(void)
     status.scanning = scan.active;
 
     format_names(zone_text, sizeof(zone_text), name, sizeof(name));
-    if (scan.active && scan_skipped_channels.count) { // nuisance delete: how many are left out
-        size_t n = strlen(zone_text);
-
-        snprintf(&zone_text[n], sizeof(zone_text) - n, "  %s %u", text(TEXT_SCAN_SKIPPED),
-                 (unsigned)scan_skipped_channels.count);
+    // the scan's card instead of the TX frequency: its state, how many are left out (nuisance delete)
+    if (scan_card_shown(&scan)) {
+        scan_card_fill(&scan, &scan_card, scan_title, sizeof(scan_title));
+        if (scan_skipped_channels.count) {
+            snprintf(scan_right, sizeof(scan_right), "%s %u", text(TEXT_SCAN_SKIPPED),
+                     (unsigned)scan_skipped_channels.count);
+            scan_card.right = scan_right;
+        }
+        panel.scan = &scan_card;
     }
     if (direct_channel > 0) {
         snprintf(name, sizeof(name), "-> %d", direct_channel);

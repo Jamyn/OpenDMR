@@ -81,6 +81,19 @@ static struct {
     int swallowed_key; // the key that closed it: its long, repeat and release are taken too; -1: none
 } notice = {.swallowed_key = -1};
 
+typedef struct {
+    char title[UI_BANNER_TEXT_MAX + 1];
+    char right[UI_BANNER_TEXT_MAX + 1];
+    char line[UI_BANNER_TEXT_MAX + 1];
+} banner_text_t;
+
+static struct {
+    bool showing;
+    uint32_t due_ms;
+    banner_text_t text;
+} banner;
+static banner_text_t banner_asked; // ui_notify_banner()'s, from its task to the UI task's banner
+
 int ui_key_digit(uint8_t key)
 {
     // The keypad bits aren't in digit order (keys.h)
@@ -324,6 +337,26 @@ bool ui_notify(text_id_t line1, text_id_t line2, ui_notice_kind_t kind, uint32_t
     return ui_post(&ev);
 }
 
+static void banner_copy(char *out, const char *in)
+{
+    strncpy(out, in ? in : "", UI_BANNER_TEXT_MAX);
+    out[UI_BANNER_TEXT_MAX] = 0;
+}
+
+bool ui_notify_banner(const char *title, const char *right, const char *line, uint32_t ms)
+{
+    ui_event_t ev = {.type = UI_EVENT_BANNER};
+
+    taskENTER_CRITICAL();
+    banner_copy(banner_asked.title, title);
+    banner_copy(banner_asked.right, right);
+    banner_copy(banner_asked.line, line);
+    taskEXIT_CRITICAL();
+    ms = (ms > UI_NOTICE_MS_MAX) ? UI_NOTICE_MS_MAX : ms;
+    ev.modifiers = (uint8_t)((ms + 99) / 100);
+    return ui_post(&ev);
+}
+
 static void (*notice_actions[UI_NOTICE_MAIL + 1])(void);
 static text_id_t notice_labels[UI_NOTICE_MAIL + 1];
 
@@ -335,6 +368,32 @@ void ui_set_notice_action(ui_notice_kind_t kind, void (*action)(void), text_id_t
     }
 }
 
+// wait shortened to what is left until due_ms (now on)
+static TickType_t wait_until(TickType_t wait, uint32_t due_ms, uint32_t now)
+{
+    int32_t left = (int32_t)(due_ms - now);
+    TickType_t until = (left > 0) ? pdMS_TO_TICKS(left) : 0;
+
+    return (until < wait) ? until : wait;
+}
+
+// The notice and the banner closed when their time is up (true: one was)
+static bool overlays_expire(uint32_t now)
+{
+    bool closed = false;
+
+    if (notice.showing && ((int32_t)(notice.due_ms - now) <= 0)) {
+        notice.showing = false;
+        closed = true;
+    }
+    if (banner.showing && ((int32_t)(banner.due_ms - now) <= 0)) {
+        banner.showing = false;
+        closed = true;
+    }
+    redraw |= closed;
+    return closed;
+}
+
 // The notice's own events (true: taken): it shows one, or the user's key, knob step or PTT closes it (the PTT goes on
 // to the screen, the others are taken with the rest of that press)
 static bool notice_event(const ui_event_t *ev)
@@ -342,6 +401,19 @@ static bool notice_event(const ui_event_t *ev)
     bool key = (ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_LONG) ||
                (ev->type == UI_EVENT_KEY_REPEAT) || (ev->type == UI_EVENT_KEY_RELEASE);
 
+    if (ev->type == UI_EVENT_BANNER) {
+        taskENTER_CRITICAL();
+        banner.text = banner_asked;
+        taskEXIT_CRITICAL();
+        banner.showing = true;
+        banner.due_ms = systime_get_ms() + (ev->modifiers * 100u);
+        redraw = true;
+        return true;
+    }
+    if (banner.showing && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY))) {
+        banner.showing = false; // the event goes on (to the notice, the screen)
+        redraw = true;
+    }
     if (ev->type == UI_EVENT_NOTICE) {
         notice.showing = true;
         notice.line1 = (text_id_t)ev->what;
@@ -423,6 +495,9 @@ static void draw_screen(void)
     fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
     if (top() && top()->draw) {
         top()->draw();
+    }
+    if (banner.showing) {
+        card_banner_draw(banner.text.title, banner.text.right, banner.text.line);
     }
     if (notice.showing) {
         ui_notice_draw(notice.line1, notice.line2, (notice.line2 == NOTICE_TEXT) ? notice_text : NULL, notice.kind);
@@ -506,23 +581,18 @@ static void ui_task(void *arg)
         }
 
         if (timer_running) {
-            int32_t left = (int32_t)(timer_due_ms - now);
-            TickType_t until = (left > 0) ? pdMS_TO_TICKS(left) : 0;
-
-            wait = (until < wait) ? until : wait;
+            wait = wait_until(wait, timer_due_ms, now);
         }
         if (notice.showing) {
-            int32_t left = (int32_t)(notice.due_ms - now);
-            TickType_t until = (left > 0) ? pdMS_TO_TICKS(left) : 0;
-
-            wait = (until < wait) ? until : wait;
+            wait = wait_until(wait, notice.due_ms, now);
+        }
+        if (banner.showing) {
+            wait = wait_until(wait, banner.due_ms, now);
         }
 
         // the notice's time up, the screen's timer when it is due: looked at before the queue, not only when it times
         // out (see below)
-        if (notice.showing && ((int32_t)(notice.due_ms - now) <= 0)) {
-            notice.showing = false; // its time is up
-            redraw = true;
+        if (overlays_expire(now)) {
             continue;
         }
         // the screen's timer when it is due and the queue had its turn since the last one: events coming one after
@@ -537,10 +607,7 @@ static void ui_task(void *arg)
             ev.type = UI_EVENT_TIMER;
         } else if (xQueueReceive(queue, &ev, wait) != pdTRUE) {
             now = systime_get_ms();
-            if (notice.showing && ((int32_t)(notice.due_ms - now) <= 0)) {
-                notice.showing = false; // its time is up
-                redraw = true;
-            }
+            overlays_expire(now);
             if (!timer_running || ((int32_t)(timer_due_ms - now) > 0)) {
                 continue;
             }

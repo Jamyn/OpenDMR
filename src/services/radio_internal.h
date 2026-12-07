@@ -88,6 +88,7 @@ typedef struct {
     volatile uint32_t p25_follow_frequency;
     volatile uint32_t p25_follow_generation;
     bool nxdn_running;             // the NXDN receiver runs (nxdn_radio.c)
+    bool aprs_running;             // the APRS receiver runs (aprs_radio.c, on an FM channel: aprs_rx_update())
     bool m17_running;              // the M17 receiver runs (m17_radio.c)
     bool ysf_running;              // the YSF receiver runs (ysf_radio.c)
     bool dstar_running;            // the D-STAR receiver runs (dstar_radio.c)
@@ -143,6 +144,8 @@ void rx_beep_end_check(void);
 void quiet_check(void);
 void broadcast_check(void);
 void squelch_check(void);
+void aprs_rx_update(void);
+void aprs_rx_stop(void);
 void dmr_signal(void);
 bool scan_sampling(void);
 void scan_sample(void);

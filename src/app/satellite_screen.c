@@ -118,6 +118,8 @@ static entry_t entries[ENTRIES_MAX]; // the list in time order
 static int entry_count;
 static codeplug_channel_t channel;   // the satellite's, tuned on the pass screen
 static bool tuned = false;           // since then the radio is on it (radio_channel()) until the screen is left
+static bool sat_aprs = false;        // an APRS configuration named as the satellite: the APRS receiver on when tuned
+static codeplug_aprs_config_t sat_config; // that configuration (read only to find it; not on the UI task's stack)
 static uint8_t sql = SQL_DEFAULT;
 static uint32_t sql_shown_until = 0;
 
@@ -188,6 +190,7 @@ static void enter(void *arg)
     if (*started == 0) {
         *started = 1;
         tuned = false; // the radio on the home screen's channel until a pass is opened
+        sat_aprs = false;
         view = VIEW_LIST;
         selected = 0;
         freq_kind = SATELLITE_FREQ_VOICE;
@@ -204,6 +207,13 @@ static void enter(void *arg)
     if (has_clock && has_location && (satellite_count() > 0)) {
         ui_timer_start(predicted ? REFRESH_MS : PREDICT_MS);
     }
+    radio_aprs_receive(RADIO_APRS_RX_SATELLITE, tuned && sat_aprs); // back on top: as it was
+}
+
+// Popped or covered: the radio no longer on the satellite's channel
+static void leave(void)
+{
+    radio_aprs_receive(RADIO_APRS_RX_SATELLITE, false);
 }
 
 static bool timer(void)
@@ -270,6 +280,7 @@ static void tune(bool force)
     channel.sql = sql;
     channel.not_in_codeplug_flag = 0x01;
     tuned = true; // the UI task tunes it after the event (radio_channel())
+    radio_aprs_receive(RADIO_APRS_RX_SATELLITE, sat_aprs);
 }
 
 static void open_selected(void)
@@ -281,6 +292,7 @@ static void open_selected(void)
     pass_aos = satellite_pass(sat, entries[selected].pass)->aos;
     view = VIEW_PASS;
     tuned = false;
+    sat_aprs = aprs_config_find(satellite_name(sat), &sat_config) != 0;
     for (int i = 0; i < SATELLITE_FREQS; i++) { // the first kind this satellite has
         if (satellite_freq(sat, (satellite_freq_kind_t)i)->rx_hz != 0) {
             freq_kind = (satellite_freq_kind_t)i;
@@ -703,6 +715,7 @@ static void draw(void)
 
 const ui_screen_t satellite_screen = {
     .enter = enter,
+    .leave = leave,
     .handle = handle,
     .draw = draw,
     .channel = radio_channel,

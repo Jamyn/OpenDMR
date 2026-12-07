@@ -79,6 +79,7 @@ typedef enum {
     UI_EVENT_DATA,        // what: UI_DATA_x changed
     UI_EVENT_TIMER,       // the timer of the screen (ui_timer_start())
     UI_EVENT_NOTICE,      // ui_notify(): taken by the UI task, the screens don't see it
+    UI_EVENT_BANNER,      // ui_notify_banner(): the same
 } ui_event_type_t;
 
 // What changed, for UI_EVENT_DATA
@@ -178,6 +179,12 @@ bool ui_notify(text_id_t line1, text_id_t line2, ui_notice_kind_t kind, uint32_t
 // the same with a text of its own as line2 (a caller's name: copied, UI_NOTICE_TEXT_MAX octets of it)
 #define UI_NOTICE_TEXT_MAX 47
 bool ui_notify_text(text_id_t line1, const char *line2, ui_notice_kind_t kind, uint32_t ms);
+// A banner above the bottom bar over whatever screen is on top, for news that needs no answer (an APRS station
+// heard): title bold, right (short) on its right in blue, line under them (widgets.h card_banner_draw()). It closes by
+// itself after ms, or at the user's next key or knob step, which still goes to the screen as if it were not there. A
+// new one replaces it; a notice shows over it. From any task; each text copied, UI_BANNER_TEXT_MAX octets of it.
+#define UI_BANNER_TEXT_MAX 47
+bool ui_notify_banner(const char *title, const char *right, const char *line, uint32_t ms);
 // notice.c, by the UI task; line2_text: the text of line2 when not NULL (line2 then ignored)
 void ui_notice_draw(text_id_t line1, text_id_t line2, const char *line2_text, ui_notice_kind_t kind);
 // The left key on a notice of that kind: it closes it and does action (the UI task; NULL: none, as any key); while it

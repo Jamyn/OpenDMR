@@ -47,6 +47,7 @@
 #define LAST_HEARD_TS_M17     0xFD // the callsign modes: no ID (id 0), the callsign in text, the destination in called
 #define LAST_HEARD_TS_YSF     0xFC
 #define LAST_HEARD_TS_DSTAR   0xFB
+#define LAST_HEARD_TS_APRS    0xFA // an APRS station (aprs_heard.c) heard on FM: its status or comment in talker_alias
 
 typedef struct {
     uint32_t id;                             // the caller's DMR ID (P25 / NXDN: its unit ID); 0: a callsign mode
@@ -67,8 +68,13 @@ void last_heard_add(uint32_t id, uint32_t tg_or_pc, uint8_t timeslot, const char
 // A caller of a callsign mode (mode LAST_HEARD_TS_M17, _YSF, _DSTAR): found by its callsign and mode; called NULL or
 // "" keeps the one known
 void last_heard_add_callsign(uint8_t mode, const char *callsign, const char *called);
+// An APRS station (aprs_heard.c): found by its callsign; its position when it sent one (the last kept otherwise), its
+// text ("" keeps the last). Returns how long ago it was heard before (ms), UINT32_MAX when it is new
+uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t latitude_e5, int32_t longitude_e5,
+                             const char *text);
 void last_heard_set_talker_alias(uint32_t id, const char *alias);
-void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5);
+// false: the caller isn't in the list (nothing set)
+bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5);
 void last_heard_clear(void);
 
 int last_heard_count(void);

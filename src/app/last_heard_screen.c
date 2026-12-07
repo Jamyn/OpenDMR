@@ -41,10 +41,12 @@
 #include "codeplug.h"
 #include "systime.h"
 #include "last_heard.h"
+#include "aprs_heard.h"
 #include "last_heard_format.h"
 #include "contacts.h"
 #include "position.h"
 #include "last_heard_screen.h"
+#include "aprs_station.h"
 
 #define REFRESH_MS      60000 // the times are in minutes
 #define CALLER_SIZE     48
@@ -74,6 +76,7 @@ static void enter(void *arg)
 {
     (void)arg;
     own_id = codeplug_get_dmr_id();
+    aprs_heard_seen(); // the new APRS stations looked at: the status bar's count goes
     clamp(ui_state());
     ui_timer_start(REFRESH_MS);
 }
@@ -121,6 +124,10 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
+            if (last_heard_get(*selected, &entry) && (entry.timeslot == LAST_HEARD_TS_APRS)) {
+                ui_push_titled(&aprs_station_screen, entry.text, ICONS_APRS); // its details
+                return false;
+            }
             select_for_tx(*selected, sk2);
             return false;
         }
@@ -145,7 +152,9 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
     int length;
 
     last_heard_format_caller(e, caller, sizeof(caller));
-    if (last_heard_is_callsign(e)) {
+    if (e->timeslot == LAST_HEARD_TS_APRS) { // its position below, or its text when it sent none
+        length = snprintf(sub, sizeof(sub), "APRS  %s", e->has_location ? "" : e->talker_alias);
+    } else if (last_heard_is_callsign(e)) {
         length = snprintf(sub, sizeof(sub), "%s  %s", codeplug_mode_name(last_heard_mode(e)), e->called);
     } else if ((e->tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
         if (called == own_id) {
@@ -164,13 +173,13 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
 
         position_format_short(location, sizeof(location), e->latitude_e5, e->longitude_e5);
         if (used < (sizeof(sub) - 1)) {
-            snprintf(&sub[used], sizeof(sub) - used, "  %s", location);
+            snprintf(&sub[used], sizeof(sub) - used, (sub[used - 1] == ' ') ? "%s" : "  %s", location);
         }
     }
     last_heard_format_elapsed(e, now, elapsed, sizeof(elapsed));
 
     list_view_row_t data = {
-        .icon = ICONS_CONTACT,
+        .icon = (e->timeslot == LAST_HEARD_TS_APRS) ? ICONS_APRS : ICONS_CONTACT,
         .name = caller,
         .value = elapsed,
         .sub = sub,

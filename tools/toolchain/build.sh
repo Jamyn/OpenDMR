@@ -40,12 +40,14 @@ done
 export PATH="$PREFIX/bin:$PATH"
 
 # configure and build one component in its own folder: build NAME SOURCE MAKE-TARGETS INSTALL-TARGETS CONFIGURE-ARGS...
+# configure by a relative path: assert() puts __FILE__ into newlib (mprec, dtoa, gethex), and the firmware then holds
+# a relative ../src/... path instead of the build folder, the same wherever it is built
 build() {
     local name=$1 src=$2 targets=$3 install=$4
     shift 4
     step "$name"
     rm -rf "$WORK/b-$name" && mkdir -p "$WORK/b-$name" && cd "$WORK/b-$name"
-    "$WORK/src/$src/configure" --target=$TARGET --prefix="$PREFIX" --disable-nls "$@" > configure.log
+    "../src/$src/configure" --target=$TARGET --prefix="$PREFIX" --disable-nls "$@" > configure.log
     make -j"$JOBS" $targets > make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
     make $install > install.log 2>&1
 }

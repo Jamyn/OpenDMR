@@ -34,6 +34,7 @@
 #include "datetime.h"
 #include "settings.h"
 #include "gps.h"
+#include "aprs_heard.h"
 #include "sms.h"
 #include "paint.h"
 #include "aprs.h"
@@ -133,6 +134,14 @@ void bars_draw_status(const bars_status_t *data)
         icons_draw(x, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_MAIL, text);
         x += ICONS_WIDTH + 2;
         snprintf(buffer, sizeof(buffer), "%d", (unread > 99) ? 99 : unread);
+        x = font_draw_text(x, text_y, buffer, &font_roboto17_bold, FONT_ALIGN_LEFT, theme_colour(text)) + 10;
+    }
+    // APRS stations new since the last heard screen was opened: the pin and how many (aprs_heard.h), as the messages
+    int stations = aprs_heard_unread();
+    if (stations > 0) {
+        icons_draw(x, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_APRS, text);
+        x += ICONS_WIDTH + 2;
+        snprintf(buffer, sizeof(buffer), "%d", (stations > 99) ? 99 : stations);
         x = font_draw_text(x, text_y, buffer, &font_roboto17_bold, FONT_ALIGN_LEFT, theme_colour(text)) + 10;
     }
 

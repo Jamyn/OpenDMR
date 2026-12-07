@@ -144,12 +144,18 @@ void channel_panel_draw(const channel_panel_data_t *data)
 
     if (tall) {
         draw_frequency_tall(rows[ROW_RX].y, rows[ROW_RX].height - CARD_GAP, data->frequency, false);
-        draw_frequency_tall(rows[ROW_TX].y, rows[ROW_TX].height - CARD_GAP, data->tx_frequency, true);
+        if (data->scan) {
+            scan_card_draw(rows[ROW_TX].y, rows[ROW_TX].height - CARD_GAP, data->scan);
+        } else {
+            draw_frequency_tall(rows[ROW_TX].y, rows[ROW_TX].height - CARD_GAP, data->tx_frequency, true);
+        }
     } else {
         if (data->frequency && !rows[ROW_RX].removed) {
             draw_frequency(rows[ROW_RX].y, data->frequency, false);
         }
-        if (data->tx_frequency && !rows[ROW_TX].removed) {
+        if (data->scan && !rows[ROW_TX].removed) {
+            scan_card_draw(rows[ROW_TX].y, FREQ_CARD_H, data->scan);
+        } else if (data->tx_frequency && !rows[ROW_TX].removed) {
             draw_frequency(rows[ROW_TX].y, data->tx_frequency, true);
         }
     }

@@ -60,7 +60,7 @@ static void changed(void)
 bool last_heard_is_callsign(const last_heard_entry_t *entry)
 {
     return (entry->timeslot == LAST_HEARD_TS_M17) || (entry->timeslot == LAST_HEARD_TS_YSF) ||
-           (entry->timeslot == LAST_HEARD_TS_DSTAR);
+           (entry->timeslot == LAST_HEARD_TS_DSTAR) || (entry->timeslot == LAST_HEARD_TS_APRS);
 }
 
 uint8_t last_heard_mode(const last_heard_entry_t *entry)
@@ -76,6 +76,8 @@ uint8_t last_heard_mode(const last_heard_entry_t *entry)
             return CODEPLUG_MODE_YSF;
         case LAST_HEARD_TS_DSTAR:
             return CODEPLUG_MODE_DSTAR;
+        case LAST_HEARD_TS_APRS:
+            return CODEPLUG_MODE_FM;
         default:
             return CODEPLUG_MODE_DMR;
     }
@@ -149,6 +151,37 @@ void last_heard_add_callsign(uint8_t mode, const char *callsign, const char *cal
     changed();
 }
 
+uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t latitude_e5, int32_t longitude_e5,
+                             const char *text)
+{
+    uint32_t now = systime_get_ms();
+    uint32_t since = UINT32_MAX;
+
+    taskENTER_CRITICAL();
+    int at = find(0, LAST_HEARD_TS_APRS, callsign);
+
+    if (at >= 0) {
+        since = now - entries[order[at]].time_ms;
+    }
+    uint8_t slot = to_top(at);
+    last_heard_entry_t *e = &entries[slot];
+
+    e->timeslot = LAST_HEARD_TS_APRS;
+    e->time_ms = now;
+    copy_text(e->text, callsign);
+    if (has_location) {
+        e->has_location = true;
+        e->latitude_e5 = latitude_e5;
+        e->longitude_e5 = longitude_e5;
+    }
+    if (text && text[0]) {
+        copy_text(e->talker_alias, text);
+    }
+    taskEXIT_CRITICAL();
+    changed();
+    return since;
+}
+
 void last_heard_set_talker_alias(uint32_t id, const char *alias)
 {
     taskENTER_CRITICAL();
@@ -164,8 +197,8 @@ void last_heard_set_talker_alias(uint32_t id, const char *alias)
     }
 }
 
-// The caller's position as an ETSI GPS Info LC carries it (dmr.c); the entry stays when the call ends
-void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
+// The caller's position as an ETSI GPS Info LC or an LRRP report carries it (dmr.c); the entry stays when the call ends
+bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
 {
     taskENTER_CRITICAL();
 
@@ -180,6 +213,7 @@ void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude
     if (at >= 0) {
         changed();
     }
+    return at >= 0;
 }
 
 void last_heard_clear(void)

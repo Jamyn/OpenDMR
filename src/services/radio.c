@@ -208,6 +208,7 @@ static void receive_work(void)
     rx_beep_end_check();
     quiet_check();
     broadcast_check();
+    aprs_rx_update();
     eco_tick();
 }
 

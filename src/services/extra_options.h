@@ -45,6 +45,8 @@
 #define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
 #define EXTRA_OPTION_NO_P25_ID_LOOKUP    (1UL << 7) // P25 callers shown by their ID only, not looked up in the DMR IDs
                                                     // and contacts (#126; off: looked up, amateur P25 uses DMR IDs)
+#define EXTRA_OPTION_STYLE_CLASSIC       (1UL << 8) // the display style (#368): classic, the controls as up to 0.11 (the
+                                                    // S meter in two-colour segments); off: colour (widgets_classic())
 
 // APRS "Send via" (aprs_via in the block)
 #define APRS_VIA_AFSK 0u

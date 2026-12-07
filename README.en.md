@@ -80,8 +80,10 @@ Users: download the package from [Releases](../../releases) and follow the
      [tools/toolchain/build-windows.sh](tools/toolchain/build-windows.sh)) and unpack it in the repository root, so
      that there is `toolchain/csky-gnu-win64/bin`. make comes from MSYS2 (<https://www.msys2.org>): `pacman -S make`
      in an MSYS2 shell.
-   - Linux / WSL: `sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget
-     xz-utils`, then `tools/toolchain/build.sh` (about 45 minutes with 8 cores), installed in `~/csky-gnu`.
+   - Linux / WSL (x86_64, glibc 2.34 or newer, e.g. Ubuntu 22.04): download `csky-gnu-linux-x86_64.tar.xz` from the
+     same release, `tar xf csky-gnu-linux-x86_64.tar.xz -C ~ && mv ~/csky-gnu-linux-x86_64 ~/csky-gnu`. Or build it:
+     `sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget xz-utils`, then
+     `tools/toolchain/build.sh` (about 45 minutes with 8 cores), installed in `~/csky-gnu`.
 
    Both give the same firmware, byte for byte. `make` checks that the image is CK803S code and stops with an error
    otherwise (`make check-cpu`): a toolchain without the `csky-elfabiv2-gcc` driver loses `-mcpu` and the multilib,

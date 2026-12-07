@@ -72,7 +72,9 @@ DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](d
      `csky-gnu-win64.zip`（或在 Linux / WSL 里用 [tools/toolchain/build-windows.sh](tools/toolchain/build-windows.sh)
      自己编），解压到仓库根目录，得到 `toolchain/csky-gnu-win64/bin`。make 用 MSYS2（<https://www.msys2.org>）的：
      在 MSYS2 终端里运行 `pacman -S make`。
-   - Linux / WSL：`sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget xz-utils`，
+   - Linux / WSL（x86_64，glibc 2.34 以上，如 Ubuntu 22.04）：从同一个 Release 下载 `csky-gnu-linux-x86_64.tar.xz`，
+     `tar xf csky-gnu-linux-x86_64.tar.xz -C ~ && mv ~/csky-gnu-linux-x86_64 ~/csky-gnu`。或者自己编：
+     `sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget xz-utils`，
      然后 `tools/toolchain/build.sh`（8 核约 45 分钟），装到 `~/csky-gnu`。
 
    两种工具链编出的固件逐字节相同。`make` 会检查镜像是 CK803S 代码，否则报错停下（`make check-cpu`）：没有

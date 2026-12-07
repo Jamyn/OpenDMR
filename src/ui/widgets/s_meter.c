@@ -40,6 +40,7 @@
 #define UNLIT_ALPHA_DARK  2  // of FB_ALPHA_OPAQUE: the bar beyond the reading
 #define UNLIT_ALPHA_LIGHT 2
 #define COMPACT_READING 70 // width of the reading in the compact form
+#define SEGMENT_GAP     3  // between the segments (as up to 0.11)
 
 // The usual scale: S1 at -121 dBm, 6 dB a unit, S9 at -73 dBm. With no antenna the receiver reads -140 dBm (VHF) and
 // -135 dBm (UHF), and a quiet channel outdoors shows S0; indoors, electronics' noise can light S1 (-116 dBm on VHF
@@ -58,6 +59,17 @@ void s_meter_set_signal(s_meter_data_t *data, int dbm)
         data->s_units = (int8_t)MIN(9, 1 + ((dbm - DBM_S1) / DB_PER_UNIT));
         data->over_s9 = (int8_t)CLAMP(dbm - DBM_S9, 0, OVER_S9_MAX);
     }
+}
+
+// The 13 segments of a bar w wide from x (as up to 0.11): their width, the left of segment i
+static int32_t segment_width(int32_t w)
+{
+    return (w - ((SEGMENTS - 1) * SEGMENT_GAP)) / SEGMENTS;
+}
+
+static int32_t segment_x(int32_t x, int32_t w, int32_t i)
+{
+    return x + (i * (segment_width(w) + SEGMENT_GAP));
 }
 
 void s_meter_draw(int32_t y, const s_meter_data_t *data)
@@ -94,7 +106,9 @@ void s_meter_draw(int32_t y, const s_meter_data_t *data)
 
     s_meter_draw_bar(bar_x, bar_y, width, bar_height, data);
     for (int32_t i = 0; i < SEGMENTS; i++) {
-        int32_t x = bar_x + ((i * width) / SEGMENTS) + (width / (2 * SEGMENTS));
+        // under its segment's middle, or its step's
+        int32_t x = widgets_classic() ? (segment_x(bar_x, width, i) + (segment_width(width) / 2))
+                              : (bar_x + ((i * width) / SEGMENTS) + (width / (2 * SEGMENTS)));
 
         if (scale[i]) {
             draw_text(MIN(x, FB_WIDTH - WIDGET_SAFE - 8), bar_y + bar_height + (data->compact ? 1 : 4), scale[i],
@@ -103,18 +117,29 @@ void s_meter_draw(int32_t y, const s_meter_data_t *data)
     }
 }
 
-// The scale's 13 steps (S1 - S9, +10 - +40 dB) as one bar in the meter's colours, lit to the reading, the rest a faint
-// tint of the same (paint.h)
 // The steps lit of the 13
 static int32_t lit_steps(const s_meter_data_t *data)
 {
     return (data->over_s9 > 0) ? MIN(SEGMENTS, 9 + ((data->over_s9 + 9) / 10)) : data->s_units;
 }
 
+// The scale's 13 steps (S1 - S9, +10 - +40 dB): classic, segments in two colours as up to 0.11 (#368), S1 - S9 in the
+// receive colour, over S9 in the transmit colour, the rest unlit (segment_x()); else one bar in the meter's colours
+// (green to yellow, over S9 red), lit to the reading, the rest a faint tint of the same (paint.h)
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data)
 {
-    paint_meter_bar(x, y, w, h, (lit_steps(data) * w) / SEGMENTS, theme_dark() ? UNLIT_ALPHA_DARK : UNLIT_ALPHA_LIGHT,
-                    (9 * w) / SEGMENTS, theme_colour(THEME_COLOUR_TX));
+    int32_t lit = lit_steps(data);
+
+    if (!widgets_classic()) {
+        paint_meter_bar(x, y, w, h, (lit * w) / SEGMENTS, theme_dark() ? UNLIT_ALPHA_DARK : UNLIT_ALPHA_LIGHT,
+                        (9 * w) / SEGMENTS, theme_colour(THEME_COLOUR_TX));
+        return;
+    }
+    for (int32_t i = 0; i < SEGMENTS; i++) {
+        theme_colour_t colour = (i >= lit) ? THEME_COLOUR_OFF : ((i < 9) ? THEME_COLOUR_RX : THEME_COLOUR_TX);
+
+        paint_fill(segment_x(x, w, i), y, segment_width(w), h, theme_colour(colour), FB_ALPHA_OPAQUE);
+    }
 }
 
 void s_meter_draw_column(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data)

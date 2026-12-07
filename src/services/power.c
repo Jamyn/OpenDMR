@@ -72,6 +72,16 @@ bool power_off_pending(void)
     return pending || requested;
 }
 
+bool power_knob_off_pending(void)
+{
+    return pending;
+}
+
+bool power_off_requested(void)
+{
+    return requested;
+}
+
 void power_off_request(void)
 {
     requested = true;

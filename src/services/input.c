@@ -59,6 +59,7 @@
 #include "backlight.h"
 #include "panel.h"
 #include "hal.h"
+#include "flash.h"
 #include "input.h"
 
 #define INPUT_PERIOD_MS     10
@@ -218,7 +219,10 @@ static void input_task(void *arg)
             radio_transmit(false);
             if (power_knob_on()) {
                 if (!auto_off) {
-                    watchdog_reset(); // the knob turned off and on again during the saves
+                    // The knob turned off and on again during the saves. The reset waits about 1 s: a write begun
+                    // in it would be cut, so the flash is taken first
+                    flash_hold();
+                    watchdog_reset();
                 }
                 auto_power_off();
             }

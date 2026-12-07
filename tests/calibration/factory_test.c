@@ -132,16 +132,97 @@ static void unavailable_flash(void)
           factory_cal_get()->valid && factory_cal_get()->source == FACTORY_CAL_FROM_DEFAULT && wrote_copy_only());
 }
 
+// A factory table with its TX points (the RX ones: UHF 400 - 470 MHz, VHF 136 - 174 MHz, BCD) and FM deviation bytes
+static void deviation_fixture(const uint8_t uhf[3], const uint8_t vhf[3])
+{
+    uint8_t stock[FLASH_SECTOR_SIZE];
+
+    reset_flash();
+    stock_fixture(stock);
+    memcpy(stock + 0x314, stock + 0x300, 20);
+    memcpy(stock + 0x33C, stock + 0x328, 20);
+    memcpy(stock + 0x01C, uhf, 3);
+    memcpy(stock + 0x0AB, vhf, 3);
+    memcpy(flashsim_memory + STOCK_SECTOR, stock, sizeof(stock));
+    factory_cal_init();
+}
+
+static void check_deviation(const char *what, uint32_t frequency, int want)
+{
+    int got = factory_cal_fm_deviation(frequency);
+
+    if (got != want) {
+        printf("FAIL %s: %d at %lu0 Hz, expected %d\n", what, got, (unsigned long)frequency, want);
+        failures++;
+    }
+}
+
+// factory_cal_fm_deviation() (#403): the byte at TX points 0, 2, 4, the part of the way between them truncated toward
+// the lower point's byte; the frequency kept to the band's TX points; UHF above 200 MHz; 0 from the default table or
+// a first byte never written (0xFF, 0)
+static void deviation(void)
+{
+    static const uint8_t uhf[3] = {100, 120, 90};
+    static const uint8_t vhf[3] = {50, 60, 40};
+
+    deviation_fixture(uhf, vhf);
+    check("the TX points decode", factory_cal_get()->source == FACTORY_CAL_FROM_FACTORY &&
+                                      factory_cal_get()->tx_freqs[FACTORY_CAL_UHF][2] == 43500000 &&
+                                      factory_cal_get()->tx_freqs[FACTORY_CAL_VHF][4] == 17400000);
+    check_deviation("UHF point 0", 40000000, 100);
+    check_deviation("UHF point 2", 43500000, 120);
+    check_deviation("UHF point 4", 47000000, 90);
+    check_deviation("UHF half way up to point 2", 41750000, 110);
+    check_deviation("UHF half way down to point 4", 45250000, 105);
+    check_deviation("UHF truncated toward point 0's byte (+1.14)", 40200000, 101);
+    check_deviation("UHF truncated toward point 2's byte (-0.86)", 43600000, 120);
+    check_deviation("UHF under its points: point 0's", 38000000, 100);
+    check_deviation("UHF over its points: point 4's", 48000000, 90);
+    check_deviation("VHF between points 0 and 2 (136, 155 MHz)", 14600000, 55);
+    check_deviation("VHF under its points: point 0's", 13000000, 50);
+    check_deviation("200 MHz exactly: VHF (kept to its point 4)", 20000000, 40);
+    check_deviation("just over 200 MHz: UHF (kept to its point 0)", 20000001, 100);
+
+    static const uint8_t erased[3] = {0xFF, 0xFF, 0xFF};
+    static const uint8_t zero[3] = {0x00, 30, 40};
+    deviation_fixture(erased, zero);
+    check_deviation("UHF bytes erased: none", 43500000, 0);
+    check_deviation("VHF first byte 0: none", 15000000, 0);
+
+    reset_flash();
+    factory_cal_init();
+    check("the default table", factory_cal_get()->source == FACTORY_CAL_FROM_DEFAULT);
+    check_deviation("the default table: none", 43500000, 0);
+}
+
+// Known fault: point 0's byte written and points 2 and 4's erased (0xFF): taken as 255, not as never written
+static void deviation_erased(void)
+{
+    static const uint8_t uhf[3] = {100, 0xFF, 0xFF};
+    static const uint8_t vhf[3] = {50, 60, 40};
+
+    deviation_fixture(uhf, vhf);
+    check_deviation("UHF points 2 and 4 erased, at point 2", 43500000, 0);
+    check_deviation("UHF points 2 and 4 erased, half way to point 2", 41750000, 0);
+    check_deviation("VHF untouched", 15500000, 60);
+}
+
 int main(int argc, char **argv)
 {
-    if ((argc == 2) && (strcmp(argv[1], "factory") == 0)) {
+    // <scenario> [--no-dump]
+    if ((argc >= 2) && (strcmp(argv[1], "factory") == 0)) {
         factory_and_copy();
-    } else if ((argc == 2) && (strcmp(argv[1], "defaults") == 0)) {
+    } else if ((argc >= 2) && (strcmp(argv[1], "defaults") == 0)) {
         defaults();
-    } else if ((argc == 2) && (strcmp(argv[1], "timeout") == 0)) {
+    } else if ((argc >= 2) && (strcmp(argv[1], "timeout") == 0)) {
         unavailable_flash();
+    } else if ((argc >= 2) && (strcmp(argv[1], "deviation") == 0)) {
+        deviation();
+    } else if ((argc >= 2) && (strcmp(argv[1], "deviation_erased") == 0)) {
+        deviation_erased();
     } else {
         return 2;
     }
+    printf("END %d\n", failures);
     return failures != 0;
 }

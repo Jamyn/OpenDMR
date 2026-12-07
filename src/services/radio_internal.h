@@ -139,6 +139,7 @@ void p25_follow_apply(void);
 bool rx_noise_busy(void);
 bool rx_carrier_busy(void);
 void rx_settle(uint32_t ms);
+bool rx_settled(void);
 void rx_beep_cancel(void);
 void rx_beep_end_check(void);
 void quiet_check(void);

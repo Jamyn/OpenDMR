@@ -307,6 +307,12 @@ void rx_settle(uint32_t ms)
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
 }
 
+// The time of rx_settle() or the tune gone by: the squelch reads the channel
+bool rx_settled(void)
+{
+    return (int32_t)(xTaskGetTickCount() - settled_at) >= 0;
+}
+
 // Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF()
 void receive_on(void)
 {

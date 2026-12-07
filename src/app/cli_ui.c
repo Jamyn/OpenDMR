@@ -426,6 +426,7 @@ static volatile bool pending_ready; // set by "set", taken by cli_apply_set() in
 static volatile bool pending_taken;
 static volatile int dual_pending = -1; // "dual on|off": 1 / 0 for the UI task's hook, -1 none
 static volatile bool dual_taken;
+static volatile int home_pending = -1; // "mode channel|vfo": 0 / 1; the hook's answer: -1 done, -2 not a home screen
 
 // none, 88.5 (CTCSS, Hz), D023N / D023I (DCS, octal digits): as tone_text() writes them
 static bool parse_tone(const char *s, uint16_t *value)
@@ -691,6 +692,17 @@ void cli_ui_event(const ui_event_t *ev)
         dual_pending = -1;
         dual_taken = true;
     }
+    int home = home_pending; // read once: run_mode() sets it back to -1 when its wait ends
+
+    if (home >= 0) { // as the short right key on the channel or VFO screen
+        const ui_screen_t *top = ui_top_screen();
+        bool shown = (top == &vfo_screen) || (top == &channel_screen);
+
+        if (shown && ((home == 1) != vfo_screen_is_home())) {
+            (home == 1) ? vfo_screen_show() : vfo_screen_leave();
+        }
+        home_pending = shown ? -1 : -2;
+    }
 }
 
 // set [vfo=A|B] KEY=VALUE ...: checked whole, then set in the UI task: by the home screen shown, which tunes to it, or
@@ -770,6 +782,35 @@ static void run_dual(cli_args_t *args, cli_out_t *out)
     cli_ok(out);
 }
 
+// mode channel|vfo: the home screen's mode, as the short right key switches it (saved with the settings)
+static void run_mode(cli_args_t *args, cli_out_t *out)
+{
+    ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_CLI_SET};
+
+    if ((args->count != 1) || ((strcmp(args->word[0], "channel") != 0) && (strcmp(args->word[0], "vfo") != 0))) {
+        cli_error(out, "args");
+        return;
+    }
+    home_pending = (strcmp(args->word[0], "vfo") == 0) ? 1 : 0;
+    if (!ui_post(&ev)) {
+        home_pending = -1;
+        cli_error(out, "busy");
+        return;
+    }
+    for (int i = 0; (i < 50) && (home_pending >= 0); i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    int result = home_pending;
+
+    home_pending = -1;
+    if (result != -1) {
+        cli_error(out, "%s", (result == -2) ? "screen" : "busy");
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(50)); // tuned after the event
+    cli_ok(out);
+}
+
 const cli_command_t cli_ui_commands[] = {
     // key NAME[+NAME] [press|release|long]: green red up down left right star hash 0-9 sk1 sk2 ptt; sk1+star is star
     // with SK1 held; no kind: pressed and released
@@ -787,6 +828,8 @@ const cli_command_t cli_ui_commands[] = {
     {"set", "", run_set},
     // dual on|off: the dual watch, as the quick menu turns it on or off
     {"dual", "", run_dual},
+    // mode channel|vfo: the home screen's mode, as the short right key switches it
+    {"mode", "", run_mode},
     // redraw: the screen drawn again (a screenshot)
     {"redraw", "", run_redraw},
     // notice LINE1 [LINE2] [KIND] [SECONDS]: a notice; text ids (text.h), KIND info|tx|ok|error|mail|lock

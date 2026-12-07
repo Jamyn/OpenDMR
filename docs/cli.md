@@ -58,6 +58,7 @@ r.key('star', mod='sk1'); r.ptt(True); r.ptt(False)
 | `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms`, `reset`, `counters` |
 | `set [vfo=A\|B] KEY=VALUE ...` | ok | The VFO or channel shown, or (`vfo=`) that VFO whatever is shown; see below |
 | `dual on\|off` | ok | The dual watch on or off, as the quick menu does it (on: shown over the home screen) |
+| `mode channel\|vfo` | ok | The home screen's mode, as the short right key switches it on the channel or VFO screen (nothing done when already in it); saved with the settings like the key: set it back after the test. `screen`: another screen on top (the dual watch too) |
 | `key NAME[+NAME] [press\|release\|long]` | ok | A key. NAME: `green red up down left right star hash 0`-`9 sk1 sk2 ptt`; `sk1+star` is star with SK1 held; no kind: pressed and released |
 | `knob STEPS` | ok | The knob turned, + clockwise (-100 .. 100) |
 | `ptt on\|off` | ok | The PTT pressed or released |

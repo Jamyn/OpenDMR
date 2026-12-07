@@ -475,13 +475,15 @@ static void received(rx_t *q)
         ack.seq = q->r.seq;
         ack.since = now;
     }
-    uint32_t h = hash(q->r.text) ^ q->src;
-    if ((h == last_hash) && (q->src == last_src) && ((now - last_time) < pdMS_TO_TICKS(REPEAT_MS))) {
+    // M17 has no ID (src 0): its callsign's hash in its place, so another station's same text is not a repeat
+    uint32_t who = (q->mode == SMS_MODE_M17) ? hash(q->peer) : q->src;
+    uint32_t h = hash(q->r.text) ^ who;
+    if ((h == last_hash) && (who == last_src) && ((now - last_time) < pdMS_TO_TICKS(REPEAT_MS))) {
         sms_stats[2]++;
         return;
     }
     last_hash = h;
-    last_src = q->src;
+    last_src = who;
     last_time = now;
     sms_t *m = &sms_last_received; // kept for tests over the cable
     memset(m, 0, sizeof(*m));

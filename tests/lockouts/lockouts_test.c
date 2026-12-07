@@ -45,6 +45,10 @@ bool radio_audio_heard(void) { return false; }
 bool dmr_has_sync(void) { return false; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix
+bool m17_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 uint8_t radio_scan_peak(uint16_t *count) { *count = 0; return 0; }
 
 // The P25 talk group followed (p25_radio.c) and the beep a key chose (ui.c): recorded

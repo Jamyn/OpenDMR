@@ -137,6 +137,11 @@ void radio_set_scanning(bool on) { (void)on; }
 void radio_set_dual_watch(bool on) { (void)on; }
 bool radio_monitoring_channel(const codeplug_channel_t *c) { (void)c; return false; }
 bool p25_radio_following(void) { return false; }
+bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix
+bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool m17_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
 int radio_signal_dbm(void) { return -130; }
 bool frame_receiving(void) { return false; }

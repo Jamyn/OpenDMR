@@ -3,8 +3,13 @@
 transmitter; transmit decoded with each core's receiver, not the glue's."""
 import pytest
 
+from testlib import ROOT
 from testlib.cc import CProgram
 from testlib.known_fault import fault, plain, run as run_known
+
+# audit C-05: dstar_radio_heard_within() (the scan's D-STAR signal) comes with its fix; until then the glue test is
+# built without it and ds_rx_heard is a known fault
+_DSTAR_HEARD = 'dstar_radio_heard_within' in (ROOT / 'src/services/dstar_radio.h').read_text(encoding='utf-8')
 
 GLUE = CProgram(
     'radio_glue',
@@ -28,7 +33,8 @@ GLUE = CProgram(
               'src/freertos/include', 'src/freertos/portable/CK803', 'vocoder/c/ambe', 'p25/c/p25', 'p25/c/imbe'),
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC;
     # src/services/nxdn_core.c:192 shifts a negative correlation left (as tests/nxdn): defined by GCC
-    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-fno-sanitize=shift-base'),
+    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-fno-sanitize=shift-base',
+           *(('-DDSTAR_HEARD_WITHIN',) if _DSTAR_HEARD else ())),
 )
 
 NXDN = ('nx_rx_group_call', 'nx_rx_timeout', 'nx_rx_individual_ours', 'nx_rx_individual_other', 'nx_rx_other_ran', 'nx_rx_ignored_then_late', 'nx_rx_late_other_unit',
@@ -68,7 +74,11 @@ def test_ysf_glue(check_c, scenario, checks):
 DSTAR = ('ds_rx_call', 'ds_rx_late', 'ds_rx_bad_header', 'ds_rx_timeout', 'ds_rx_playback_full', 'ds_rx_noise',
          'ds_rx_stop_start', 'ds_tx_call', 'ds_tx_repeater', 'ds_tx_settings_bad', 'ds_tx_route_fixed',
          'ds_tx_partial_lead', 'ds_tx_key_fails', 'ds_tx_ptt', 'ds_loopback')
-DSTAR_BUGS = ()
+DSTAR_BUGS = (
+    fault('ds_rx_heard', "audit C-05: dstar_radio.c has no frame-heard signal (dstar_radio_heard_within()), so the "
+          "scan and the dual watch read D-STAR as analog, by the FM carrier, never set there: a D-STAR call never "
+          "stops them", 'a header: heard', 'joined late, the next data sync: heard'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(DSTAR) + list(DSTAR_BUGS))

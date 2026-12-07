@@ -305,6 +305,46 @@ static void rx_stop_start(void)
     check_voice("after the restart", 0, 5, 0);
 }
 
+// The scan's and the dual watch's D-STAR signal, dstar_radio_heard_within(), comes with audit C-05's fix:
+// test_radio_glue.py defines DSTAR_HEARD_WITHIN once dstar_radio.h has it. Before: never heard
+#ifdef DSTAR_HEARD_WITHIN
+#define heard_within dstar_radio_heard_within
+#else
+static bool heard_within(uint32_t ms)
+{
+    (void)ms;
+    return false;
+}
+#endif
+
+// Heard (the scan stops, the dual watch checks the path): a header, a late entry once a data sync confirms its frames,
+// a data sync in the call. Not the frames read on noise after the signal went (the call kept until 3 syncs are missed)
+static void rx_heard(void)
+{
+    dstar_radio_start();
+    channel_quiet(1600);
+    glue_feed_audio();
+    check("quiet: not heard", !heard_within(10000));
+    air_header("VE3DST", "", "CQCQCQ", true, true);
+    air_voice(0, 10, NULL);
+    glue_feed_audio();
+    check("a header: heard", heard_within(300));
+    glue_gone(1000);
+    check("the transmitter gone 1 s, its call still read on: not heard in the last 0.5 s", !heard_within(500));
+    dstar_radio_stop();
+    dstar_radio_start();
+    check("started again: not heard", !heard_within(10000));
+
+    channel_quiet(1600);
+    air_header("VE3LAT", "", "CQCQCQ", false, true);
+    air_voice(5, 20, NULL); // the data sync at 21 finds the frames (not at once: AMBE needing corrections)
+    glue_feed_audio();
+    check("joined late, before the next data sync: not heard", !heard_within(10000));
+    air_voice(25, 20, NULL); // the data sync at 42 confirms them
+    glue_feed_audio();
+    check("joined late, the next data sync: heard", heard_within(200));
+}
+
 /* ---- transmit: the FIFO's symbols as bits into the core's receiver ---- */
 
 static struct {
@@ -591,6 +631,7 @@ const scenario_t dstar_scenarios[] = {
     {"ds_rx_playback_full", rx_playback_full},
     {"ds_rx_noise", rx_noise},
     {"ds_rx_stop_start", rx_stop_start},
+    {"ds_rx_heard", rx_heard},
     {"ds_tx_call", tx_call},
     {"ds_tx_repeater", tx_repeater},
     {"ds_tx_settings_bad", tx_settings_bad},

@@ -89,6 +89,13 @@ FAULTS = (
                                    "zone's last used channel, select_zone() reads it as a position in the codeplug's "
                                    "order: another zone and back, or the sort turned off, lands on another channel",
           'another zone and back: channel 3 again', 'sort off: still channel 3'),
+    fault('channel_scan_frames', "audit C-05: channel_screen.c scan_kind() scans M17, YSF and D-STAR as analog, "
+                                 "whose found() (scan.c) is the FM carrier, never there: a frame their receiver heard "
+                                 "never pauses the scan", 'M17 channel: paused on a frame heard',
+          'YSF channel: paused on a frame heard', 'D-STAR channel: paused on a frame heard'),
+    fault('vfo_scan_frames', "audit C-05: vfo_screen.c scan_kind() the same for the VFO",
+          'M17 VFO: paused on a frame heard', 'YSF VFO: paused on a frame heard',
+          'D-STAR VFO: paused on a frame heard'),
     fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
                                     'says Delete); digit_entry.c ends the whole entry on its release',
           'the back key deleted one digit: still typing', 'the menu key sets the three left: 435.00000'),

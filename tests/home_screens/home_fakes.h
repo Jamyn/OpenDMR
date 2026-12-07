@@ -67,6 +67,7 @@ extern m17_call_t m17_call_now;
 extern bool ysf_call_on;
 extern bool dstar_call_on;
 extern bool p25_control;
+extern uint8_t frame_heard_mode; // the mode whose receiver heard a frame: its *_radio_heard_within() true
 extern char qso_name[48];
 extern int qso_draws;
 extern char tx_label[48];

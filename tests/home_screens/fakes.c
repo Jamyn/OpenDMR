@@ -301,7 +301,13 @@ bool dstar_radio_call(dstar_call_t *out)
 bool p25_radio_control_heard(void) { return p25_control; }
 bool dmr_has_sync(void) { return false; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
-bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+// The scan of NXDN, M17, YSF and D-STAR: a frame heard by the receiver of frame_heard_mode
+uint8_t frame_heard_mode;
+bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix
+bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_NXDN; }
+bool m17_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_M17; }
+bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_YSF; }
+bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_DSTAR; }
 
 // What tx_target_apply() gives the digital modes
 uint32_t dmr_tx_id;

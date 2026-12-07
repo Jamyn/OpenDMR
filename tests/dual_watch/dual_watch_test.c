@@ -262,6 +262,13 @@ static int p25_targets;
 void radio_set_dual_watch(bool on) { dual_watch_radio = on; }
 bool radio_monitoring_channel(const codeplug_channel_t *c) { return monitored && (c != NULL); }
 bool p25_radio_following(void) { return p25_following; }
+// NXDN, M17, YSF and D-STAR: a frame heard by the receiver of frame_heard_mode (audit C-05)
+static uint8_t frame_heard_mode = CODEPLUG_MODE_FM;
+bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix
+bool nxdn_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_NXDN; }
+bool m17_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_M17; }
+bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_YSF; }
+bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return frame_heard_mode == CODEPLUG_MODE_DSTAR; }
 void p25_radio_set_target(uint16_t nac, uint16_t tgid)
 {
     p25_targets++;
@@ -786,6 +793,34 @@ static void p25_paths(void)
     CHECK(drawn_in("Monitor") == -1, "no monitor: Monitor drawn");
 }
 
+// NXDN, M17, YSF and D-STAR paths (audit C-05): the signal a frame their receiver heard since the path was tuned, as the
+// scan has it (the FM squelch doesn't run there: a carrier never comes); checked as an FM carrier is, 500 ms
+static void frame_paths(void)
+{
+    static const struct {
+        uint8_t mode;
+        const char *checked;
+    } modes[] = {
+        {CODEPLUG_MODE_NXDN, "NXDN path: a frame heard is checked"},
+        {CODEPLUG_MODE_M17, "M17 path: a frame heard is checked"},
+        {CODEPLUG_MODE_YSF, "YSF path: a frame heard is checked"},
+        {CODEPLUG_MODE_DSTAR, "D-STAR path: a frame heard is checked"},
+    };
+
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        start(1, 2, 0);
+        channels[1].mode = modes[i].mode;
+        enter_on(1);
+        (void)tick(1040);
+        CHECK(state == STATE_WATCHING, "a digital path, nothing heard: watching");
+        frame_heard_mode = modes[i].mode;
+        (void)tick(1050);
+        CHECK((state == STATE_CHECKING) && (listening() == FREQ_A), "%s", modes[i].checked);
+        frame_heard_mode = CODEPLUG_MODE_FM;
+        dual_watch_screen.leave();
+    }
+}
+
 // The settings as before a transmission: a PTT under the dual watch changes and saves none of them
 static settings_t settings_before;
 static void settings_mark(void)
@@ -1222,17 +1257,20 @@ int main(int argc, char **argv)
         {"alternate", alternate}, {"checking", checking}, {"hold", hold},   {"ptt_path", ptt_path},
         {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
         {"panels", panels},       {"p25_paths", p25_paths},
+        {"frame_paths", frame_paths},
     };
 
-    for (size_t i = 0; (argc == 2) && (i < sizeof(scenarios) / sizeof(scenarios[0])); i++) {
+    // [--no-dump]: only the FAIL lines and END <failures> (testlib/known_fault.py)
+    bool quiet = (argc == 3) && (strcmp(argv[2], "--no-dump") == 0);
+
+    for (size_t i = 0; ((argc == 2) || quiet) && (i < sizeof(scenarios) / sizeof(scenarios[0])); i++) {
         if (strcmp(argv[1], scenarios[i].name) == 0) {
             scenarios[i].fn();
-            if (failures) {
-                printf("%s: %d checks failed\n", argv[1], failures);
-                return 1;
+            if (!quiet) {
+                printf(failures ? "%s: some checks failed\n" : "%s: all checks passed\n", argv[1]);
             }
-            printf("%s: all checks passed\n", argv[1]);
-            return 0;
+            printf("END %d\n", failures);
+            return failures ? 1 : 0;
         }
     }
     printf("usage: dual_watch_test <scenario>\n");

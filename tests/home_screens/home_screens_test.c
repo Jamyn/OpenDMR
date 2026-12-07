@@ -1144,6 +1144,52 @@ static void channel_scan_limits(void)
     CHECK("channel 3 skipped too: none left, the scan ends", !radio_scanning);
 }
 
+// The digital modes the scan finds by a frame their receiver decoded (scan.c found()), as P25 by a data unit: NXDN,
+// M17, YSF and D-STAR. A carrier is no signal there: the FM squelch doesn't run on them (audit C-05)
+static const struct {
+    uint8_t mode;
+    const char *channel_check;
+    const char *vfo_check;
+} frame_modes[] = {
+    {CODEPLUG_MODE_NXDN, "NXDN channel: paused on a frame heard", "NXDN VFO: paused on a frame heard"},
+    {CODEPLUG_MODE_M17, "M17 channel: paused on a frame heard", "M17 VFO: paused on a frame heard"},
+    {CODEPLUG_MODE_YSF, "YSF channel: paused on a frame heard", "YSF VFO: paused on a frame heard"},
+    {CODEPLUG_MODE_DSTAR, "D-STAR channel: paused on a frame heard", "D-STAR VFO: paused on a frame heard"},
+};
+#define FRAME_MODES ((int)(sizeof(frame_modes) / sizeof(frame_modes[0])))
+
+// Channels 2 - 5 of the zone NXDN, M17, YSF and D-STAR, each receiver hearing frames all the time: the scan pauses on
+// each of them in turn (the scan's short pause, then on: no audio)
+static void channel_scan_frames(void)
+{
+    codeplug_channel_t c;
+    bool paused[FRAME_MODES] = {false};
+
+    start_channel();
+    for (int i = 0; i < FRAME_MODES; i++) {
+        (void)codeplug_get_channel(i + 2, &c);
+        c.mode = frame_modes[i].mode;
+        c.flag4 &= (uint8_t)~0x20; // not skipped
+        (void)codeplug_write_channel(i + 2, &c);
+    }
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    CHECK("SK1 + UP: scanning", radio_scanning && channel_screen_scanning() == 1);
+    for (int t = 0; t < 1500; t++) { // 15 s: the zone more than once, with a pause on every one of them
+        int at = channel_screen_channel - 2;
+
+        frame_heard_mode = ((at >= 0) && (at < FRAME_MODES)) ? frame_modes[at].mode : 0;
+        advance(10);
+        if ((at >= 0) && (at < FRAME_MODES) && (channel_screen_channel == at + 2) && (channel_screen_scanning() == 2)) {
+            paused[at] = true;
+        }
+    }
+    frame_heard_mode = 0;
+    for (int i = 0; i < FRAME_MODES; i++) {
+        CHECK(frame_modes[i].channel_check, paused[i]);
+    }
+    CHECK("still scanning (no audio: on after each pause)", radio_scanning);
+}
+
 /* VFO mode. VFO A: 145.50000 FM, step 12.5 kHz, no tones; VFO B: 433.00000 FM, step 25 kHz, CTCSS 100.0 Hz */
 
 static void put_vfo(int vfo, uint32_t rx_bcd, uint32_t tx_bcd, uint16_t tone_bcd, uint8_t step_index)
@@ -1232,6 +1278,23 @@ static void start_vfo(void)
     ui_start(&vfo_screen, NULL);
     ui_unit_begin();
     ui_unit_run();
+}
+
+// VFO A in NXDN, M17, YSF and D-STAR in turn, its receiver hearing frames: the scan pauses on the first step it settles
+// on
+static void vfo_scan_frames(void)
+{
+    start_vfo();
+    for (int i = 0; i < FRAME_MODES; i++) {
+        vfo_screen_vfo(0)->mode = frame_modes[i].mode;
+        frame_heard_mode = frame_modes[i].mode;
+        tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+        advance(100);
+        CHECK(frame_modes[i].vfo_check, radio_scanning && (vfo_screen_scanning() == 2));
+        knob(1);
+        frame_heard_mode = 0;
+        CHECK("the knob stops it", !radio_scanning);
+    }
 }
 
 // The monitor on the VFO: FM yes, a digital mode a notice; * on a P25 call followed locks it out, not the bandwidth
@@ -2015,6 +2078,7 @@ static const scenario_t scenarios[] = {
     {"channel_keep_over_menus", channel_keep_over_menus},
     {"channel_api", channel_api},
     {"channel_scan_limits", channel_scan_limits},
+    {"channel_scan_frames", channel_scan_frames},
     {"channel_monitor", channel_monitor},
     {"channel_followed_group", channel_followed_group},
     {"vfo_shown", vfo_shown},
@@ -2029,6 +2093,7 @@ static const scenario_t scenarios[] = {
     {"vfo_menus", vfo_menus},
     {"vfo_calls", vfo_calls},
     {"vfo_scan", vfo_scan},
+    {"vfo_scan_frames", vfo_scan_frames},
     {"vfo_tone_scan", vfo_tone_scan},
     {"vfo_tone_scan_wrap", vfo_tone_scan_wrap},
     {"vfo_api", vfo_api},

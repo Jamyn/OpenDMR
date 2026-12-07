@@ -3,6 +3,7 @@ the panels. The C test is tests/dual_watch/dual_watch_test.c (it includes src/ap
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run
 
 DUAL_WATCH = CProgram('dual_watch_screen', sources=('tests/dual_watch/dual_watch_test.c',),
                       includes=('src/app', 'src/ui', 'src/ui/widgets', 'src/ui/text', 'src/services', 'src/graphics',
@@ -12,7 +13,16 @@ DUAL_WATCH = CProgram('dual_watch_screen', sources=('tests/dual_watch/dual_watch
                       flags=('-Wno-asm-operand-widths',))
 
 
-@pytest.mark.parametrize('scenario', ('alternate', 'checking', 'hold', 'ptt_path', 'tx_id', 'on_off', 'keys',
-                                      'vfo_and_squelch', 'panels', 'p25_paths'))
-def test_dual_watch(check_c, scenario):
-    check_c(DUAL_WATCH, args=(scenario,))
+SCENARIOS = ('alternate', 'checking', 'hold', 'ptt_path', 'tx_id', 'on_off', 'keys', 'vfo_and_squelch', 'panels',
+             'p25_paths')
+FAULTS = (
+    fault('frame_paths', "audit C-05: dual_watch.c signal_seen() knows FM, DMR and P25 only: an NXDN, M17, YSF or "
+          "D-STAR path is read by the FM carrier, never set there, so a call on it is not checked (the dual watch "
+          "moves on after the 135 ms dwell)", 'NXDN path: a frame heard is checked', 'M17 path: a frame heard is checked',
+          'YSF path: a frame heard is checked', 'D-STAR path: a frame heard is checked'),
+)
+
+
+@pytest.mark.parametrize('scenario, checks', plain(SCENARIOS) + list(FAULTS))
+def test_dual_watch(check_c, scenario, checks):
+    run(check_c, DUAL_WATCH, scenario, checks)

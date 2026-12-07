@@ -27,6 +27,7 @@ def test_dmr_demod(check_c, scenario):
 SOFT = CProgram('dmr_soft', sources=('tests/dmrsoft/dmr_soft_test.c', 'tests/dmrsoft/dmr_signal.c',
                                      'src/services/dmr_soft.c', 'src/services/dmr_demod.c', 'src/services/fsk4.c',
                                      'src/services/dmr_l2.c', 'src/services/crc.c', 'src/services/dmr_data.c',
+                                     'src/services/lrrp.c',
                                      'vocoder/c/ambe/ambe_frame.c', 'vocoder/c/ambe/ambe_tables.c'),
                 # tests/dmr/hal.h stands in for src/hal/hal.h (the C-SKY's interrupt masking), so it comes first
                 includes=('tests/dmrsoft', 'tests/dmr', 'src/dmr', 'src/hal', 'src/config', 'src/services',

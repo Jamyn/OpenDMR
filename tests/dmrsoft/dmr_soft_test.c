@@ -322,6 +322,25 @@ void sms_dmr_packet(int ts, const dmr_data_rx_t *p)
     }
 }
 
+// a position (LRRP, #397) to Last heard (dmr.c dmr_location_heard())
+typedef struct {
+    uint32_t src, dst;
+    bool group;
+    uint8_t ts;
+    int32_t lat, lon;
+} location_rx_t;
+static location_rx_t locations[8];
+static int n_locations;
+
+void dmr_location_heard(uint32_t source, uint32_t destination, bool group, uint8_t timeslot, int32_t latitude_e5,
+                        int32_t longitude_e5)
+{
+    if (n_locations < 8) {
+        locations[n_locations] = (location_rx_t){source, destination, group, timeslot, latitude_e5, longitude_e5};
+        n_locations++;
+    }
+}
+
 // the radio's hooks, the modem, the delay log
 static int gate_on, gate_off, pa_later_on, ev_logs;
 static uint32_t gate_at_arg, gate_at_calls, mod_scale_calls;

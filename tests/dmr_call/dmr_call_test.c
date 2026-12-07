@@ -260,8 +260,24 @@ static bool lh_text_null;
 static int32_t lh_lat, lh_lon;
 static uint32_t unknown_caller = 0xFFFFFFFF;
 
+// Last heard's entries, by ID only: last_heard_set_location() changes a sender already there (true) and nothing else
+static uint32_t lh_ids[16];
+static int n_lh_ids;
+static bool lh_known(uint32_t id)
+{
+    for (int i = 0; i < n_lh_ids; i++) {
+        if (lh_ids[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void last_heard_add(uint32_t id, uint32_t tg_or_pc, uint8_t timeslot, const char *text)
 {
+    if (!lh_known(id) && (n_lh_ids < 16)) {
+        lh_ids[n_lh_ids++] = id;
+    }
     n_lh_add++;
     lh_id = id, lh_tg = tg_or_pc, lh_ts = timeslot;
     lh_text_null = (text == NULL);
@@ -273,10 +289,11 @@ void last_heard_set_talker_alias(uint32_t id, const char *alias)
     lh_alias_id = id;
     snprintf(lh_alias, sizeof(lh_alias), "%s", alias);
 }
-void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
+bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
 {
     n_lh_location++;
     lh_location_id = id, lh_lat = latitude_e5, lh_lon = longitude_e5;
+    return lh_known(id);
 }
 void dmr_ids_caller_text(uint32_t id, char *text, size_t size)
 {

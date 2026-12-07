@@ -468,6 +468,9 @@ static void unit(int duid)
                 call.src = f->lc.src;
                 call.dst = f->lc.dst;
                 call.src_known = true;
+                if (f->lc.svc & P25_SERVICE_ENCRYPTED) { // joined late: muted from here, not from the LDU2's ES
+                    call.encrypted = true;
+                }
             } else if (!f->lc.ok) {
                 p25_radio_stats.lc_bad++;
             }

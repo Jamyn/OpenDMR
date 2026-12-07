@@ -29,7 +29,12 @@ CLAMP = (
           'over 20 s asked: low speed data counts the LDUs',
           "over 20 s asked: every IMBE frame tools/debug/p25_phy.py's tx_frame(k * 9 + f), in order"),
 )
-BUGS = CLAMP + (
+FAR = (
+    fault('tx_begin_at_far', "p25_phy.c p25_phy_tx_begin_at(): a time 10 s ahead is waited for with the transmitter "
+          "keyed (dmr_soft.c's repeater timing plans 805 s ahead after 9.32 h of receive: afrx_sample_us())",
+          '10 s ahead: refused', '10 s ahead: at once', '10 s ahead: no RF', '10 s ahead: the physical layer free'),
+)
+BUGS = CLAMP + FAR + (
     fault('tx_loop_pad', "p25_phy.c tx_loop(): with a loop of 100 dibits the FIFO is kept within 100 of full, and "
           "p25_phy_tx_pad() at the end puts its zeros beyond the room: the FIFO holds 4176 of its 4096 dibits, and "
           "zeros go on the air in the middle of the pattern",

@@ -118,3 +118,22 @@ AFRX_BUGS = (
 @pytest.mark.parametrize('scenario,checks', plain(AFRX_SCENARIOS) + list(AFRX_BUGS))
 def test_afrx(check_c, scenario, checks):
     run_known(check_c, AFRX, scenario, checks)
+
+# afrx_sample_us() past 9.32 h of receive, the task's clock set directly. The C test is tests/radio_glue/afrx_clock_test.c
+AFRX_CLOCK = CProgram(
+    'afrx_clock',
+    sources=('tests/radio_glue/afrx_clock_test.c', 'tests/lib/c/scenario.c'),
+    includes=AFRX.includes,
+    flags=AFRX.flags,
+)
+AFRX_CLOCK_BUGS = (
+    fault('clock_after_wrap', "afrx.c afrx_sample_us(): a burst's time (Q4, 32 bits) wraps after 2^28 samples (9.32 h); "
+          "converted against a sample count that does not, it reads 805 s (13.4 min) ahead, and dmr_soft.c's repeater "
+          "mode keys and waits that long (audit C-01)",
+          'the time as the samples counted', 'within its age before now'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(('clock_before_wrap',)) + list(AFRX_CLOCK_BUGS))
+def test_afrx_clock(check_c, scenario, checks):
+    run_known(check_c, AFRX_CLOCK, scenario, checks)

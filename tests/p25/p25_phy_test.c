@@ -1086,6 +1086,37 @@ static void tx_begin_at(void)
     check("late: the block on the air", (air_n >= 144) && !memcmp(air, blocks, 144));
 }
 
+// A time far ahead (dmr_soft.c rmo_plan() from a clock gone wrong: 805 s after 9.32 h of receive) is refused before the
+// transmitter is keyed, not waited for with it set up; the times the repeater's timing gives (under 100 ms) are kept
+static void tx_begin_at_far(void)
+{
+    uint8_t blocks[144];
+
+    tx_model_reset();
+    memset(blocks, 1, sizeof(blocks));
+    p25_phy_tx_reset();
+    p25_phy_tx_put(blocks, sizeof(blocks));
+    uint64_t start = now_us;
+    int begun = p25_phy_tx_begin_at(false, (uint32_t)(now_us + 10000000));
+    check_int("10 s ahead: refused", begun, -1);
+    check("10 s ahead: at once", now_us - start < 1000);
+    check_int("10 s ahead: no RF", rf_on_calls, 0);
+    check("10 s ahead: the physical layer free", !p25_phy_tx_active());
+    if (begun == 0) {
+        p25_phy_tx_end();
+    }
+
+    tx_model_reset();
+    p25_phy_tx_reset();
+    p25_phy_tx_put(blocks, sizeof(blocks));
+    uint64_t at = now_us + 150000;
+    check_int("150 ms ahead: begun", p25_phy_tx_begin_at(false, (uint32_t)at), 0);
+    check("150 ms ahead: the send enabled there", (tx.enable >= at) && (tx.enable < at + 50));
+    vTaskDelay(pdMS_TO_TICKS(40));
+    p25_phy_tx_end();
+    check("150 ms ahead: the block on the air", (air_n >= 144) && !memcmp(air, blocks, 144));
+}
+
 // Each of the physical layer's users waits for the others
 static void refused(void)
 {
@@ -1480,6 +1511,7 @@ static const scenario_t scenarios[] = {
     {"tx_stream", tx_stream},
     {"tx_underrun", tx_underrun},
     {"tx_begin_at", tx_begin_at},
+    {"tx_begin_at_far", tx_begin_at_far},
     {"refused", refused},
     {"afrec", afrec},
     {"afrec_late", afrec_late},

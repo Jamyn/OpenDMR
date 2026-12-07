@@ -146,6 +146,7 @@ void dmr_soft_stop(void) { ev("dmrs_stop"); }
 static bool backend_sending;
 static int vox_passes;
 static bool eco_off;
+static bool eco_wakes; // eco_tick() as radio_eco.c's for a beacon asked: the receiver back on, settling
 
 static bool can_start(void) { return true; }
 static bool sending(void) { return backend_sending; }
@@ -177,7 +178,14 @@ void rf_start(void) { ev("rf_start"); }
 void vox_setup(void) { ev("vox_setup"); }
 void vox_pass(void) { vox_passes++; }
 void eco_reset(void) { ev("eco_reset"); }
-void eco_tick(void) {}
+// radio_eco.c eco_tick() with a beacon pending: eco_stop(), rx_power(true): receive_on(), rx_settle(ECO_SETTLE_MS 25)
+void eco_tick(void)
+{
+    if (eco_wakes && eco_off) {
+        eco_off = false;
+        rx_settle(25);
+    }
+}
 bool eco_rx_off(void) { return eco_off; }
 
 static uint16_t aprs_request, data_request;
@@ -1432,6 +1440,63 @@ static void beacon(void)
     check(radio_result(12) == RADIO_REFUSED, "radio_result() not refused");
 }
 
+// The power saving's off phase when a beacon on the channel falls due: the receiver comes back on for it, and the
+// beacon listens there before it keys, not over a station the squelch hasn't read yet (audit C-20, U4-4; the listen
+// before transmitting: docs/manual.en.md, APRS, "a call being received holds the beacon")
+static void beacon_eco(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&c);
+    passes(2);
+    eco_off = true; // the receiver off: the squelch not read
+    air_noise = 0;  // a station on the channel meanwhile
+    passes(2);
+    check(!radio_has_carrier(), "the squelch read with the receiver off");
+    log_reset();
+    eco_wakes = true;
+    aprs_request = 5;
+    passes(1);
+    check(!has("aprs_frame"), "keyed in the pass the receiver came back on");
+    passes(2);
+    check(!has("aprs_frame") && (strcmp(radio_state_name(), "listen") == 0),
+          "keyed over the carrier the squelch then read");
+    air_noise = 255;
+    passes(3);
+    check(has("aprs_frame") && (aprs_last == RADIO_SENT), "not sent once the channel is free");
+    eco_wakes = false;
+}
+
+// A report queued behind a beacon (APRS "Both" on a DMR channel with a beacon frequency: the beacon listens there
+// first) is refused when the channel changes meanwhile, not sent on the new channel's talk group (audit C-20, U4-12)
+static void queued_channel(void)
+{
+    codeplug_channel_t c, d;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    log_reset();
+    away = true; // the beacon on its own frequency, busy there
+    away_busy = true;
+    aprs_request = 5;
+    data_request = 0x8001;
+    passes(1);
+    check(strcmp(radio_state_name(), "listen") == 0, "state %s while the beacon listens", radio_state_name());
+    chan(&d, CODEPLUG_MODE_DMR, 43100000);
+    radio_set_channel(&d);
+    passes(1);
+    away = false;
+    away_busy = false;
+    passes(2);
+    check(has("aprs_finished(5,%d)", RADIO_ABANDONED), "the beacon not given up for the channel");
+    check(!has("data_start") && has("data_finished(32769,%d)", RADIO_REFUSED),
+          "a report asked on the last channel sent on the new one");
+}
+
 // A DMR data burst: listened, sent, its end or fault, its time limit
 static void data(void)
 {
@@ -1490,6 +1555,7 @@ int main(int argc, char **argv)
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
         {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"squelch_uptime", squelch_uptime}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
+        {"beacon_eco", beacon_eco}, {"queued_channel", queued_channel},
         {"data", data},
     };
 

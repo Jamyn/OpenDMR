@@ -27,6 +27,13 @@ FAULTS = (
                             "compared signed: 2^31 ticks (24.86 days) after it the squelch reads as not settled and "
                             "cannot open (audit C-08)",
           'a carrier after 25 days on the channel'),
+    fault('beacon_eco', "radio.c fsm_channel_busy(): in the pass the power saving turns the receiver back on for the "
+                        "beacon (eco_tick(), after read_signal() skipped the squelch), the squelch's has_carrier is "
+                        "still false: the on-channel beacon keys without listening (audit C-20, U4-4)",
+          "keyed in the pass the receiver came back on", "keyed over the carrier the squelch then read"),
+    fault('queued_channel', "radio_fsm.c drain(): a request queued while another listened runs after a channel "
+                            "change, on the new channel (audit C-20, U4-12)",
+          "a report asked on the last channel sent on the new one"),
 )
 
 

@@ -34,6 +34,7 @@
  */
 
 #include <stdio.h>
+#include "hal.h"
 #include "rtc.h"
 #include "settings.h"
 #include "systime.h"
@@ -67,13 +68,32 @@ void datetime_init(void)
 
 uint32_t datetime_now(void)
 {
-    return base_seconds + ((systime_get_ms() - base_ms) / 1000);
+    uint32_t seconds = base_seconds;
+    uint32_t elapsed = systime_get_ms() - base_ms;
+
+    // the base moved up once the ms since it pass 2^31: they wrap at 2^32 (49.7 days without a time set). The input
+    // task reads the clock each second, so the move comes long before the wrap
+    if (elapsed >= 0x80000000u) {
+        uint32_t psr = irq_save();
+        uint32_t whole = (systime_get_ms() - base_ms) / 1000;
+
+        base_seconds += whole;
+        base_ms += whole * 1000;
+        seconds = base_seconds;
+        elapsed = 0;
+        irq_restore(psr);
+    }
+    return seconds + (elapsed / 1000);
 }
 
 bool datetime_set(uint32_t utc_seconds)
 {
+    // the two words as one: datetime_now() may move them up; the cable's time set may come from the 1 ms interrupt
+    uint32_t psr = irq_save();
+
     base_seconds = utc_seconds;
     base_ms = systime_get_ms();
+    irq_restore(psr);
     return rtc_write(utc_seconds);
 }
 

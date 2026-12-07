@@ -90,9 +90,12 @@ static bool fsm_on_dmr_channel(void)
     return rs.dmr_running;
 }
 
+// The squelch read in this pass on a settled receiver (read_signal())
+static bool squelch_read;
+
 // Someone on the channel: a beacon or a burst waits for it to be free. On the beacon's own frequency the noise only
 // (radio_aprs.c); on a DMR channel a call heard or followed by the engine; else the squelch (held open: the noise,
-// rx_carrier_busy())
+// rx_carrier_busy()), busy until it has read the channel (the receiver just back on from the power saving)
 static bool fsm_channel_busy(void)
 {
     if (aprs_tuned_away()) {
@@ -101,7 +104,7 @@ static bool fsm_channel_busy(void)
     if (rs.dmr_running) {
         return rs.audio_needs_amp || dmr_channel_busy();
     }
-    return rx_carrier_busy();
+    return !squelch_read || rx_carrier_busy();
 }
 
 // How long a beacon or a burst waits for a free channel
@@ -190,10 +193,12 @@ static void fsm_ptt_refused(void)
 // squelch would open the speaker there)
 static void read_signal(void)
 {
+    squelch_read = false;
     if (eco_rx_off() || aprs_tuned_away()) {
         return;
     }
     if (is_analog() && !rs.is_transmitting) {
+        squelch_read = rx_settled(); // before the reading: a settle ending during it leaves it uncounted
         squelch_check();
     } else if (rs.dmr_running) {
         dmr_signal();

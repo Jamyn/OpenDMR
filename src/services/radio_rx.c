@@ -86,6 +86,7 @@ static volatile uint8_t scan_peak;
 static volatile uint16_t scan_samples;
 static TickType_t scan_settled_at;
 static TickType_t settled_at;           // after a channel change, the squelch may open from then on
+static bool settling; // before settled_at: compared only then, a deadline 2^31 ticks (24.8 days) old reads as ahead
 static uint8_t css_missing = 0;
 static uint8_t signal_low = 0; // AM, SSB: checks in a row the signal was under the closing level
 static bool rx_end_beep = false; // the carrier end beep is waiting
@@ -305,6 +306,7 @@ void squelch_close(void)
 void rx_settle(uint32_t ms)
 {
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+    settling = true;
 }
 
 // Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF()
@@ -444,6 +446,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         squelch_close();
     }
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(TUNE_SETTLE_MS);
+    settling = true;
     scan_settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(SCAN_SETTLE_MS);
     scan_peak = 0;
     scan_samples = 0;
@@ -779,7 +782,10 @@ void squelch_check(void)
         }
         close = (signal_low >= hold);
     }
-    if (!rs.has_carrier && open && ((int32_t)(xTaskGetTickCount() - settled_at) >= 0)) {
+    if (settling && ((int32_t)(xTaskGetTickCount() - settled_at) >= 0)) {
+        settling = false;
+    }
+    if (!rs.has_carrier && open && !settling) {
         rs.has_carrier = true;
         css_missing = 0;
         trx_af_out(true);

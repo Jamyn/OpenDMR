@@ -153,6 +153,14 @@ bool lock_screen_is_ptt_locked(void)
     return ptt_locked;
 }
 
+bool lock_screen_refuses_tx(void)
+{
+    if (ptt_locked) {
+        show();
+    }
+    return ptt_locked;
+}
+
 static bool is_key(const ui_event_t *ev)
 {
     return (ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_LONG) || (ev->type == UI_EVENT_KEY_REPEAT) ||

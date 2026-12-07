@@ -59,4 +59,7 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length);
 void flash_batch_start(void);
 bool flash_batch_end(void);
 
+// Before the power is cut: the flash taken for good, once a write in progress has ended
+void flash_hold(void);
+
 #endif

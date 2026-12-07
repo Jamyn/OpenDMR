@@ -87,6 +87,7 @@ static void refused(void)
               (why == RADIO_TX_RX_ONLY)       ? TEXT_RX_ONLY
               : (why == RADIO_TX_OUT_OF_BAND) ? TEXT_OUT_OF_BAND
               : (why == RADIO_TX_RF_NO_LOCK)  ? TEXT_RF_NO_LOCK
+              : (why == RADIO_TX_NO_CALLSIGN) ? TEXT_NO_CALLSIGN
                                               : TEXT_SMS_NO_CHANNEL,
               UI_NOTICE_ERROR, 3000);
 }

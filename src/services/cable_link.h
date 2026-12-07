@@ -39,6 +39,7 @@
 void cable_link_init(void);
 
 // Handles the request received if it is complete; fromMonitor: called by the 1 ms interrupt while the tasks are stalled
+// (only the command line's "mem" requests answered then, the rest refused)
 void cable_link_handle_pending(bool from_monitor);
 
 // A request came in the last second: its bytes on the cable can read as the PTT of the jack

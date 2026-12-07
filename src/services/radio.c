@@ -210,6 +210,7 @@ static void receive_work(void)
     broadcast_check();
     aprs_rx_update();
     eco_tick();
+    standby_led_pass();
 }
 
 // Transmitting: the tones asked (radio_tx_signal(): DTMF and the like), then as receiving (the VOX releases the PTT,

@@ -475,6 +475,14 @@ radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
     if (!codeplug_frequency_can_transmit(c->tx_freq) || !in_band_limits(c->tx_freq)) {
         return RADIO_TX_OUT_OF_BAND;
     }
+    if ((c->mode == CODEPLUG_MODE_M17) || (c->mode == CODEPLUG_MODE_YSF) || (c->mode == CODEPLUG_MODE_DSTAR)) {
+        char name[9];
+
+        codeplug_get_radio_name(name);
+        if (!codeplug_name_is_callsign(name)) {
+            return RADIO_TX_NO_CALLSIGN;
+        }
+    }
     return RADIO_TX_OK;
 }
 

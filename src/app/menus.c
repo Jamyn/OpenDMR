@@ -234,6 +234,24 @@ static const ui_custom_t caller_place = {
     .is_bool = true,
 };
 
+// The green LED's flash while nothing is heard (extra_options.h, #415)
+static void standby_led_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_STANDBY_LED) ? TEXT_ON : TEXT_OFF));
+}
+
+static void standby_led_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_STANDBY_LED, direction > 0);
+}
+
+static const ui_custom_t standby_led = {
+    .format = standby_led_format,
+    .change = standby_led_change,
+    .is_bool = true,
+};
+
 // P25 callers looked up in the DMR IDs and contacts, or shown by their ID (extra_options.h, #126)
 static void p25_lookup_format(char *buffer, size_t size)
 {
@@ -332,6 +350,7 @@ static const ui_item_t display_options_items[] = {
     {TEXT_BACKLIGHT_TIMEOUT, ICONS_COUNT, UI_ITEM_NUMBER, &backlight_timeout, NULL},
     {TEXT_AUTO_NIGHT, ICONS_COUNT, UI_ITEM_BIT, &auto_night, NULL},
     {TEXT_LEDS, ICONS_COUNT, UI_ITEM_BIT, &leds, NULL},
+    {TEXT_STANDBY_LED, ICONS_COUNT, UI_ITEM_CUSTOM, &standby_led, NULL},
     {TEXT_AUTO_TIMEZONE, ICONS_COUNT, UI_ITEM_CUSTOM, &auto_timezone, NULL},
     {TEXT_TIMEZONE, ICONS_COUNT, UI_ITEM_CUSTOM, &timezone, NULL},
     {TEXT_TIME, ICONS_COUNT, UI_ITEM_CUSTOM, &time_shown, NULL},

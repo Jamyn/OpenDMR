@@ -56,6 +56,14 @@
 static last_heard_entry_t entry; // 80 bytes: not on the UI task stack
 static uint32_t own_id;
 static int first; // the entry on the top row
+// The caller selected with the keys (or on opening), found again when a call reorders the list (last_heard_find())
+static struct {
+    bool set; // false: none (the list was empty)
+    bool by_callsign;
+    uint8_t mode;
+    uint32_t id;
+    char callsign[LAST_HEARD_TEXT_SIZE];
+} chosen;
 
 // The selection inside the list, and on the rows
 static void clamp(int32_t *selected)
@@ -72,12 +80,23 @@ static void clamp(int32_t *selected)
     }
 }
 
+// The selection moved: clamped, and its caller kept to follow it
+static void pick(int32_t *selected)
+{
+    clamp(selected);
+    chosen.set = last_heard_get(*selected, &entry);
+    chosen.by_callsign = last_heard_is_callsign(&entry);
+    chosen.mode = entry.timeslot;
+    chosen.id = entry.id;
+    memcpy(chosen.callsign, entry.text, sizeof(chosen.callsign));
+}
+
 static void enter(void *arg)
 {
     (void)arg;
     own_id = codeplug_get_dmr_id();
     aprs_heard_seen(); // the new APRS stations looked at: the status bar's count goes
-    clamp(ui_state());
+    pick(ui_state());
     ui_timer_start(REFRESH_MS);
 }
 
@@ -106,6 +125,12 @@ static bool handle(const ui_event_t *ev)
     }
     if (ev->type == UI_EVENT_DATA) {
         if (ev->what & UI_DATA_LAST_HEARD) {
+            // a call moves its caller to the top: the selection stays on its caller, so OK takes the one shown
+            if (chosen.set) {
+                int at = last_heard_find(chosen.id, chosen.mode, chosen.by_callsign ? chosen.callsign : NULL);
+
+                *selected = (at >= 0) ? at : *selected;
+            }
             clamp(selected);
             return true;
         }
@@ -115,12 +140,12 @@ static bool handle(const ui_event_t *ev)
         // As the original: no wrapping
         if (ev->key == UI_KEY_DOWN) {
             *selected = sk2 ? (count - 1) : ((*selected < (count - 1)) ? (*selected + 1) : *selected);
-            clamp(selected);
+            pick(selected);
             return true;
         }
         if (ev->key == UI_KEY_UP) {
             *selected = (sk2 || (*selected == 0)) ? 0 : (*selected - 1);
-            clamp(selected);
+            pick(selected);
             return true;
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
@@ -134,6 +159,7 @@ static bool handle(const ui_event_t *ev)
     }
     if ((ev->type == UI_EVENT_KEY_LONG) && (ev->key == UI_KEY_HASH) && !(ev->modifiers & UI_MODIFIER_SK1) && !sk2) {
         last_heard_clear(); // its UI_DATA_LAST_HEARD brings the redraw
+        chosen.set = false;
         *selected = 0;
         first = 0;
         return true;

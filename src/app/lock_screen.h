@@ -40,6 +40,7 @@ void lock_screen_unlock(void);                // shows "Unlocked" (the PIN scree
 const ui_screen_t *lock_screen_start(void);
 bool lock_screen_is_keypad_locked(void);
 bool lock_screen_is_ptt_locked(void); // for the transmit code: no transmit while true
+bool lock_screen_refuses_tx(void);    // a transmission outside the home screens: true, with the notice, when locked
 
 // First thing in the handle() of the home screens (channel, VFO): true when the lock takes the event (return false
 // then). A key while locked shows "Locked / SK1 + * to unlock"; SK1 + * unlocks (with the lock PIN: any key asks for it).

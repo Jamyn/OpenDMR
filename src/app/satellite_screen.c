@@ -62,6 +62,7 @@
 #include "radio.h"
 #include "tx_screen.h"
 #include "aprs.h"
+#include "lock_screen.h"
 #include "systime.h"
 
 #define PREDICT_MS     10   // a prediction step each, while predicting
@@ -369,6 +370,9 @@ static bool handle(const ui_event_t *ev)
         if (press && (ev->key == UI_KEY_GREEN)) {
             next_freq_kind();
             return true;
+        }
+        if (press && (ev->key == UI_KEY_PTT) && lock_screen_refuses_tx()) {
+            return false; // the PTT locked (only the home screens filter it): nothing sent
         }
         // On the APRS frequencies the PTT sends a beacon through the satellite's digipeater (#55), no voice there
         if (press && (ev->key == UI_KEY_PTT) && tuned && (freq_kind == SATELLITE_FREQ_APRS)) {

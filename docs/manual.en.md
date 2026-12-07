@@ -343,8 +343,8 @@ Hold the **PTT** to transmit, release it to stop. The transmit screen (no screen
   frequency, a large timer (with a transmit timeout: the time left and a bar, amber near the end), an 8 segment mic
   level;
 - Repeaters: "Waking repeater" while waking it, "No repeater" when it doesn't answer;
-- When the radio can't transmit (out of band, Rx only channel, timeout, no repeater) the reason stays on the screen
-  until the PTT is released.
+- When the radio can't transmit (out of band, Rx only channel, timeout, no repeater; on M17, YSF and D-STAR, no callsign
+  under General in the CPS) the reason stays on the screen until the PTT is released.
 
 While transmitting:
 
@@ -646,7 +646,8 @@ for good).
 <img src="manual/en/display-options.png" alt="Display options"> <img src="manual/en/display-options-2.png" alt="Display options 2">
 
 Brightness (day), Nite bright, Min bright (the backlight when "off"); Mode (Auto / Squelch / Manual / Buttons),
-Timeout; Auto night; LEDs; Timezone (an hour a step, a quarter with SK2 held); Time shown in UTC or local time;
+Timeout; Auto night; LEDs; Standby LED (the green LED flashes briefly every 4 s while nothing is
+heard; off by default); Timezone (an hour a step, a quarter with SK2 held); Time shown in UTC or local time;
 Caller's place (the city and state of a DMR caller on the receive screen; the country always shows); Recent callers
 (the last two callers under the talk group line on a DMR or P25 channel, on by default); Hide freq (Off / Dual Watch / All:
 channels shown with their name and the rest of the panel, without the RX / TX frequencies, in dual watch only or on the

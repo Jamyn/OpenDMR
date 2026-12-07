@@ -54,6 +54,7 @@
 #include "dmr.h"
 #include "tx_screen.h"
 #include "ysf_radio.h"
+#include "lock_screen.h"
 #include "number_entry.h"
 #include "nxdn_id.h"
 #include "extra_options.h"
@@ -297,6 +298,9 @@ static void send_ysf_room(void)
     // modem sends corrupts what it sends (the header went out wrong, the hotspot took the command as a late entry)
     ui_key_beep(NULL);
     ui_pop();
+    if (lock_screen_refuses_tx()) {
+        return;
+    }
     if (!ysf_radio_send_dtmf(code)) {
         ui_notify_text(TEXT_UI_OK, "YSF busy", UI_NOTICE_ERROR, 1500);
         return;
@@ -356,7 +360,10 @@ static bool handle(const ui_event_t *ev)
     int digit = ui_key_digit(ev->key);
 
     if (ev->type == UI_EVENT_ROTARY) {
-        step(ev->steps);
+        // as UP / DOWN: the all call and a DTMF code are not numbers to step
+        if ((entry.type != ENTRY_ALL) && (entry.type != ENTRY_DTMF) && (entry.type != ENTRY_DTMF_ROOM)) {
+            step(ev->steps);
+        }
         return true;
     }
     if (press) {

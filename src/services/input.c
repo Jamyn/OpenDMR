@@ -210,6 +210,7 @@ static void input_task(void *arg)
         int32_t rotary = rotary_get_count();
 
         if (power_off_pending() || auto_off) {
+            power_off_begin();
             settings_save_if_changed();
             power_off_save_all();
             // Last, after the flash waits (the UI task may key it then): with the knob on the power stays on and the

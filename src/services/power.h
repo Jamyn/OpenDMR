@@ -32,11 +32,12 @@
 #include <stdbool.h>
 
 // The power switch (the volume knob). Checked by the 1 ms interrupt (systime.c): turned off, it asks the input task to
-// save the settings and switch off (power_off_pending(), power_off()); after POWER_OFF_FORCE_MS it switches off
-// itself, so it works even if the tasks are stalled.
+// save the settings and switch off (power_off_pending(), power_off_begin(), power_off()); after POWER_OFF_FORCE_MS it
+// switches off itself, so it works even if the tasks are stalled; once the saves begin, after POWER_OFF_SAVE_MS.
 void power_check_1ms(void);
 bool power_off_pending(void);
-void power_off(void); // cuts the power: doesn't return
+void power_off_begin(void);
+void power_off(void); // cuts the power once the flash is free: doesn't return
 
 // Saved before the power goes (the input task, after the settings): a screen keeping its own data registers it
 #define POWER_OFF_SAVERS 8

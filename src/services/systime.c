@@ -30,7 +30,7 @@
  * OpenDMR: the 1 ms timer (timer block 1, vector 34, "TIMER2" of the main firmware), the power switch check
  * (power.c), the rotary encoder (rotary.c), the battery sample each second (battery.c) and the monitor.
  *
- * The monitor: when the FreeRTOS tick or the main task stops for 2 s, this interrupt answers the cable requests
+ * The monitor: when the FreeRTOS tick or the main task stops for 2 s, this interrupt answers the cable's "mem" requests
  * itself (cable_link_handle_pending()) and records what it interrupted, so a stalled radio can still be read with dm32dbg.py.
  *
  * The watchdog (from systime_watchdog_start(), at the end of the start): fed here while the tick and the main task run.

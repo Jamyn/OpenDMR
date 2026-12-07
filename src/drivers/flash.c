@@ -59,6 +59,7 @@
 #define SECTOR_ERASE_MS 500 // worst case
 
 static uint32_t part_id;
+static bool idle; // the chip seen idle after its last command; false at start and after a timeout
 static uint8_t sector_buffer[FLASH_SECTOR_SIZE];
 static bool batch = false;
 static int32_t batch_sector = -1;
@@ -121,12 +122,20 @@ static bool wait_ready(uint32_t timeout_ms)
 
         command(&cmd, 1, &status, 1);
         if ((status & STATUS1_BUSY) == 0) {
+            idle = true;
             return true;
         }
         delay_us(100);
     }
     flash_wait_timeouts++;
+    idle = false;
     return false;
+}
+
+// Before a command: a busy chip (an erase left running by a timeout or a reset) ignores all but the status read
+static bool ready(void)
+{
+    return idle || wait_ready(SECTOR_ERASE_MS);
 }
 
 static void write_enable(void)
@@ -140,6 +149,9 @@ static bool erase_sector_raw(uint32_t address)
 {
     uint8_t cmd[4];
 
+    if (!ready()) {
+        return false;
+    }
     address_command(cmd, CMD_SECTOR_ERASE, address);
     write_enable();
     command(cmd, sizeof(cmd), NULL, 0);
@@ -151,6 +163,9 @@ static bool program_raw(uint32_t address, const uint8_t *data, uint32_t length)
 {
     uint8_t cmd[4];
 
+    if (!ready()) {
+        return false;
+    }
     address_command(cmd, CMD_PAGE_PROGRAM, address);
     write_enable();
     select();
@@ -175,6 +190,7 @@ bool flash_init(void)
     gpio_output(PIN_FLASH_CS, true);
     delay_us(160);
 
+    (void)wait_ready(SECTOR_ERASE_MS); // an erase may still run after a reset of the CPU alone
     command(&cmd, 1, id, sizeof(id));
     part_id = (id[1] << 8) | id[2];
 
@@ -189,6 +205,7 @@ uint32_t flash_part_id(void)
 bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
 {
     uint8_t cmd[4];
+    bool ok;
 
     if ((length == 0) || (address >= FLASH_SIZE) || (length > (FLASH_SIZE - address))) {
         return false;
@@ -196,9 +213,12 @@ bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
 
     address_command(cmd, CMD_READ_DATA, address);
     lock();
-    command(cmd, sizeof(cmd), data, length);
+    ok = ready();
+    if (ok) {
+        command(cmd, sizeof(cmd), data, length);
+    }
     unlock();
-    return true;
+    return ok;
 }
 
 uint64_t flash_unique_id(void)
@@ -208,6 +228,7 @@ uint64_t flash_unique_id(void)
     uint64_t value = 0;
 
     lock();
+    (void)ready();
     command(cmd, sizeof(cmd), id, sizeof(id));
     unlock();
     for (int i = 0; i < 8; i++) {
@@ -354,6 +375,11 @@ bool flash_write(uint32_t address, const uint8_t *data, uint32_t length)
     }
     unlock();
     return ok;
+}
+
+void flash_hold(void)
+{
+    lock();
 }
 
 void flash_batch_start(void)

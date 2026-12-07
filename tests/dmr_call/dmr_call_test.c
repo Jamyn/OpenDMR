@@ -1185,6 +1185,55 @@ static void scenario_gps(void)
     CHECK(dmr_call(&c) && !c.has_location, "another caller: no location yet");
 }
 
+// A position an LRRP report carried (dmr.c dmr_location_heard(), #397), taken as a text message is: a group one only
+// when the receive filters take its talk group, a private one only to our own ID. A sender already in Last heard: only
+// its position changes (no new entry: its call, talk group and place kept); a new one is added once, as a data call to
+// that destination on that timeslot, then its position. The caller panel: for the call shown only
+static void scenario_location(void)
+{
+    dmr_call_t c;
+    int posts;
+
+    dmr_set_own_id(RADIO_ID);
+    dmr_set_tx_id(TG);
+    settings.dmr_destination_filter = DMR_DESTINATION_FILTER_TG;
+
+    dmr_location_heard(CALLER, 3100, true, 1, 3834520, -48100);
+    CHECK(n_lh_add == 0 && n_lh_location == 0, "a talk group the filters don't take: nothing");
+    dmr_location_heard(CALLER, 1234567, false, 1, 3834520, -48100);
+    CHECK(n_lh_add == 0 && n_lh_location == 0, "a private one to another radio: nothing");
+
+    dmr_location_heard(CALLER, TG, true, 1, 3834520, -48100);
+    CHECK(n_lh_add == 1 && lh_id == CALLER && lh_tg == (((uint32_t)FLCO_GROUP << 24) | TG) && lh_ts == 1 &&
+              !lh_text_null && strcmp(lh_text, "CALLER3021234") == 0,
+          "a new sender: added as a data call to its talk group, id %lu tg %08lx ts %u \"%s\"", (unsigned long)lh_id,
+          (unsigned long)lh_tg, lh_ts, lh_text);
+    CHECK(n_lh_location == 2 && lh_location_id == CALLER && lh_lat == 3834520 && lh_lon == -48100,
+          "a new sender: its position after it (%d calls) %ld %ld", n_lh_location, (long)lh_lat, (long)lh_lon);
+    dmr_location_heard(CALLER, TG, true, 0, -3460370, -5838160);
+    CHECK(n_lh_add == 1 && n_lh_location == 3 && lh_lat == -3460370 && lh_lon == -5838160,
+          "a sender in Last heard: its position changed in place, not added again (%d adds)", n_lh_add);
+
+    dmr_location_heard(CALLER2, RADIO_ID, false, 0, 100, 200);
+    CHECK(n_lh_add == 2 && lh_id == CALLER2 && lh_tg == (((uint32_t)FLCO_PRIVATE << 24) | RADIO_ID) && lh_ts == 0,
+          "a private one to us: added as a private data call, tg %08lx", (unsigned long)lh_tg);
+
+    // the caller panel
+    heard(FLCO_GROUP, TG, CALLER, 0);
+    CHECK(dmr_call(&c) && !c.has_location, "a call: no position yet");
+    posts = n_posts;
+    dmr_location_heard(CALLER2, TG, true, 0, 4550000, -7575000);
+    CHECK(dmr_call(&c) && !c.has_location && n_posts == posts,
+          "another sender's position: the call shown not changed, the UI not told");
+    dmr_location_heard(CALLER, TG, true, 0, 4550000, -7575000);
+    CHECK(dmr_call(&c) && c.has_location && c.latitude_e5 == 4550000 && c.longitude_e5 == -7575000 &&
+              n_posts == posts + 1, "the shown caller's position: on the panel, the UI told");
+    dmr_call_over();
+    posts = n_posts;
+    dmr_location_heard(CALLER, TG, true, 0, 100, 100);
+    CHECK(n_posts == posts && lh_lat == 100, "the call over: Last heard only, the UI not told");
+}
+
 // An over of the software receiver: the engine's task ticks every few ms, many times in an over
 static void over(void)
 {
@@ -1546,6 +1595,7 @@ static const struct {
     {"after_tick", scenario_after_tick},
     {"talker_alias", scenario_talker_alias},
     {"gps", scenario_gps},
+    {"location", scenario_location},
     {"beeps", scenario_beeps},
     {"beeps_short_over", scenario_beeps_short_over},
     {"isr", scenario_isr},

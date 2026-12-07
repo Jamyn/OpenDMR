@@ -33,6 +33,8 @@
 #include "dmr_soft.h"
 #include "ambe.h"
 #include "dmr_data.h"
+#include "dmr_sms.h"
+#include "lrrp.h"
 #include "sms.h"
 #include "dmr_signal.h"
 
@@ -1278,6 +1280,51 @@ static void rx_data(void)
           "data: log 1 crc_ok %u length %u sap %u", e->crc_ok, e->length, e->sap);
 }
 
+// An LRRP document (#397) in an IPv4 / UDP datagram from src to port, as a data packet on timeslot 1
+static void lrrp_packet(const uint8_t *doc, int n, uint16_t port, bool group, uint32_t dst, uint32_t src)
+{
+    static dmr_data_tx_t tx;
+    uint8_t ip[128];
+    int length = dmr_ip_udp(ip, (int)sizeof(ip), DMR_IP_RADIO(src), group ? DMR_IP_GROUP(dst) : DMR_IP_RADIO(dst),
+                            64, port, doc, n);
+
+    CHECK(dmr_data_unconfirmed(&tx, 1, group, DMR_SAP_IP, dst, src, ip, length), "lrrp: packet not encoded");
+    data_lane(1, &tx, channel_cc, DMR_SYNC_BS_DATA);
+    idle_bursts(1, 2, channel_cc, DMR_SYNC_BS_DATA);
+}
+
+// LRRP (#397): a report's position to Last heard (dmr_location_heard()), never to the text messages; a response
+// without a position to neither. Other datagrams to the text messages, which keep only their own ports (sms.c: the
+// text and TMS ports): an LRRP request, the report's document to the text port
+static void rx_lrrp(void)
+{
+    // dmr_soft/c/lrrp_test.c: a triggered report, 38.3452 N 0.4810 W; an immediate response, no fix; a request
+    static const uint8_t report[] = {0x0D, 0x1A, 0x22, 0x04, 0x00, 0x00, 0x00, 0x01, 0x34, 0x1f, 0xab, 0x08, 0xa5,
+                                     0x1e, 0x66, 0x36, 0x89, 0x0f, 0xaf, 0xff, 0xa8, 0x6f, 0xc6, 0x56, 0x87, 0x6C,
+                                     0x05, 0x40};
+    static const uint8_t no_fix[] = {0x07, 0x05, 0x22, 0x01, 0x2a, 0x37, 0x10};
+    static const uint8_t request[] = {0x04, 0x06, 0x22, 0x04, 0x00, 0x00, 0x00, 0x01};
+
+    start_rx();
+    lrrp_packet(report, (int)sizeof(report), LRRP_PORT, true, 9, 3330001);
+    lrrp_packet(no_fix, (int)sizeof(no_fix), LRRP_PORT, false, 2220001, 3330002);
+    lrrp_packet(request, (int)sizeof(request), LRRP_PORT, false, 2220001, 3330003);
+    lrrp_packet(report, (int)sizeof(report), DMR_SMS_PORT_TEXT, false, 2220001, 3330004);
+    render_bs(2);
+    feed_all();
+    CHECK(dmr_soft_stats.data_packets == 4, "lrrp: %u packets, expected 4", (unsigned)dmr_soft_stats.data_packets);
+    CHECK(n_locations == 1, "lrrp: %d positions, expected the report's", n_locations);
+    if (n_locations >= 1) {
+        const location_rx_t *l = &locations[0];
+        CHECK(l->src == 3330001 && l->dst == 9 && l->group && l->ts == 1 && abs(l->lat - 3834520) <= 1 &&
+                  abs(l->lon + 48100) <= 1,
+              "lrrp: the report from %u to %u group %d ts %u at %ld %ld", (unsigned)l->src, (unsigned)l->dst, l->group,
+              l->ts, (long)l->lat, (long)l->lon);
+    }
+    CHECK(n_sms == 2 && sms[0].p.src == 3330003 && sms[1].p.src == 3330004,
+          "lrrp: %d packets to the text messages, expected the request and the text port's", n_sms);
+}
+
 // what is not taken: Rate 3/4 and Rate 1 blocks, a confirmed packet's header, a header with its CRC wrong, a block
 // without a header, a packet whose blocks stop coming, a burst whose FEC fails
 static void rx_data_refused(void)
@@ -1902,6 +1949,7 @@ int main(int argc, char **argv)
         {"rx_privacy_header", rx_privacy_header},
         {"rx_counters", rx_counters},
         {"rx_data", rx_data},
+        {"rx_lrrp", rx_lrrp},
         {"rx_data_refused", rx_data_refused},
         {"tx_direct", tx_direct},
         {"tx_private_gps", tx_private_gps},

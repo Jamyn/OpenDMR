@@ -37,7 +37,7 @@ SOFT = CProgram('dmr_soft', sources=('tests/dmrsoft/dmr_soft_test.c', 'tests/dmr
 
 RX = ('rx_repeater_call', 'rx_direct_ms', 'rx_tdma_direct', 'rx_late_entry', 'rx_missed_sync', 'rx_colour_code',
       'rx_timeslot_filter', 'rx_bad_crc', 'rx_filtered', 'rx_talker_alias', 'rx_two_calls', 'rx_timeout',
-      'rx_counters', 'rx_data', 'rx_data_refused')
+      'rx_counters', 'rx_data', 'rx_lrrp', 'rx_data_refused')
 TX = ('tx_direct', 'tx_private_gps', 'tx_key_fails', 'tx_engine', 'tx_repeater', 'tx_wake', 'tx_data', 'tx_data_fails',
       'tx_data_repeater', 'tx_data_engine', 'api')
 

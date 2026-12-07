@@ -19,7 +19,7 @@ DMR_CALL = CProgram('dmr_call', sources=('tests/dmr_call/dmr_call_test.c', 'test
                     flags=('-Wno-asm-operand-widths', '-fno-inline'))
 
 SCENARIOS = ('channel', 'rx_group', 'filter', 'enter_leave', 'transmit', 'data', 'call', 'after_tick', 'talker_alias',
-             'gps', 'beeps', 'isr', 'compat')
+             'gps', 'location', 'beeps', 'isr', 'compat')
 FAULTS = (
     fault('beeps_short_over', 'dmr.c rx_beeps(): a software receiver over that ends while the carrier begin beep plays '
                               'loses its talker end beep (the talker begin branch clears it)',

@@ -144,7 +144,7 @@ opened and closes it. The VFO quick menu works the same.
 | DMR Filter | None / this talk group / this contact / the talk groups of the RX group list; also which calls P25 trunk following takes ([P25 trunk following](#p25-trunk-following)) |
 | CC Scan | On: finds the colour code by itself (the colour code filter off) |
 | TS Filter | On: only the channel's timeslot is heard |
-| Talkaround | On a repeater channel: talk direct on the receive frequency |
+| Talkaround | On a repeater channel: talk direct on the receive frequency (that channel only: off on another channel) |
 | Dist sort | Channels of the zone in order of distance from you (needs your location) |
 | Add to zone | Pick a zone, then append this channel to it (the zone itself, not All Channels) |
 

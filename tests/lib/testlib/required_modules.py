@@ -106,6 +106,9 @@ REQUIRED = {
     'tests/home_screens/test_home_screens.py':
         'the channel and VFO screens: keys, zones, typing, steps, scan and tone scan, calls, what is drawn; the zone '
         'list',
+    'tests/position/test_aprs_rx.py':
+        'APRS received (#381): the packet parser on APRS 1.0.1 frames and under fault injection, the AFSK '
+        'demodulator in noise',
     'tests/position/test_position.py':
         'APRS beacons and frames, GPS NMEA parsing and clock, satellite pass prediction, the automatic timezone',
     'tests/p25/test_p25_phy.py':

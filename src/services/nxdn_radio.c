@@ -210,12 +210,16 @@ static void message(const uint8_t *msg, int len, uint8_t ran)
     call.src = src;
     call.dst = dst;
     call.ran = ran;
+    call.encrypted = (msg[7] >> 6) != 0;
 }
 
 /* ---- the voice ---- */
 
 static void voice(const uint8_t ambe[9])
 {
+    if (call.encrypted) { // not played (no key)
+        return;
+    }
     int16_t *out = voice_play_frame();
     if (!out) { // the playback fell behind: the newest frame dropped
         nxdn_radio_stats.pcm_drops++;

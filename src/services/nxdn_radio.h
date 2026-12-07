@@ -42,6 +42,7 @@ typedef struct {
     bool active;   // a call is being received
     uint8_t type;  // VCALL call type: 0 broadcast, 1 group, 4 individual ...
     uint8_t ran;   // the SACCH's RAN
+    bool encrypted; // the VCALL's cipher type not 0 (TS 1-A 6.4.1.1, octet 7): muted
     uint16_t src;  // 0: not known yet
     uint16_t dst;  // the group or the unit called
 } nxdn_call_t;

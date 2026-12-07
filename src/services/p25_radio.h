@@ -45,6 +45,7 @@ typedef struct {
     uint16_t tgid;   // group call (lco 0)
     uint32_t src;    // valid once src_known (0 before: not known yet)
     bool src_known;  // an LDU1's link control (or the grant) gave src: then 0 or P25_UNIT_ALL means no identity (#324)
+    bool es_seen;    // an encryption sync (HDU, LDU2) gave encrypted: the link control's no longer read
     uint32_t dst;    // unit to unit (lco 3)
     uint8_t lco;
     uint32_t voice_freq; // trunk following (p25_radio.c): the voice channel's frequency (10 Hz); 0: none

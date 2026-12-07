@@ -453,6 +453,7 @@ static void unit(int duid)
         if (f->es.ok) {
             call.tgid = f->tgid;
             call.encrypted = (f->es.algid != P25_ALGID_CLEAR) && (f->es.algid != 0);
+            call.es_seen = true;
         }
         break;
     case P25_DUID_LDU1:
@@ -468,7 +469,8 @@ static void unit(int duid)
                 call.src = f->lc.src;
                 call.dst = f->lc.dst;
                 call.src_known = true;
-                if (f->lc.svc & P25_SERVICE_ENCRYPTED) { // joined late: muted from here, not from the LDU2's ES
+                // joined late: muted from here, not from the LDU2's ES; once an ES came, it alone says
+                if ((f->lc.svc & P25_SERVICE_ENCRYPTED) && !call.es_seen) {
                     call.encrypted = true;
                 }
             } else if (!f->lc.ok) {
@@ -476,6 +478,7 @@ static void unit(int duid)
             }
         } else if (f->es.ok) {
             call.encrypted = (f->es.algid != P25_ALGID_CLEAR) && (f->es.algid != 0);
+            call.es_seen = true;
         }
         for (int k = ldu_voiced; k < 9; k++) { // the ones not decoded as they came (receive())
             voice(f->imbe[k]);

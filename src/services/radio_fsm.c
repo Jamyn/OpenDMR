@@ -308,6 +308,11 @@ static void drain(rfsm_t *m)
         if (m->channel_deferred) {
             m->channel_deferred = false;
             m->ops->apply_channel();
+            // the requests waiting were asked on the channel left (radio.h: refused once it changed)
+            for (uint8_t i = 0; i < m->queued; i++) {
+                m->ops->notify(m->queue[i].id, RFSM_REFUSED);
+            }
+            m->queued = 0;
         } else if (m->ptt_wanted && !m->ptt_handled) {
             ptt_press(m);
         } else if (m->queued > 0) {

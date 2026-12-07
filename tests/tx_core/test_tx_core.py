@@ -1,7 +1,8 @@
 """The radio task's transmit side (src/services/radio_tx.c) and VOX (src/services/radio_vox.c, vox.c) through the real
 task, state machine, transmit check and receive side: the power levels, FM key-up / key-down order, the FM tones,
 MDC1200 and the tail, the DMR / P25 / NXDN / M17 / YSF backends, the refusals, the beacon and data burst, the VOX's
-keying, hang and holds. The chips and the other radio parts are fakes in tests/tx_core/radio_tx_test.c."""
+keying, hang and holds. The chips and the other radio parts are fakes in tests/tx_core/radio_tx_test.c. The GPIO
+writes that switch the PA (src/hal/gpio.c), interrupted."""
 import pytest
 
 from testlib.cc import CProgram
@@ -35,3 +36,23 @@ BUGS = (
 @pytest.mark.parametrize('scenario,checks', plain(SCENARIOS) + list(BUGS))
 def test_radio_tx(check_c, scenario, checks):
     run(check_c, RADIO_TX, scenario, checks)
+
+# The GPIO writes (src/hal/gpio.c) over a model of the ports' registers, an interrupt taken between a write's load and
+# its store. The C test is tests/tx_core/gpio_test.c
+GPIO = CProgram(
+    'gpio',
+    sources=('tests/tx_core/gpio_test.c', 'tests/lib/c/scenario.c'),
+    includes=('tests/lib/c', 'src/hal'),
+)
+GPIO_BUGS = (
+    fault('preempted', "hal/gpio.c: each write reads its whole port register and stores it back with interrupts on, so "
+          "an interrupt between the load and the store (the rf task's PA select, an HR_C7000 interrupt's LED) changes "
+          "another pin of the port and the store puts the old value back (audit C-10)",
+          'the PA switched on during gpio_output() kept', 'the PA switched off during gpio_set() kept',
+          'the LED turned off during gpio_reset() kept', 'the direction changed during gpio_input() kept'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(('writes',)) + list(GPIO_BUGS))
+def test_gpio(check_c, scenario, checks):
+    run(check_c, GPIO, scenario, checks)

@@ -51,6 +51,7 @@ typedef struct {
 void dstar_radio_start(void);
 void dstar_radio_stop(void);
 bool dstar_radio_call(dstar_call_t *out); // the call now (false: none)
+bool dstar_radio_heard_within(uint32_t ms); // a header, a late entry or a data sync in the last ms (the scan)
 // The D-STAR settings: the custom data block CUSTOM_DATA_TYPE_DSTAR of the codeplug (the CPS writes it; none: all
 // empty). Text in ASCII, space or NUL padded.
 #define DSTAR_SETTINGS_VERSION 1

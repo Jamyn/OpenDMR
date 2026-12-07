@@ -89,8 +89,18 @@ static dstar_call_t call;
 static uint32_t rx_frames_logged; // voice frames of the call in the delay log
 static bool header_seen; // this transmission's header received (voice frames follow it), until the end / lost
 static TickType_t last_frame;
+static volatile TickType_t heard_at; // a header, a late entry or a data sync received (dstar_radio_heard_within())
+static volatile bool heard;
 
 /* ---- the call ---- */
+
+// Not at every voice frame: after a retune the bits stay locked on the noise, as frames of the call, until the sync is
+// lost (dstar_demod.c LOST_SYNCS)
+static void heard_now(void)
+{
+    heard_at = xTaskGetTickCount();
+    heard = true;
+}
 
 static struct { // what the last heard list has of this call (nxdn_radio.c: the same)
     char src[9];
@@ -173,19 +183,23 @@ static void voice(const uint8_t ambe[9])
 static void on_voice(void)
 {
     int n = (rx.voice_n + 20) % 21; // the frame just in (0: the one with the data sync)
+    bool synced = (n == 0) && rx.sync_ok;
     if (!call.active) {
         // late entry: once the next data sync confirms the frames (the first one found them; noise matches a data
         // sync within a bit every ~10 s), or at once when that sync was exact and the first frame's AMBE needed at
         // most one correction (random bits: ~1 in 10^5 frames; an exact sync in noise ~once an hour)
         uint8_t d49[49];
         bool sure = (n == 1) && (rx.late_sync_errors == 0) && (ambe_dstar_decode_frame(rx.voice, d49) <= 1);
-        if (!header_seen && !((n == 0) && rx.sync_ok) && !sure) {
+        if (!header_seen && !synced && !sure) {
             return;
         }
         call_begin();
+        heard_now();
         if (rx.header_ok) { // resent in the slow data before the call began
             take_header();
         }
+    } else if (synced) {
+        heard_now();
     }
     last_frame = xTaskGetTickCount();
     voice(rx.voice);
@@ -222,6 +236,7 @@ static void on_bit(void *ctx, int bit)
         p25_ev_log(73, rx.header_ok); // the delay log: a header received (arg: its P_FCS right)
         header_seen = rx.header_ok;
         if (rx.header_ok) {
+            heard_now();
             call_begin();
             take_header();
         }
@@ -505,7 +520,9 @@ static const afrx_ops_t ops = {
 
 void dstar_radio_start(void)
 {
-    (void)afrx_start(&ops);
+    if (afrx_start(&ops)) {
+        heard = false;
+    }
 }
 
 void dstar_radio_stop(void)
@@ -522,4 +539,9 @@ bool dstar_radio_call(dstar_call_t *out)
 {
     *out = call;
     return call.active;
+}
+
+bool dstar_radio_heard_within(uint32_t ms)
+{
+    return heard && ((xTaskGetTickCount() - heard_at) < pdMS_TO_TICKS(ms));
 }

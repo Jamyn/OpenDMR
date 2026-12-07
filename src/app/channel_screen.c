@@ -374,8 +374,13 @@ codeplug_channel_t *channel_screen_edit(void)
 
 static scan_kind_t scan_kind(void)
 {
-    return (channel.mode == CODEPLUG_MODE_DMR) ? SCAN_DMR : (channel.mode == CODEPLUG_MODE_P25) ? SCAN_P25
-         : (channel.mode == CODEPLUG_MODE_NXDN) ? SCAN_NXDN : SCAN_ANALOG;
+    return (channel.mode == CODEPLUG_MODE_DMR)     ? SCAN_DMR
+           : (channel.mode == CODEPLUG_MODE_P25)   ? SCAN_P25
+           : (channel.mode == CODEPLUG_MODE_NXDN)  ? SCAN_NXDN
+           : (channel.mode == CODEPLUG_MODE_M17)   ? SCAN_M17
+           : (channel.mode == CODEPLUG_MODE_YSF)   ? SCAN_YSF
+           : (channel.mode == CODEPLUG_MODE_DSTAR) ? SCAN_DSTAR
+                                                   : SCAN_ANALOG;
 }
 
 static uint32_t scan_dwell(void)

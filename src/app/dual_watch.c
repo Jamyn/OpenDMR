@@ -80,6 +80,10 @@
 #include "tx_target.h"
 #include "dual_watch.h"
 #include "p25_radio.h"
+#include "nxdn_radio.h"
+#include "m17_radio.h"
+#include "ysf_radio.h"
+#include "dstar_radio.h"
 
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH (BIT_UNUSED_1)
 #define BIT_DW_TX_1       (1UL << 25) // the selected path: the first (neither, older settings: the first too)
@@ -361,10 +365,22 @@ static bool p25(void)
 }
 
 // Something on the path that may become a call: FM a carrier, DMR its sync, P25 a trunk grant followed (gone to the
-// voice channel: the call starts with the voice there, p25_radio.c; a control channel alone is no signal)
-static bool signal_seen(void)
+// voice channel: the call starts with the voice there, p25_radio.c; a control channel alone is no signal), NXDN, M17,
+// YSF and D-STAR a frame since the path was tuned (as the scan)
+static bool signal_seen(uint32_t elapsed)
 {
-    return p25() ? p25_radio_following() : (dmr() ? dmr_has_sync() : radio_has_carrier());
+    switch (paths[current].channel.mode) {
+        case CODEPLUG_MODE_NXDN:
+            return nxdn_radio_heard_within(elapsed);
+        case CODEPLUG_MODE_M17:
+            return m17_radio_heard_within(elapsed);
+        case CODEPLUG_MODE_YSF:
+            return ysf_radio_heard_within(elapsed);
+        case CODEPLUG_MODE_DSTAR:
+            return dstar_radio_heard_within(elapsed);
+        default:
+            return p25() ? p25_radio_following() : (dmr() ? dmr_has_sync() : radio_has_carrier());
+    }
 }
 
 // That something did not become a call (another tone, another colour code, no voice on the voice channel)
@@ -392,7 +408,7 @@ static bool watch(uint32_t now)
             if (radio_audio_heard()) {
                 state = STATE_RECEIVING;
                 signal_ms = now;
-            } else if (signal_seen()) {
+            } else if (signal_seen(elapsed)) {
                 state = STATE_CHECKING;
                 state_ms = now;
             } else if ((elapsed >= dwell_ms()) && !paths_same()) {

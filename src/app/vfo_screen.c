@@ -460,8 +460,13 @@ static void scan_range(uint32_t *low, uint32_t *high)
 
 static scan_kind_t scan_kind(void)
 {
-    return (vfo()->mode == CODEPLUG_MODE_DMR) ? SCAN_DMR : (vfo()->mode == CODEPLUG_MODE_P25) ? SCAN_P25
-         : (vfo()->mode == CODEPLUG_MODE_NXDN) ? SCAN_NXDN : SCAN_ANALOG;
+    return (vfo()->mode == CODEPLUG_MODE_DMR)     ? SCAN_DMR
+           : (vfo()->mode == CODEPLUG_MODE_P25)   ? SCAN_P25
+           : (vfo()->mode == CODEPLUG_MODE_NXDN)  ? SCAN_NXDN
+           : (vfo()->mode == CODEPLUG_MODE_M17)   ? SCAN_M17
+           : (vfo()->mode == CODEPLUG_MODE_YSF)   ? SCAN_YSF
+           : (vfo()->mode == CODEPLUG_MODE_DSTAR) ? SCAN_DSTAR
+                                                  : SCAN_ANALOG;
 }
 
 static uint32_t scan_dwell(void)

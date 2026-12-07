@@ -37,6 +37,7 @@ REQUIRED = {
     'tests/dmr/test_channel_id.py': "a channel's own DMR ID when transmitting (#194)",
     'tests/dmr/test_lc.py': 'DMR Voice LC header and terminator bursts against ETSI TS 102 361-1 Annex B',
     'tests/messaging/test_dmr_sms.py': 'DMR text messages against captured radios',
+    'tests/messaging/test_lrrp.py': 'LRRP positions from other radios (#397), the decoder under fault injection',
     'tests/m17/test_m17_sms.py': 'M17 packet text messages',
     'tests/nxdn/test_nxdn_tx.py': 'NXDN transmit against the reference model and TS 1-A',
     'tests/radio/test_radio_fsm.py': "the radio task's state machine",

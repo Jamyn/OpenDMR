@@ -47,6 +47,7 @@ void panel_init(void);
 void panel_fill(int x0, int y0, int x1, int y1, uint16_t colour); // straight to the panel, [x0, x1) x [y0, y1)
 void panel_bus_take(void);                                        // the bus is shared with the keypad
 void panel_bus_give(void);
+void panel_sleep(void); // display off and sleep in, until panel_init() (Auto Power Off with the knob on)
 
 // Bus writes (the caller holds the bus)
 void panel_write_cmd(uint8_t cmd);

@@ -43,6 +43,7 @@ extern volatile uint32_t systime_last_reset[7];      // the reset record found a
 extern volatile uint32_t systime_watchdog_resets;    // watchdog resets after a stall or exception since the power on
 extern volatile uint32_t systime_watchdog_hold;      // not 0: never reset (set with dm32dbg.py)
 void systime_watchdog_start(void);
+void systime_watchdog_stop(void); // off for good, not started again (Auto Power Off with the knob on)
 void systime_record_exception(uint32_t number, uint32_t epc, uint32_t epsr, uint32_t lr);
 
 #endif

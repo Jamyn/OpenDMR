@@ -123,6 +123,24 @@ static uint8_t i2c_read_byte(bool ack)
     return byte;
 }
 
+// Another task may have stopped in a transfer: clocks with SDA released end it (the chip lets SDA go high, a read at
+// its next acknowledge bit), then a start and a stop
+void rda5807_bus_reset(void)
+{
+    sda_high();
+    for (int i = 0; i < 9; i++) {
+        scl_set(true);
+        if (sda_read()) {
+            break;
+        }
+        scl_set(false);
+    }
+    sda_low();
+    delay_us(HALF_BIT_US);
+    sda_high();
+    delay_us(HALF_BIT_US);
+}
+
 bool rda5807_read(uint8_t reg, uint16_t *value)
 {
     bool ok;

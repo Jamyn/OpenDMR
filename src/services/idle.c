@@ -35,6 +35,7 @@
  * the APO melody. Auto lock (settings.autolock_timer, 30 second units, 0 off): no key nor knob for that long locks the
  * keypad and the PTT, on the home screens only (they take UI_DATA_AUTOLOCK; another screen on top ignores it).
  * The cable in use (the CPS, an update) counts as a key: no lock and no power off half way through a codeplug write.
+ * So does a running hotspot: with the knob on, a power off would leave its task tuning and transmitting.
  */
 
 #include "settings.h"
@@ -43,6 +44,7 @@
 #include "sound.h"
 #include "ui.h"
 #include "cable_link.h"
+#include "hotspot.h"
 #include "idle.h"
 
 #define APO_UNIT_MS      (30UL * 60UL * 1000UL)
@@ -65,7 +67,7 @@ bool idle_check_1s(void)
 {
     uint32_t now = systime_get_ms();
 
-    if (cable_link_used_within(CABLE_ACTIVE_MS)) {
+    if (cable_link_used_within(CABLE_ACTIVE_MS) || hotspot_active()) {
         idle_activity();
     }
     if ((settings.autolock_timer != 0) && !autolock_asked &&

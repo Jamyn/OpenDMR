@@ -60,6 +60,12 @@ void power_off_save_all(void)
     }
 }
 
+// PWR_SWCHECK low: power_off() can't cut the power
+bool power_knob_on(void)
+{
+    return (GPIO_EXT(PIN_PWR_SWCHECK) & GPIO_BIT(PIN_PWR_SWCHECK)) == 0;
+}
+
 bool power_off_pending(void)
 {
     return pending;

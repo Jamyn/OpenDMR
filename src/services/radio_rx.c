@@ -80,6 +80,8 @@
 #define RX_END_BEEP_MS     150 // the carrier end beep waits this long, a new carrier in it cancels both
 #define BEEP_RX_CARRIER    0x04 // settings.beep_options
 
+#define POWER_OFF_WAIT_MS 300 // radio_power_off(): the most the radio task may take to drop the channel
+
 // Receive
 // Scanning a digital channel: the strongest reading since the retune (SCAN_SETTLE_MS on), and how many were taken
 static volatile uint8_t scan_peak;
@@ -193,11 +195,19 @@ static void audio_switch(void)
     gpio_output(PIN_AUDIO_SW, (audio_sw_fm || audio_sw_broadcast) && !beep_path);
 }
 
+static volatile bool amp_off = false; // radio_power_off(): the speaker muted for good
+
+// The amplifier as its users need it (the caller keeps the others out); one copy in RAM, not one in each caller
+static void __attribute__((noinline)) RAM_CODE amp_update(void)
+{
+    gpio_output(PIN_AUDIO_AMP, (rs.audio_needs_amp || rs.beep_needs_amp || rs.broadcast_needs_amp) && !amp_off);
+}
+
 static void RAM_CODE audio_amp(bool on)
 {
     taskENTER_CRITICAL();
     rs.audio_needs_amp = on;
-    gpio_output(PIN_AUDIO_AMP, rs.audio_needs_amp || rs.beep_needs_amp || rs.broadcast_needs_amp);
+    amp_update();
     taskEXIT_CRITICAL();
 }
 
@@ -889,7 +899,7 @@ void RAM_CODE radio_dmr_audio(bool on)
     uint32_t psr = irq_save();
 
     rs.audio_needs_amp = on;
-    gpio_output(PIN_AUDIO_AMP, rs.audio_needs_amp || rs.beep_needs_amp || rs.broadcast_needs_amp);
+    amp_update();
     irq_restore(psr);
 }
 
@@ -905,7 +915,7 @@ void radio_beep_amp(bool on)
 {
     taskENTER_CRITICAL();
     rs.beep_needs_amp = on;
-    gpio_output(PIN_AUDIO_AMP, rs.audio_needs_amp || rs.beep_needs_amp || rs.broadcast_needs_amp);
+    amp_update();
     taskEXIT_CRITICAL();
 }
 
@@ -929,7 +939,7 @@ void radio_broadcast_amp(bool on)
     }
     taskENTER_CRITICAL();
     rs.broadcast_needs_amp = on;
-    gpio_output(PIN_AUDIO_AMP, rs.audio_needs_amp || rs.beep_needs_amp || rs.broadcast_needs_amp);
+    amp_update();
     taskEXIT_CRITICAL();
     if (!on && audio_sw_broadcast) {
         vTaskDelay(pdMS_TO_TICKS(BROADCAST_AMP_STOP_MS));
@@ -940,6 +950,21 @@ void radio_broadcast_amp(bool on)
         if (rs.has_channel && !is_analog()) {
             trx_dmr_af(true);
         }
+    }
+}
+
+// Auto Power Off with the knob on (input.c): the speaker muted for good, then no channel (the receiver off). The
+// radio task, above the caller, takes it at its next pass; waited for by spinning: a wait lets the UI task set one
+void radio_power_off(void)
+{
+    TickType_t from = xTaskGetTickCount();
+
+    taskENTER_CRITICAL();
+    amp_off = true;
+    gpio_output(PIN_AUDIO_AMP, false);
+    taskEXIT_CRITICAL();
+    radio_set_channel(NULL);
+    while (rs.has_new_channel && ((xTaskGetTickCount() - from) < pdMS_TO_TICKS(POWER_OFF_WAIT_MS))) {
     }
 }
 

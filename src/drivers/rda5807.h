@@ -35,5 +35,6 @@
 // The RDA5807M FM broadcast receiver, 16-bit registers through its random access address; false: no acknowledge
 bool rda5807_read(uint8_t reg, uint16_t *value);
 bool rda5807_write(uint8_t reg, uint16_t value);
+void rda5807_bus_reset(void); // the bus idle again after a task stopped in a transfer (a power off)
 
 #endif

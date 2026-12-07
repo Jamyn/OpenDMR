@@ -607,7 +607,7 @@ these settings.**
 | Batt. Cal | Correction of the battery voltage shown (±0.5 V) |
 | Eco Level | How much the receiver saves power |
 | Safe Pwr-On | Kept for later: no effect in this firmware yet |
-| Auto Pwr-Off / APO with RF | Power off after this long without use; with the second on, a received signal counts as use |
+| Auto Pwr-Off / APO with RF | Power off after this long without use (a running hotspot counts as use); with the second on, a received signal counts as use |
 | Sat | Kept for later (Manual / Auto): no effect yet |
 | GPS | Off / On / NMEA (NMEA sentences out of the programming cable) |
 | Keep menu places | On: the menus open where they were left, also after power off (off: only until power off) |

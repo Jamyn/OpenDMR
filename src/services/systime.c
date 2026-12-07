@@ -174,6 +174,14 @@ void systime_watchdog_start(void)
     watchdog_on = true;
 }
 
+// The watchdog off for good (Auto Power Off with the knob on, input.c). The flag first: with WDG_EN 0 and the flag set,
+// systime_isr() starts it again
+void RAM_CODE systime_watchdog_stop(void)
+{
+    watchdog_on = false;
+    watchdog_stop();
+}
+
 // The 1 ms timer watched from the FreeRTOS tick (TIMER0): when systime_ms stops for SYSTIME_WATCH_MS, what the
 // interrupt controller and timer 1 say (seen once: no power off and no cable link, the screen working): count, then
 // PIC_MASK, PIC_MASK_1, PIC_INT_ST, PIC_INT_ST_1, TIMER_CONTROL(1), TIMER_CURRENT(1), TIMER_INTSTAT(1), the tick

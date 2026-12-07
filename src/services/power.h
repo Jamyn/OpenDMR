@@ -43,4 +43,6 @@ void power_off(void); // cuts the power: doesn't return
 void power_off_save_register(void (*save)(void));
 void power_off_save_all(void);
 
+bool power_knob_on(void); // the knob on: power_off() can't cut the power (Auto Power Off)
+
 #endif

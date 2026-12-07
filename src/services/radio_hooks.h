@@ -61,6 +61,7 @@ void radio_broadcast_amp(bool on); // the amplifier for the FM broadcast receive
 // the VOX and starts it again later
 void radio_eco_activity(void);
 void radio_vox_key(bool ptt_held);
+void radio_power_off(void); // Auto Power Off with the knob on: the speaker muted, the receiver off, until a restart
 
 const char *radio_state_name(void); // the state machine's state (radio_fsm.h), for the test interface
 bool radio_rf_on_air(void);         // the PA on (radio_rf.c), a DMR data burst too: for the test interface

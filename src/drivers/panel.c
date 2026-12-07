@@ -152,6 +152,14 @@ void panel_fill(int x0, int y0, int x1, int y1, uint16_t colour)
     panel_bus_give();
 }
 
+void panel_sleep(void)
+{
+    panel_bus_take();
+    panel_write_cmd(0x28); // display off
+    panel_write_cmd(0x10); // sleep in
+    panel_bus_give();
+}
+
 // Palette colour (RGB888) to the 16 bits sent to the panel, low byte first: BGR565, bytes swapped
 // (displayConvertRGB888ToNative() of the main firmware)
 uint16_t panel_rgb888_to_native(uint32_t rgb888)

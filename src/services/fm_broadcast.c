@@ -329,6 +329,16 @@ void fm_broadcast_stop(void)
     }
 }
 
+// Auto Power Off with the knob on (the input task, which must not wait): the chip powered down; the speaker is
+// muted by radio_power_off(). The UI task may have stopped in a transfer: the bus reset first
+void fm_broadcast_power_down(void)
+{
+    if (is_on) {
+        rda5807_bus_reset();
+        chip_write(REG_CTRL, 0x0000);
+    }
+}
+
 bool fm_broadcast_is_on(void)
 {
     return is_on;

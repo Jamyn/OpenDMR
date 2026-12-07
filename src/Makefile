@@ -146,6 +146,10 @@ $(BUILD)/p25/%.o: $(P25CORE)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) '-DIMBE_RAM_DATA=__attribute__((section(".p25_rodata")))' -c -o $@ $<
 
+# The screens, menus and UI framework for size: they run on a key press or a frame, not per sample (the receivers,
+# vocoders, drivers and the drawing primitives keep -O2)
+$(BUILD)/app/%.o $(BUILD)/ui/%.o: CFLAGS += -Os
+
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c -o $@ $<

@@ -287,7 +287,7 @@ static void scenario_decimal_leading_zero(void)
 // The commands of docs/cli.md's tables, each once
 static const char *const DOC_COMMANDS[] = {
     "version", "help", "state", "set", "dual", "key", "knob", "ptt", "redraw", "notice", "aprs beacon",
-    "aprs position", "aprs gateway", "aprs via", "sms format", "sms send", "data", "mem read", "mem write", "mem get",
+    "aprs position", "aprs gateway", "aprs via", "aprs rx", "sms format", "sms send", "data", "mem read", "mem write", "mem get",
     "mem set", "mem bits", "call", "reboot", "fd read", "fm read", "fm write", "flash write",
 };
 #define DOC_COMMAND_COUNT ((int)(sizeof(DOC_COMMANDS) / sizeof(DOC_COMMANDS[0])))
@@ -317,7 +317,7 @@ static void scenario_help(void)
     expect(lines == DOC_COMMAND_COUNT, "help_names", formatted("help: %d lines", lines));
     expect(answer[replied - 1] == '\n', "help_names", "help's reply ends with its line's end");
 
-    reply_is("help_group", "help aprs", "aprs beacon\naprs position\naprs gateway\naprs via\n");
+    reply_is("help_group", "help aprs", "aprs beacon\naprs position\naprs gateway\naprs via\naprs rx\n");
     reply_is("help_mem", "help mem", "mem read\nmem write\nmem get\nmem set\nmem bits\n");
     reply_is("help_state", "help state", "state\nstate groups: ui channel dual radio aprs sms\n");
     reply_is("help_none", "help nothing", "");
@@ -1064,6 +1064,34 @@ static void scenario_aprs(void)
     refused("beacon_word", "aprs beacon 2m", "error: 2m\n");
     refused("beacon_minus", "aprs beacon -1", "error: -1\n");
     expect(fake.aprs_sends == 3, "beacon_sends", "only the three good lines sent");
+
+    // a whole APRS frame for the receiver's tests (#381): aprs.c's test frame, on FREQ or (0) the channel
+    fake.aprs_result = 7;
+    reply_is("beacon_frame", "aprs beacon 14439000 frame", "ok\n");
+    expect((fake.aprs_sends == 4) && (fake.aprs_bit_count == 24) && !memcmp(fake.aprs_bits, fake_aprs_test_frame, 3) &&
+           !fake.aprs_baud300 && (fake.aprs_frequency == 14439000), "beacon_frame",
+           formatted("%u bits on %u, expected the test frame's 24 on 14439000", fake.aprs_bit_count,
+                     (unsigned)fake.aprs_frequency));
+    reply_is("beacon_frame_channel", "aprs beacon 0 frame", "ok\n");
+    expect((fake.aprs_sends == 5) && (fake.aprs_bit_count == 24) && (fake.aprs_frequency == 0), "beacon_frame_channel",
+           "the test frame on the channel");
+    refused("beacon_frame_alone", "aprs beacon frame", "error: frame\n");
+    refused("beacon_frame_word", "aprs beacon 14439000 flags", "error: args\n");
+    refused("beacon_frame_three", "aprs beacon 14439000 frame 1", "error: args\n");
+    expect(fake.aprs_sends == 5, "beacon_frame_sends", "only the two good frame lines sent");
+
+    // aprs rx on|off: the receiver on any FM channel, in RAM (#381)
+    reply_is("rx_on", "aprs rx on", "ok\n");
+    expect((fake.aprs_rx_calls == 1) && (fake.aprs_rx_who == RADIO_APRS_RX_CABLE) && fake.aprs_rx_on, "rx_on",
+           "the cable's receiver request on");
+    reply_is("rx_off", "aprs rx off", "ok\n");
+    expect((fake.aprs_rx_calls == 2) && (fake.aprs_rx_who == RADIO_APRS_RX_CABLE) && !fake.aprs_rx_on, "rx_off",
+           "the cable's receiver request off");
+    refused("rx_none", "aprs rx", "error: args\n");
+    refused("rx_word", "aprs rx yes", "error: args\n");
+    refused("rx_two", "aprs rx on off", "error: args\n");
+    refused("rx_case", "aprs rx ON", "error: args\n");
+    expect(fake.aprs_rx_calls == 2, "rx_kept", "refused: the receiver not asked");
 
     fake.aprs_lat = 437000000;
     fake.aprs_lon = -794000000;

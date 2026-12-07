@@ -76,6 +76,7 @@ void vox_setup(void)
 
     if (wanted && !vox_on) {
         vox_reset(VOX_SETTLE_MS);
+        vox_next_ms = systime_get_ms(); // a sample at once: left from 24.8 days ago it would read as ahead
     }
     if (!wanted && vox_keyed) {
         vox_post(false);

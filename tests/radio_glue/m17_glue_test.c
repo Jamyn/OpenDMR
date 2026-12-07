@@ -214,6 +214,26 @@ static void rx_muted(void)
     check("silence played in its place (8 frames)", (fake_play_puts >= 8) && (fake_play_silent == fake_play_puts));
 }
 
+// An encrypted voice stream joined late, on the LICH chunk holding the LSF's TYPE (2): muted from that frame on, not
+// only once the six chunks are in; nothing decoded
+static void rx_late_encrypted(void)
+{
+    m17_call_t c;
+
+    m17_radio_start();
+    channel_quiet(1600);
+    air_lsf(NULL, "VE3ENC", true, false);
+    lsf[13] |= 0x10; // TYPE: encryption type 2 (AES)
+    uint16_t crc = crc16(&CRC16_M17, lsf, M17_LSF_BYTES - 2);
+    lsf[28] = (uint8_t)(crc >> 8);
+    lsf[29] = (uint8_t)crc;
+    air_streams(2, 10, false);
+    glue_feed_audio();
+    glue_gone(100);
+    check("joined late, encrypted: in the call, muted", call_now(&c) && c.muted);
+    check_int("joined late, encrypted: nothing decoded", fake_c2_decoded_n, 0);
+}
+
 // The playback full: the newest frames dropped, counted, not decoded
 static void rx_playback_full(void)
 {
@@ -608,6 +628,7 @@ const scenario_t m17_scenarios[] = {
     {"m17_rx_timeout", rx_timeout},
     {"m17_rx_late_lich", rx_late_lich},
     {"m17_rx_muted", rx_muted},
+    {"m17_rx_late_encrypted", rx_late_encrypted},
     {"m17_rx_playback_full", rx_playback_full},
     {"m17_rx_noise", rx_noise},
     {"m17_rx_sms", rx_sms},

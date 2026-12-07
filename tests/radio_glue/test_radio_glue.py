@@ -54,6 +54,8 @@ NXDN_BUGS = (
           'RAN 9 on a RAN 5 channel, its first SACCH lost: not shown',
           'RAN 9, its first SACCH lost: the speaker never readied',
           'RAN 9, its first SACCH lost: not in last heard'),
+    fault('nx_rx_encrypted', "nxdn_radio.c message() does not read the VCALL's cipher type (octet 7): an encrypted "
+          "call's voice is decoded and played (audit C-09)", 'encrypted: no voice decoded'),
 )
 
 
@@ -69,6 +71,9 @@ M17_BUGS = (
     fault('m17_rx_retune', "audit C-05: m17_radio.c sets heard on every stream frame in a call, those read on the "
           "noise without their sync too; a retune keeps the receiver locked for up to 3 of them: the scan's next "
           "channel paused on the last one's call", 'the transmitter gone, its call read on: not heard in the last 250 ms'),
+    fault('m17_rx_late_encrypted', "m17_radio.c: a stream joined late is decoded as voice until the LICH's six chunks "
+          "rebuild its LSF, though the chunk with its TYPE (encrypted) came first (audit C-09)",
+          'joined late, encrypted: nothing decoded'),
 )
 
 
@@ -118,6 +123,9 @@ P25_BUGS = (
     fault('p25_rx_no_tdu', "p25_radio.c call_begin(): an HDU while the last call is still on (its TDU lost) keeps that "
           "call: the new talk group shown with the last caller, and last heard given the last caller on the new talk "
           "group, until the LDU1's link control", "not 1234's", 'last heard: 1234 never on 200'),
+    fault('p25_rx_late_encrypted_lc', "p25_radio.c unit(): the LDU1 link control's service options (0x40 encrypted) "
+          "are not read, so an encrypted call joined late is played until an LDU2's encryption sync (audit C-09)",
+          'the first LDU1 in: encrypted', 'none played after the first LDU1'),
 )
 
 

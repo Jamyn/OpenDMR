@@ -40,6 +40,24 @@ static void air_begin(uint16_t src, uint16_t dst, uint8_t ran, uint8_t type, boo
     }
 }
 
+// the first frame as air_begin()'s, its VCALL with a cipher type (TS 1-A 6.4.1.1: octet 7's top 2 bits, key ID 1)
+static void air_begin_cipher(uint16_t src, uint16_t dst, uint8_t ran, uint8_t cipher)
+{
+    static uint8_t out[NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS];
+    uint8_t mid[144];
+    uint32_t part0 = 0;
+    nxdn_tx_begin(&air, src, dst, ran, NXDN_CALL_GROUP, out);
+    air.vcall[7] = (uint8_t)((cipher << 6) | 1);
+    nxdn_tx_preamble(out);
+    nxdn_tx_facch1(air.vcall, mid);
+    memcpy(&mid[72], mid, 72);
+    for (int i = 0; i < 18; i++) { // the single SACCH: the VCALL's first 18 bits
+        part0 = (part0 << 1) | ((air.vcall[i >> 3] >> (7 - (i & 7))) & 1u);
+    }
+    nxdn_tx_frame(NXDN_LICH_FIRST, air.ran, part0, mid, &out[NXDN_PREAMBLE_SYMS]);
+    channel_symbols(out, NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS, 2400);
+}
+
 static void air_voice(int frames)
 {
     static uint8_t out[NXDN_FRAME_SYMS];
@@ -131,6 +149,23 @@ static void check_voice_end(const char *what, int first, int count) // no TX_REL
 }
 
 /* ---- receive ---- */
+
+// An encrypted group call (its VCALL's cipher type DES): shown, its voice not decoded nor played
+static void rx_encrypted(void)
+{
+    nxdn_call_t c;
+
+    start(5);
+    channel_quiet(1600);
+    air_begin_cipher(1234, 100, 5, 2);
+    air_voice(8);
+    glue_feed_audio();
+    check("encrypted: in the call, the caller and the group", call_now(&c) && (c.src == 1234) && (c.dst == 100));
+    air_end();
+    channel_quiet(800);
+    glue_feed_audio();
+    check_int("encrypted: no voice decoded", fake_decoded_n, 0);
+}
 
 // A group call: shown with its caller, group and RAN while on; last heard once, named from the DMR IDs; every voice
 // frame decoded; the TX_REL ends it at once (well before the 320 ms timeout)
@@ -688,6 +723,7 @@ static void loopback(void)
 
 const scenario_t nxdn_scenarios[] = {
     {"nx_rx_group_call", rx_group_call},
+    {"nx_rx_encrypted", rx_encrypted},
     {"nx_rx_timeout", rx_timeout},
     {"nx_rx_individual_ours", rx_individual_ours},
     {"nx_rx_individual_other", rx_individual_other},

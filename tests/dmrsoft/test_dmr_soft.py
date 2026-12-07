@@ -49,8 +49,11 @@ def vocoder_checked_out():
 
 FAULTS = (
     fault('rx_privacy', 'dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the HR_C7000 '
-                        'engine drops PI bursts, hr_c7000.c:509-514, 843-845)',
+                        'engine drops PI bursts, hr_c7000.c:509-514, 843-845) (audit C-09)',
           'privacy: 42 encrypted voice frames played, expected none'),
+    fault('rx_privacy_header', 'dmr_soft.c: an encrypted call after its voice LC header (privacy in its service '
+                               'options, PI in its EMBs) is played; burst A has no EMB (audit C-09)',
+          'privacy, header'),
     fault('rx_slot_takeover', 'dmr_soft.c call_lc() takes the timeslot played only when a call begins and call_end() '
                               'hands it to no other: with the TS filter off, a call on the other timeslot that goes on '
                               'is never played or shown (the engine moves to it, hr_c7000.c) (audit C-22)',

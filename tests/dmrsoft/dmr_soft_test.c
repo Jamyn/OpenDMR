@@ -1126,6 +1126,22 @@ static void rx_privacy(void)
     CHECK(n_decoded == 0, "privacy: %d encrypted voice frames played, expected none", n_decoded);
 }
 
+// The same with its voice LC header first, the header's service options saying privacy (ETSI TS 102 361-2 7.2.1):
+// the first superframe's burst A (no EMB) not played either
+static void rx_privacy_header(void)
+{
+    uint8_t lc[9];
+    dmr_lc_make(lc, DMR_FLCO_GROUP, 0x40, 9, 3000009);
+    start_rx();
+    lc_burst(0, DMR_DT_VOICE_LC_HEADER, channel_cc, lc, DMR_SYNC_BS_DATA, false);
+    voice(0, channel_cc, lc, 3, DMR_SYNC_BS_VOICE, 1, -1, 0);
+    lc_burst(0, DMR_DT_TERMINATOR_LC, channel_cc, lc, DMR_SYNC_BS_DATA, false);
+    render_bs(4);
+    feed_all();
+    CHECK(dmr_soft_stats.headers == 1, "privacy with a header, the header taken: %u, expected 1", (unsigned)dmr_soft_stats.headers);
+    CHECK(n_decoded == 0, "privacy, header: %d encrypted voice frames played, expected none", n_decoded);
+}
+
 // the playback full (frames dropped), the tone test's counters, the recording tap, every voice burst into the log
 static void rx_counters(void)
 {
@@ -1864,6 +1880,7 @@ int main(int argc, char **argv)
         {"rx_slot_takeover", rx_slot_takeover},
         {"rx_timeout", rx_timeout},
         {"rx_privacy", rx_privacy},
+        {"rx_privacy_header", rx_privacy_header},
         {"rx_counters", rx_counters},
         {"rx_data", rx_data},
         {"rx_data_refused", rx_data_refused},

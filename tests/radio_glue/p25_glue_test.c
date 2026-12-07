@@ -719,6 +719,33 @@ static void rx_late_encrypted(void)
     check_int("none played after the first LDU2", fake_play_puts, played);
 }
 
+// Joined late on an encrypted call's LDU1, its link control's service options saying encrypted (0x40): encrypted
+// from that LDU1's end, nothing played after it (its own 9 frames come before it)
+static void rx_late_encrypted_lc(void)
+{
+    p25_call_t c;
+    p25_lc lc = lc_group(100, 1234);
+    uint8_t d[P25_FRAME_MAX];
+    int n;
+
+    lc.svc = 0x40;
+    p25_lc_pack(&lc);
+    start();
+    air_ldus(NAC, &lc, 0x84, 1);
+    make_ldu(d, &n, NAC, &lc, 0x84);
+    air(d, 48); // the LDU1 complete
+    glue_feed_audio();
+    check("the first LDU1 in: encrypted", call_now(&c) && c.encrypted && (dec_n == 9));
+    int played = fake_play_puts;
+    air(d + 48, n - 48);
+    air_ldus(NAC, &lc, 0x84, 2);
+    air_tdu(NAC);
+    glue_feed_audio();
+    glue_gone(60);
+    check_int("its frames decoded", dec_n, 36);
+    check_int("none played after the first LDU1", fake_play_puts, played);
+}
+
 // Unit to unit (LCO 3): its called unit shown, last heard as a private call
 static void rx_unit_call(void)
 {
@@ -1480,6 +1507,7 @@ const scenario_t p25_scenarios[] = {
     {"p25_rx_other_nac", rx_other_nac},
     {"p25_rx_encrypted", rx_encrypted},
     {"p25_rx_late_encrypted", rx_late_encrypted},
+    {"p25_rx_late_encrypted_lc", rx_late_encrypted_lc},
     {"p25_rx_unit_call", rx_unit_call},
     {"p25_rx_lc_bad", rx_lc_bad},
     {"p25_rx_repeat", rx_repeat},

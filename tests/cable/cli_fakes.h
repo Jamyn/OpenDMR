@@ -60,6 +60,9 @@ typedef struct {
     bool aprs_baud300;
     uint32_t aprs_frequency;
     radio_request_t aprs_result;
+    int aprs_rx_calls;   // radio_aprs_receive() (#381)
+    uint8_t aprs_rx_who;
+    bool aprs_rx_on;
     int positions;
     int32_t position_lat, position_lon;
     uint16_t position_speed, position_course;
@@ -86,6 +89,7 @@ typedef struct {
 } fake_t;
 
 extern fake_t fake;
+extern const uint8_t fake_aprs_test_frame[3]; // aprs_test_frame(): what "aprs beacon FREQ frame" sends
 
 // Everything back as at power on: the VFO screen home with VFO A on 433.500 MHz FM, the UI task running
 void fake_reset(void);

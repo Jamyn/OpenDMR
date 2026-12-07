@@ -206,6 +206,20 @@ void aprs_restore(void) { ev("aprs_restore"); }
 bool aprs_tuned_away(void) { return away; }
 bool aprs_channel_busy(void) { return away_busy; }
 uint32_t aprs_listen_ms(void) { return 2000; }
+// The APRS receiver (#381): started and stopped by the task; its configuration's frequency (0: any channel)
+static uint32_t aprs_config_freq;
+static bool aprs_start_ok = true;
+uint32_t aprs_config_frequency(const codeplug_aprs_config_t *c)
+{
+    (void)c;
+    return aprs_config_freq;
+}
+bool aprs_radio_start(void)
+{
+    ev("aprs_radio_start");
+    return aprs_start_ok;
+}
+void aprs_radio_stop(void) { ev("aprs_radio_stop"); }
 bool data_take_request(uint16_t *id)
 {
     *id = data_request;

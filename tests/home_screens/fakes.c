@@ -23,6 +23,7 @@
 #include "gps.h"
 #include "sms.h"
 #include "aprs.h"
+#include "aprs_heard.h"
 #include "list_screen.h"
 #include "menus.h"
 #include "number_entry.h"
@@ -461,6 +462,8 @@ int aprs_sends;
 void aprs_toggle(void) { aprs_toggles++; }
 void aprs_send(void) { aprs_sends++; }
 bool aprs_is_active(void) { return false; }
+int fake_aprs_unread; // aprs_heard_unread(): the status bar's new APRS stations (#381)
+int aprs_heard_unread(void) { return fake_aprs_unread; }
 
 int lock_calls;
 bool keypad_locked;

@@ -314,6 +314,21 @@ void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)
     *lon_e7 = fake.aprs_lon;
 }
 
+// aprs.c's test frame (#381): 3 octets told apart from the beacon's flags, 24 bits
+const uint8_t fake_aprs_test_frame[3] = {0x12, 0x34, 0x56};
+uint16_t aprs_test_frame(const uint8_t **frame)
+{
+    *frame = fake_aprs_test_frame;
+    return 24;
+}
+
+void radio_aprs_receive(uint8_t who, bool on)
+{
+    fake.aprs_rx_calls++;
+    fake.aprs_rx_who = who;
+    fake.aprs_rx_on = on;
+}
+
 bool dmr_aprs_send_position(int32_t latitude_e7, int32_t longitude_e7, uint16_t speed_knots, uint16_t course,
                             uint32_t gateway_id, uint32_t source_id)
 {

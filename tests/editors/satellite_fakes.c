@@ -8,6 +8,7 @@
 #include "aprs.h"
 #include "datetime.h"
 #include "gps_screen.h"
+#include "radio.h"
 #include "tx_screen.h"
 
 int32_t fake_shown_offset; // datetime_shown() - datetime_now(): the time zone
@@ -27,6 +28,25 @@ void aprs_send_satellite(const char *name)
 {
     strncpy(fake_aprs_satellite, name, sizeof(fake_aprs_satellite) - 1);
     fake_aprs_satellite_sends++;
+}
+
+// APRS receive through the satellite (#381): an APRS configuration named for the satellite turns the receiver on
+int fake_aprs_config;          // what aprs_config_find() answers: the configuration's number, 0 none
+char fake_aprs_config_name[16]; // the name it was asked for
+int fake_aprs_rx_calls;        // radio_aprs_receive() calls
+bool fake_aprs_rx_on;          // the last one's on, for RADIO_APRS_RX_SATELLITE
+int aprs_config_find(const char *name, codeplug_aprs_config_t *config)
+{
+    strncpy(fake_aprs_config_name, name, sizeof(fake_aprs_config_name) - 1);
+    memset(config, 0, sizeof(*config));
+    return fake_aprs_config;
+}
+void radio_aprs_receive(uint8_t who, bool on)
+{
+    fake_aprs_rx_calls++;
+    if (who == RADIO_APRS_RX_SATELLITE) {
+        fake_aprs_rx_on = on;
+    }
 }
 
 void gps_screen_draw_sky(int32_t cx, int32_t cy, int32_t r, bool labels)

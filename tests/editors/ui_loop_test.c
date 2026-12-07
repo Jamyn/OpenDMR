@@ -162,6 +162,17 @@ void ui_notice_draw(text_id_t line1, text_id_t line2, const char *line2_text, ui
     snprintf(notice_text, sizeof(notice_text), "%s", line2_text ? line2_text : "");
 }
 
+// The banner over the screen (ui.h ui_notify_banner(), an APRS station heard, #381): drawn with the screen
+static int banner_draws;
+static char banner_title[32];
+void card_banner_draw(const char *title, const char *right, const char *line)
+{
+    (void)right;
+    (void)line;
+    banner_draws++;
+    snprintf(banner_title, sizeof(banner_title), "%s", title ? title : "");
+}
+
 static char keys_left[32], keys_right[32];
 void bars_draw_keys(const char *left, const char *right)
 {

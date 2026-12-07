@@ -14,6 +14,7 @@
 #include "sound.h"
 #include "vfo_screen.h"
 #include "aprs.h"
+#include "aprs_heard.h"
 #include "battery.h"
 #include "datetime.h"
 #include "dmr.h"
@@ -254,6 +255,15 @@ bool datetime_format_local_time(char *buffer, size_t size)
 }
 bool gps_has_fix(void) { return false; }
 bool aprs_is_active(void) { return false; }
+// The APRS stations heard (aprs_heard.c, #381): the status bar's count of new ones, cleared by the last heard list
+int fake_aprs_unread;
+int fake_aprs_seen;
+int aprs_heard_unread(void) { return fake_aprs_unread; }
+void aprs_heard_seen(void)
+{
+    fake_aprs_seen++;
+    fake_aprs_unread = 0;
+}
 const char *language_string(uint16_t id)
 {
     (void)id;

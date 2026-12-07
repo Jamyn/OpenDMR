@@ -11,6 +11,10 @@ extern int32_t fake_shown_offset;
 extern bool fake_aprs_sending;
 extern char fake_aprs_satellite[16];
 extern int fake_aprs_satellite_sends;
+extern int fake_aprs_config;           // aprs_config_find(): the configuration number answered, 0 none
+extern char fake_aprs_config_name[16];
+extern int fake_aprs_rx_calls;          // radio_aprs_receive() calls
+extern bool fake_aprs_rx_on;            // the satellite's last radio_aprs_receive() on
 extern int fake_sky_points; // gps_screen_sky_point() calls
 extern codeplug_channel_t fake_tx_channel;
 extern char fake_tx_label[32];

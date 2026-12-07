@@ -165,6 +165,9 @@ static int selects, last_select, vfo_shows, vfo_leaves, sql_sets, last_sql, step
 static bool home_scanning;
 static void (*home_key)(const ui_event_t *ev); // what the home screen does with a key given to it
 static uint32_t target_id;                    // tx_target_get(): the home screen's target
+// As ui.c (audit C-23): vfo_screen_leave() / vfo_screen_show() replace the home screen, whose enter() reads its channel
+// again (the changes made there forgotten) and shows the dual watch again on a new level, so ui_under() is false
+static bool swap_home, home_swapped;
 
 // The home screen shows ref: its channel as the codeplug has it, or the VFO
 static void home_on(int ref)
@@ -212,11 +215,16 @@ void vfo_screen_leave(void)
 {
     vfo_leaves++;
     vfo_home = false;
+    if (swap_home) {
+        home_on(home_ref);
+        home_swapped = true;
+    }
 }
 void vfo_screen_show(void)
 {
     vfo_shows++;
     home_on(-1 - settings.current_vfo_number);
+    home_swapped = swap_home;
 }
 codeplug_channel_t *vfo_screen_vfo(int v) { return &vfos[v & 1]; }
 bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *f) { (void)x, (void)y, (void)f; return vfo_entry; }
@@ -254,11 +262,29 @@ void ui_push(const ui_screen_t *screen, void *arg)
 void ui_pop(void) { pops++; }
 void ui_timer_start(uint32_t ms) { timer_ms = ms; }
 // As ui.c: fn done by the screen under, then the dual watch back on top if keep() says so
+static const ui_screen_t *top_screen;
 bool ui_under(bool (*fn)(void *), void *arg, bool (*keep)(void))
 {
+    bool kept;
+
+    home_swapped = false;
+    if (swap_home) {
+        dual_watch_screen.leave();
+    }
     (void)fn(arg);
-    return !keep || keep();
+    if (home_swapped) { // the new home screen's enter(): dual_watch_show(), the screen pushed and entered
+        kept = dual_watch_show();
+        if (kept) {
+            dual_watch_screen.enter(NULL);
+        }
+        top_screen = kept ? &dual_watch_screen : &channel_screen;
+        return false;
+    }
+    kept = !keep || keep();
+    top_screen = kept ? &dual_watch_screen : &channel_screen;
+    return kept;
 }
+const ui_screen_t *ui_top_screen(void) { return top_screen; }
 bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void))
 {
     if (home_key) {
@@ -1332,6 +1358,29 @@ static void vfo_and_squelch(void)
     CHECK(vfo_shows == 0 && settings.current_vfo_number == 0, "UP to VFO A on VFO A: nothing to change");
 }
 
+// From a VFO path to a channel path (audit C-23): the channel screen replaces the VFO screen and shows the dual watch
+// again (ui_under() false); the squelch changed on that channel there (#175) given back all the same
+static void vfo_channel_squelch(void)
+{
+    start(1, -2, 0);
+    channels[1].sql = 3;
+    enter_on(1);
+    home_ch.sql = 11; // changed with the keys there (50 %)
+    ui_event_t data = {.type = UI_EVENT_DATA};
+    (void)dual_watch_screen.handle(&data);
+    swap_home = true;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK(vfo_home && (selected() == 1) && (top_screen == &dual_watch_screen), "DOWN to VFO B: shown over the VFO");
+    CHECK(paths[0].channel.sql == 11, "DOWN to VFO B: the squelch of A kept");
+    sql_sets = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK(!vfo_home && (home_ref == 1) && (selected() == 0) && (top_screen == &dual_watch_screen),
+          "UP to A: shown over the channel screen on channel 1");
+    CHECK((sql_sets == 1) && (home_ch.sql == 11), "UP to A from the VFO: the home screen given its squelch back");
+    CHECK((current == 0) && (dual_watch_screen.channel()->sql == 11), "UP to A from the VFO: listened to with it");
+    swap_home = false;
+}
+
 // The panels: the PTT tag on the transmit path only, the header, the tones, a caller
 static void panels(void)
 {
@@ -1403,6 +1452,7 @@ int main(int argc, char **argv)
         {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
         {"panels", panels},       {"p25_paths", p25_paths},
         {"frame_paths", frame_paths}, {"mode_targets", mode_targets},
+        {"vfo_channel_squelch", vfo_channel_squelch},
     };
 
     // [--no-dump]: only the FAIL lines and END <failures> (testlib/known_fault.py)

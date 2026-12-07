@@ -185,6 +185,7 @@ void tx_screen_open(const char *l, const char *t, const codeplug_channel_t *c) {
 void tx_target_get(const codeplug_channel_t *c, tx_target_t *t) { (void)c; memset(t, 0, sizeof(*t)); }
 void ui_timer_start(uint32_t ms) { (void)ms; }
 bool ui_under(bool (*fn)(void *), void *arg, bool (*keep)(void)) { (void)fn, (void)arg, (void)keep; return false; }
+const ui_screen_t *ui_top_screen(void) { return NULL; } // dual_watch.c select_path() (audit C-23)
 int vfo_screen_current(void) { return 0; }
 bool vfo_screen_draw_entry(int32_t x, int32_t y, const font_t *f) { (void)x, (void)y, (void)f; return false; }
 void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *fr, const freq_style_t *f, unsigned s, bool tx, int r) { (void)x, (void)y, (void)fr, (void)f, (void)s, (void)tx, (void)r; }

@@ -2,6 +2,7 @@
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, run
 
 SCAN = CProgram(
     'scan_state', sources=('tests/scan/state_test.c', 'src/app/scan.c', 'src/services/custom_data.c',
@@ -15,6 +16,18 @@ SCAN = CProgram(
 @pytest.mark.parametrize('scenario', ('analog', 'digital', 'temporary', 'saved'))
 def test_scan_state(check_c, scenario):
     check_c(SCAN, args=(scenario,))
+
+
+@pytest.mark.parametrize('scenario, checks', (
+    fault('star_hold', "audit C-23: scan.c scan_tick() sets due_ms, the * hold's deadline, to the scan delay when the "
+          "audio is heard: with a delay shorter than the hold the scan moves on while * is held, and the release "
+          "(star_held kept over the move) locks out the channel it moved to",
+          '* held, the audio heard: still on the channel heard', '* released: the channel heard locked out',
+          'delay 1 s: * held, the call over for longer: still on the channel heard',
+          'moved on past the hold, then the release: nothing locked out'),
+))
+def test_scan_star_hold(check_c, scenario, checks):
+    run(check_c, SCAN, scenario, checks)
 
 
 @pytest.mark.parametrize('scenario', ('boot_on', 'boot_off', 'boot_invalid', 'boot_covered', 'boot_later', 'boot_fm',

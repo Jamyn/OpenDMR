@@ -140,6 +140,80 @@ static void lockout(bool permanent)
     check("forced advance is consumed after one step", !tick_at(&scan, SCAN_ANALOG, 50));
 }
 
+// * held on a signal (audit C-23): the scan stays on the channel heard until the release, whatever the scan delay (the
+// time it stays after the audio; a long press may be set longer), and the release locks out that channel, not the next
+static void star_hold(void)
+{
+    scan_t scan = {0};
+    int position = 0; // the screen's channel: one on at each move (scan_tick() true, then scan_moved())
+    carrier = true;
+    audio = false;
+    start(&scan, 0); // Hold
+    settings.scan_delay = 0;
+    check("a carrier: paused for its audio", !tick_at(&scan, SCAN_ANALOG, 30) && scan_on_signal(&scan));
+    check("* on the signal: used", star(&scan, UI_EVENT_KEY_PRESS) == SCAN_KEY_USED);
+    audio = true;
+    for (uint32_t t = 40; t <= 300; t += SCAN_TICK_MS) {
+        if (tick_at(&scan, SCAN_ANALOG, t)) {
+            position++;
+            scan_moved(&scan, scan_dwell_ms(SCAN_ANALOG));
+        }
+    }
+    check("* held, the audio heard: still on the channel heard", position == 0);
+    check("* released: the channel heard locked out",
+          (star(&scan, UI_EVENT_KEY_RELEASE) == SCAN_KEY_SKIP) && (position == 0));
+    check("then moves on", tick_at(&scan, SCAN_ANALOG, 310));
+    scan_stop(&scan);
+
+    // scan delay 1 s (the menu's least): the call ends 200 ms into the hold, * still held 2 s later
+    now = 0;
+    audio = true;
+    start(&scan, 0); // Hold
+    settings.scan_delay = 1;
+    (void)tick_at(&scan, SCAN_ANALOG, 30);
+    (void)star(&scan, UI_EVENT_KEY_PRESS);
+    position = 0;
+    for (uint32_t t = 40; t <= 2400; t += SCAN_TICK_MS) {
+        audio = (t < 230);
+        if (tick_at(&scan, SCAN_ANALOG, t)) {
+            position++;
+            scan_moved(&scan, scan_dwell_ms(SCAN_ANALOG));
+        }
+    }
+    check("delay 1 s: * held, the call over for longer: still on the channel heard", position == 0);
+    scan_stop(&scan);
+
+    // scan delay 1 s, * held 6 s through a call: the audio keeps it there past the hold, as without *
+    now = 0;
+    audio = true;
+    start(&scan, 0); // Hold
+    settings.scan_delay = 1;
+    (void)tick_at(&scan, SCAN_ANALOG, 30);
+    (void)star(&scan, UI_EVENT_KEY_PRESS);
+    position = 0;
+    for (uint32_t t = 40; t <= 6040; t += SCAN_TICK_MS) {
+        if (tick_at(&scan, SCAN_ANALOG, t)) {
+            position++;
+            scan_moved(&scan, scan_dwell_ms(SCAN_ANALOG));
+        }
+    }
+    check("delay 1 s, * held 6 s in a call: still there, the release locks it out",
+          (position == 0) && (star(&scan, UI_EVENT_KEY_RELEASE) == SCAN_KEY_SKIP));
+    scan_stop(&scan);
+
+    // the hold ran out (a long press set over STAR_HOLD_MS): the scan moved on, the release locks out nothing
+    now = 0;
+    audio = false;
+    start(&scan, 1); // Pause
+    settings.scan_delay = 0;
+    (void)tick_at(&scan, SCAN_ANALOG, 30);
+    (void)star(&scan, UI_EVENT_KEY_PRESS);
+    check("the hold runs to its end", !tick_at(&scan, SCAN_ANALOG, 4990) && tick_at(&scan, SCAN_ANALOG, 5040));
+    scan_moved(&scan, scan_dwell_ms(SCAN_ANALOG));
+    check("moved on past the hold, then the release: nothing locked out",
+          star(&scan, UI_EVENT_KEY_RELEASE) == SCAN_KEY_USED);
+}
+
 // The codeplug custom-data window starts at 128 KiB and spans 64 KiB.
 #define CUSTOM_FLASH (FLASH_WINDOW_BASE + 0x20000u)
 #define CUSTOM_SIZE  0x10000u
@@ -281,6 +355,11 @@ int main(int argc, char **argv)
     bool boot_named = false;
     for (size_t i = 0; (argc == 2) && (i < sizeof(boot) / sizeof(boot[0])); i++) {
         boot_named = boot_named || (strcmp(argv[1], boot[i]) == 0);
+    }
+    if ((argc >= 2) && (strcmp(argv[1], "star_hold") == 0)) { // [--no-dump]: testlib/known_fault.py
+        star_hold();
+        printf("END %d\n", failures);
+        return failures != 0;
     }
     if (boot_named) { // on_boot() tells them apart by parts of the name: only these
         on_boot(argv[1]);

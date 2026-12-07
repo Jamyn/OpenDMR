@@ -27,6 +27,10 @@ FAULTS = (
           "YSF path B: B's target when watched", "YSF path B: the PTT transmits to B's target",
           "D-STAR path B: B's target when watched", "D-STAR path B: the PTT transmits to B's target",
           'NXDN path B, contact 2', 'NXDN path B, contact 3', 'NXDN path B, contact 0'),
+    fault('vfo_channel_squelch', "audit C-23: dual_watch.c select_path() gives a channel path its squelch back (#175) "
+          "only when ui_under() is true; from the VFO, vfo_screen_leave() replaces the home screen, whose enter() shows "
+          "the dual watch again and reloads kept[] from the codeplug, so the squelch changed there is lost",
+          'UP to A from the VFO: the home screen given its squelch back', 'UP to A from the VFO: listened to with it'),
 )
 
 

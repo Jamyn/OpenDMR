@@ -272,6 +272,7 @@ void m17_rx_reset(m17_rx *r)
     r->misses = 0;
     r->lich_got = 0;
     r->next_fn = -1;
+    r->packet_mode = false; // only an LSF sets it: a call joined late (its LSF missed) is a stream
 }
 
 // a whole frame: decoded

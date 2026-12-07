@@ -61,6 +61,40 @@ static int run(const char *text, const char *dst, int flip_every)
     return got;
 }
 
+// after an SMS, a voice call joined late (no LSF heard) into the same receiver: frames 40..69, the end bit on the last
+static int late_voice_after_sms(void)
+{
+    uint8_t lsf[M17_LSF_BYTES], pkt[M17_PACKET_MAX], f[M17_FRAME_DIBITS], data[M17_STREAM_BYTES] = {0};
+    static m17_rx r;
+    m17_rx_init(&r);
+    int n = m17_packet_sms("hello", pkt, sizeof(pkt)), streams = 0, ends = 0, packets = 0;
+    m17_lsf_make_packet(lsf, "", "VA3BPF", 0);
+    for (int part = 0; part < 4 + 30; part++) {
+        if (part == 0) {
+            m17_tx_preamble(f);
+        } else if (part == 1) {
+            m17_tx_lsf(lsf, f);
+        } else if (part == 2) {
+            m17_tx_packet_frame(pkt, n, 0, f); // "hello": one frame
+        } else if (part == 3) {
+            m17_tx_eot(f);
+            m17_lsf_make(lsf, NULL, "VA3BPF", 0);
+        } else {
+            m17_tx_stream(lsf, (uint16_t)(36 + part), part == 4 + 29, data, f);
+        }
+        for (int i = 0; i < M17_FRAME_DIBITS; i++) {
+            m17_rx_event_t e = m17_rx_dibit(&r, f[i]);
+            packets += (e == M17_RX_PACKET);
+            if (e == M17_RX_STREAM) {
+                ends += r.eos && (r.fn == 69);
+                streams += (r.fn == 40 + streams);
+            }
+        }
+    }
+    printf("  after the SMS (%d): %d of 30 voice frames in order, end bit %d\n", packets, streams, ends);
+    return (packets == 1) && (streams == 30) && (ends == 1);
+}
+
 int main(void)
 {
     char longest[500] = "";
@@ -72,6 +106,7 @@ int main(void)
     check(run("exactly 21 chars here", "", 0), "a packet of exactly 25 octets (EOF counter 25)");
     check(run(longest, "", 0), "140 CJK characters (17 frames)");
     check(run("with errors: every 40th symbol's sign wrong", "", 40), "Viterbi puts the errors right");
+    check(late_voice_after_sms(), "a voice call joined late after an SMS: every frame and its end");
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures != 0;
 }

@@ -87,6 +87,11 @@ endif
 # which marks them RWX. The radio is sent the flat .bin, so the mark is unused (as in tools/debug/updater/build.sh)
 LDFLAGS := $(CPU) -nostartfiles -Wl,--gc-sections -Wl,--undefined=serial_update_marker $(DEBUG_KEEP) \
            -Wl,-Map,$(TARGET).map -T ckcpu.ld -Wl,--no-warn-rwx-segments
+# snprintf() and the like linked to newlib's integer-only ones (sniprintf()...), 24 KB smaller: no dtoa, stdio, abort().
+# Aliased at the link, not renamed in the source, so gcc still checks the formats' buffer sizes. A %f would print 'f'
+# and shift the later arguments: check-formats refuses one
+LDFLAGS += -Wl,-u,sniprintf,-u,vsniprintf,-u,siprintf \
+           -Wl,--defsym=snprintf=sniprintf,--defsym=vsnprintf=vsniprintf,--defsym=sprintf=siprintf
 LIBS    := -lm -lc -lgcc
 
 # Layers, see docs/architecture.md
@@ -117,13 +122,19 @@ check-cpu: $(TARGET).elf
 	  exit 1; \
 	fi
 
+# A float conversion in a string literal of the compiled sources: the printf family is integer-only (LDFLAGS)
+FLOAT_FORMAT := "([^"\\%]|\\.|%%|%[^"%])*%[-+ \#0-9.*]*(hh|h|ll|l|L|j|z|t)?[fFeEgGaA]
+check-formats:
+	@if grep -nE '$(FLOAT_FORMAT)' $(foreach d,$(SRCDIRS) $(VOCODER) $(P25CORE)/p25 $(P25CORE)/imbe,$(wildcard $(d)/*.c $(d)/*.h)); then \
+	  echo "  ERROR: a float conversion above: the firmware's printf has none (LDFLAGS, sniprintf)"; exit 1; fi
+
 $(BUILD)/services/timezone_data.o: services/timezone-data/tzdb.bin
 
 $(TARGET).elf: $(OBJS) ckcpu.ld
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
 
 # Nothing to flash is made before the check passes
-$(TARGET).bin: $(TARGET).elf check-cpu
+$(TARGET).bin: $(TARGET).elf check-cpu check-formats
 	$(OBJCOPY) -O binary $< $@
 
 # 256-byte header as the OpenDM32 releases: "BFUV32-V2", 0xFF padding, "END" at 0xFD (the loader skips it)
@@ -184,5 +195,5 @@ clean:
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all clean check-cpu check-configs FORCE
+.PHONY: all clean check-cpu check-formats check-configs FORCE
 FORCE:

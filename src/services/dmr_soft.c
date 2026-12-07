@@ -213,6 +213,15 @@ static void call_end(int ts)
     }
 }
 
+// the call on ts played from now (one at a time)
+static void play(int ts)
+{
+    playing = ts;
+    vocoderReset();
+    voice_play_prepare(); // the speaker on while the voice comes (the header is before it)
+    dmr_soft_call_beeps(true);
+}
+
 // a voice call's LC (a header's, an embedded one): the call on ts followed if the filters take it
 static void call_lc(int ts, const uint8_t lc[9])
 {
@@ -239,10 +248,7 @@ static void call_lc(int ts, const uint8_t lc[9])
         rx_voice_logged = 0;
         dmr_soft_stats.calls++;
         if (playing < 0) {
-            playing = ts;
-            vocoderReset();
-            voice_play_prepare(); // the speaker on while the voice comes (the header is before it)
-            dmr_soft_call_beeps(true);
+            play(ts);
         }
     }
     if (playing == ts) {
@@ -518,6 +524,9 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
     dmr_soft_stats.voice_bursts++;
     if (s->active) {
         s->last = xTaskGetTickCount();
+        if (playing < 0) { // the call played is over, this one goes on (TS filter off): played from here, as the
+            play(ts);      // engine moves to the other timeslot
+        }
         if (playing == ts) {
             if ((rx_voice_logged < 3) || dmr_soft_log_all_voice) {
                 p25_ev_log(43, (uint16_t)rx_voice_logged++); // a voice burst received, before its decoding

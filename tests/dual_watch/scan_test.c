@@ -143,6 +143,16 @@ bool m17_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool ysf_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
+// NXDN, M17, YSF and D-STAR targets (audit C-16's fix sets them for the other path)
+uint16_t nxdn_id_get(void); // nxdn_id.h, not included by dual_watch.c before that fix
+uint16_t nxdn_id_get(void) { return 0; }
+void nxdn_radio_set_target(uint8_t ran, uint16_t src, uint16_t dst, bool individual)
+{
+    (void)ran, (void)src, (void)dst, (void)individual;
+}
+void m17_radio_set_can(uint8_t can) { (void)can; }
+void ysf_radio_set_dgid(uint8_t dgid) { (void)dgid; }
+void dstar_radio_set_channel(bool via_repeater) { (void)via_repeater; }
 int radio_signal_dbm(void) { return -130; }
 bool frame_receiving(void) { return false; }
 int frame_signal_dbm(void) { return -130; }

@@ -20,6 +20,13 @@ FAULTS = (
           "D-STAR path is read by the FM carrier, never set there, so a call on it is not checked (the dual watch "
           "moves on after the 135 ms dwell)", 'NXDN path: a frame heard is checked', 'M17 path: a frame heard is checked',
           'YSF path: a frame heard is checked', 'D-STAR path: a frame heard is checked'),
+    fault('mode_targets', "audit C-16: dual_watch.c path_target() sets the DMR TX ID and the P25 target only: an NXDN, "
+          "M17, YSF or D-STAR path not selected transmits to the selected path's RAN and TG, CAN, DG-ID or route",
+          "NXDN path B: B's target when watched", "NXDN path B: the PTT transmits to B's target",
+          "M17 path B: B's target when watched", "M17 path B: the PTT transmits to B's target",
+          "YSF path B: B's target when watched", "YSF path B: the PTT transmits to B's target",
+          "D-STAR path B: B's target when watched", "D-STAR path B: the PTT transmits to B's target",
+          'NXDN path B, contact 2', 'NXDN path B, contact 3', 'NXDN path B, contact 0'),
 )
 
 

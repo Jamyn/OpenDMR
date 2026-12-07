@@ -109,6 +109,49 @@ bool settings_save_if_changed(void)
     return true;
 }
 
+/* ---- NXDN, M17, YSF and D-STAR targets: what the radio transmits to (audit C-16) ---- */
+
+#include "nxdn_id.h"
+
+#define NXDN_ID 4321
+static struct {
+    int sets;
+    uint8_t ran;
+    uint16_t src, dst;
+    bool individual;
+} nxdn_tx;
+static struct {
+    int sets;
+    int value;
+} m17_tx, ysf_tx, dstar_tx;
+
+uint16_t nxdn_id_get(void) { return NXDN_ID; }
+void nxdn_radio_set_target(uint8_t ran, uint16_t src, uint16_t dst, bool individual)
+{
+    nxdn_tx.sets++;
+    nxdn_tx.ran = ran;
+    nxdn_tx.src = src;
+    nxdn_tx.dst = dst;
+    nxdn_tx.individual = individual;
+}
+void m17_radio_set_can(uint8_t can) { m17_tx.sets++, m17_tx.value = can; }
+void ysf_radio_set_dgid(uint8_t dgid) { ysf_tx.sets++, ysf_tx.value = dgid; }
+void dstar_radio_set_channel(bool via_repeater) { dstar_tx.sets++, dstar_tx.value = via_repeater; }
+
+// The home screen's tx_target_apply(), for these modes: its channel's RAN (TG 100), CAN, DG-ID or route
+static void home_target(const codeplug_channel_t *c)
+{
+    if (c->mode == CODEPLUG_MODE_NXDN) {
+        nxdn_radio_set_target(codeplug_nxdn_ran(c), NXDN_ID, 100, false);
+    } else if (c->mode == CODEPLUG_MODE_M17) {
+        m17_radio_set_can(codeplug_m17_can(c));
+    } else if (c->mode == CODEPLUG_MODE_YSF) {
+        ysf_radio_set_dgid(codeplug_ysf_dgid(c));
+    } else if (c->mode == CODEPLUG_MODE_DSTAR) {
+        dstar_radio_set_channel(codeplug_dstar_via_repeater(c));
+    }
+}
+
 /* ---- the home screen (channel or VFO) ---- */
 
 static int home_ref;           // channel_details_current_ref(): a channel, -1 / -2 VFO A / B, 0 none
@@ -139,6 +182,7 @@ static void home_on(int ref)
 
 static const codeplug_channel_t *home_channel_of_screen(void)
 {
+    home_target(&home_ch); // the radio gets its target when its channel is asked (tx_target_apply())
     return &home_ch;
 }
 const ui_screen_t channel_screen = {.channel = home_channel_of_screen};
@@ -821,6 +865,107 @@ static void frame_paths(void)
     }
 }
 
+// NXDN, M17, YSF and D-STAR (audit C-16): the other path transmits to its own target (RAN and TG, CAN, DG-ID, route),
+// not the selected path's, as the home screen would give its channel (tx_target_apply()); the selected one the home's
+static bool other_target(uint8_t mode, uint16_t dst, bool individual)
+{
+    switch (mode) {
+        case CODEPLUG_MODE_NXDN:
+            return (nxdn_tx.sets > 0) && (nxdn_tx.ran == 17) && (nxdn_tx.src == NXDN_ID) && (nxdn_tx.dst == dst) &&
+                   (nxdn_tx.individual == individual);
+        case CODEPLUG_MODE_M17: return (m17_tx.sets > 0) && (m17_tx.value == 9);
+        case CODEPLUG_MODE_YSF: return (ysf_tx.sets > 0) && (ysf_tx.value == 42);
+        default: return (dstar_tx.sets > 0) && (dstar_tx.value == 1);
+    }
+}
+
+static bool selected_target(uint8_t mode)
+{
+    switch (mode) {
+        case CODEPLUG_MODE_NXDN: return (nxdn_tx.ran == 2) && (nxdn_tx.dst == 100);
+        case CODEPLUG_MODE_M17: return m17_tx.value == 3;
+        case CODEPLUG_MODE_YSF: return ysf_tx.value == 10;
+        default: return dstar_tx.value == 0;
+    }
+}
+
+static void set_targets(uint8_t mode)
+{
+    set_channel(1, mode, FREQ_A);
+    set_channel(2, mode, FREQ_B);
+    if (mode == CODEPLUG_MODE_DSTAR) {
+        codeplug_set_dstar_via_repeater(&channels[1], false);
+        codeplug_set_dstar_via_repeater(&channels[2], true);
+    } else if (mode == CODEPLUG_MODE_YSF) {
+        codeplug_set_ysf_dgid(&channels[1], 10);
+        codeplug_set_ysf_dgid(&channels[2], 42);
+    } else {
+        channels[1].tx_colour = (mode == CODEPLUG_MODE_NXDN) ? 2 : 3; // the RAN or CAN
+        channels[2].tx_colour = (mode == CODEPLUG_MODE_NXDN) ? 17 : 9;
+    }
+    memset(&nxdn_tx, 0, sizeof(nxdn_tx));
+    memset(&m17_tx, 0, sizeof(m17_tx));
+    memset(&ysf_tx, 0, sizeof(ysf_tx));
+    memset(&dstar_tx, 0, sizeof(dstar_tx));
+}
+
+static void mode_targets(void)
+{
+    static const struct {
+        uint8_t mode;
+        const char *name;
+    } modes[] = {
+        {CODEPLUG_MODE_NXDN, "NXDN"},
+        {CODEPLUG_MODE_M17, "M17"},
+        {CODEPLUG_MODE_YSF, "YSF"},
+        {CODEPLUG_MODE_DSTAR, "D-STAR"},
+    };
+
+    contacts[1] = (codeplug_contact_t){.id = 200, .call_type = CODEPLUG_CALL_GROUP};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        uint8_t mode = modes[i].mode;
+
+        // the watch on B, then the PTT on B (its signal the last heard): B's target
+        start(1, 2, 0);
+        set_targets(mode);
+        channels[2].contact = 1;
+        enter_on(1);
+        CHECK(selected_target(mode), "%s: on the selected path A, A's target", modes[i].name);
+        (void)tick(1135);
+        CHECK((listening() == FREQ_B) && other_target(mode, 200, false), "%s path B: B's target when watched",
+              modes[i].name);
+        uint32_t signal = heard_on_b();
+        (void)tick(signal + DW_HANG_MS + 135);
+        CHECK(listening() == FREQ_A, "%s: the watch back on A", modes[i].name);
+        CHECK(selected_target(mode), "%s: back on the selected path A, A's target again", modes[i].name);
+        now = signal + 1000;
+        ptt();
+        (void)listening(); // the UI task asks for the channel after the event (ui_tune())
+        CHECK((txs > 0) && (tx_channel.rx_freq == FREQ_B) && other_target(mode, 200, false),
+              "%s path B: the PTT transmits to B's target", modes[i].name);
+        txs = 0;
+    }
+
+    // NXDN path B: its contact's TG or unit, 16 bits at most (else TG 1); without a contact TG 1, as on the home screen
+    static const struct {
+        int contact;
+        uint16_t dst;
+        bool individual;
+    } nxdn[] = {{2, 300, true}, {3, 1, false}, {0, 1, false}};
+    contacts[2] = (codeplug_contact_t){.id = 300, .call_type = CODEPLUG_CALL_PRIVATE};
+    contacts[3] = (codeplug_contact_t){.id = 70000, .call_type = CODEPLUG_CALL_GROUP};
+    for (size_t i = 0; i < sizeof(nxdn) / sizeof(nxdn[0]); i++) {
+        start(1, 2, 0);
+        set_targets(CODEPLUG_MODE_NXDN);
+        channels[2].contact = (uint16_t)nxdn[i].contact;
+        enter_on(1);
+        (void)tick(1135);
+        CHECK((listening() == FREQ_B) && other_target(CODEPLUG_MODE_NXDN, nxdn[i].dst, nxdn[i].individual),
+              "NXDN path B, contact %d: %s %u (expected %u), RAN %u", nxdn[i].contact, nxdn_tx.individual ? "PC" : "TG",
+              nxdn_tx.dst, nxdn[i].dst, nxdn_tx.ran);
+    }
+}
+
 // The settings as before a transmission: a PTT under the dual watch changes and saves none of them
 static settings_t settings_before;
 static void settings_mark(void)
@@ -1257,7 +1402,7 @@ int main(int argc, char **argv)
         {"alternate", alternate}, {"checking", checking}, {"hold", hold},   {"ptt_path", ptt_path},
         {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
         {"panels", panels},       {"p25_paths", p25_paths},
-        {"frame_paths", frame_paths},
+        {"frame_paths", frame_paths}, {"mode_targets", mode_targets},
     };
 
     // [--no-dump]: only the FAIL lines and END <failures> (testlib/known_fault.py)

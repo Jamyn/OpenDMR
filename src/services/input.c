@@ -176,9 +176,9 @@ static void scan(uint32_t *last, uint32_t now)
     *last = keys;
 }
 
-// Auto Power Off or the cable's "power off" with the knob on: power_off() can't cut the power, so all else goes off
-// here, and the radio stays dark until the knob is turned off. No waits but for the LCD bus (a wait lets the UI task
-// set its channel again); the spin keeps the UI and GPS tasks stopped. The flash isn't held: the cable task answers
+// Auto Power Off with the knob on: power_off() can't cut the power, so all else goes off here, and the radio stays
+// dark until the knob is turned off. No waits but for the LCD bus (a wait lets the UI task set its channel again);
+// the spin keeps the UI and GPS tasks stopped. The flash isn't held: the cable task keeps answering
 static void auto_power_off(void)
 {
     radio_power_off();
@@ -189,7 +189,7 @@ static void auto_power_off(void)
     backlight_set_percent(0); // the keys' too; at a level between 0 and 100 % the LCD's pin is PWM0's
     panel_sleep();
     systime_watchdog_stop();
-    while (!power_knob_off_pending()) {
+    while (!power_off_pending()) {
     }
 }
 
@@ -216,7 +216,7 @@ static void input_task(void *arg)
             // UI task never runs again to end a transmission. The radio task (above this one) ends it
             radio_transmit(false);
             if (power_knob_on()) {
-                if (!auto_off && !power_off_requested()) {
+                if (!auto_off) {
                     watchdog_reset(); // the knob turned off and on again during the saves
                 }
                 auto_power_off();

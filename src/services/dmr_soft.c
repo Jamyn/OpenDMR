@@ -496,11 +496,11 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
         if (good) {
             dmr_soft_stats.emb_ok++;
             s->bad_emb = 0;
-            s->pi = pi;
             if (!cc_ok(cc)) {
                 s->pos = -1;
                 return;
             }
+            s->pi = pi; // only from an EMB the colour code filter takes
             s->cc = cc;
             dmr_embedded(b->bits, frag);
             if (dmr_emb_lc_add(&s->emb, lcss, frag, lc)) {

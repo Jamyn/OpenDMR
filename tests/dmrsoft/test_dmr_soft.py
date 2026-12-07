@@ -51,6 +51,12 @@ FAULTS = (
     fault('rx_privacy', 'dmr_soft.c:493 reads the EMB PI bit and ignores it: encrypted voice is played (the HR_C7000 '
                         'engine drops PI bursts, hr_c7000.c:509-514, 843-845)',
           'privacy: 42 encrypted voice frames played, expected none'),
+    fault('rx_slot_takeover', 'dmr_soft.c call_lc() takes the timeslot played only when a call begins and call_end() '
+                              'hands it to no other: with the TS filter off, a call on the other timeslot that goes on '
+                              'is never played or shown (the engine moves to it, hr_c7000.c) (audit C-22)',
+          "takeover: the second call's voice played once the first is over",
+          "takeover: the second call's caller shown",
+          "takeover: each call's playback and beeps begun and ended"),
 )
 
 

@@ -998,7 +998,7 @@ static void rx_talker_alias(void)
     check_one_call(0, 9, 3000007, "talker alias");
 }
 
-// calls on both timeslots: both counted, the first played, the other not
+// calls on both timeslots, the second over before the first: both counted, the first played, the other not
 static void rx_two_calls(void)
 {
     uint8_t a[9], b[9];
@@ -1010,7 +1010,7 @@ static void rx_two_calls(void)
     lc_burst(0, DMR_DT_TERMINATOR_LC, channel_cc, a, DMR_SYNC_BS_DATA, false);
     idle_bursts(1, 1, channel_cc, DMR_SYNC_BS_DATA);
     lc_burst(1, DMR_DT_VOICE_LC_HEADER, channel_cc, b, DMR_SYNC_BS_DATA, false);
-    voice(1, channel_cc, b, 2, DMR_SYNC_BS_VOICE, 0, -1, 0);
+    voice(1, channel_cc, b, 1, DMR_SYNC_BS_VOICE, 0, -1, 0);
     lc_burst(1, DMR_DT_TERMINATOR_LC, channel_cc, b, DMR_SYNC_BS_DATA, false);
     render_bs(4);
     int mid = (int)((200 + 2 * 4 * SIG_SLOT_SYMS) * 5 / 3);
@@ -1023,6 +1023,47 @@ static void rx_two_calls(void)
         CHECK(heard[i].ts == 0, "two calls: an LC of timeslot %d shown, only the one played expected", heard[i].ts);
     }
     CHECK(call_overs == 1, "two calls: call over %d times, expected 1", call_overs);
+}
+
+// calls on both timeslots (the TS filter off), the second going on after the first: its voice played from its next
+// burst once the first is over, its caller shown from its next embedded LC, as the engine moves to the other timeslot
+// (hr_c7000.c "dance between both TS") (audit C-22)
+static void rx_slot_takeover(void)
+{
+    uint8_t a[9], b[9];
+    lc_of(a, DMR_FLCO_GROUP, 1, 100001);
+    lc_of(b, DMR_FLCO_GROUP, 2, 100002);
+    start_rx();
+    lc_burst(0, DMR_DT_VOICE_LC_HEADER, channel_cc, a, DMR_SYNC_BS_DATA, false);
+    voice(0, channel_cc, a, 2, DMR_SYNC_BS_VOICE, 0, -1, 0);
+    lc_burst(0, DMR_DT_TERMINATOR_LC, channel_cc, a, DMR_SYNC_BS_DATA, false); // TS1's 14th burst
+    idle_bursts(1, 1, channel_cc, DMR_SYNC_BS_DATA);
+    lc_burst(1, DMR_DT_VOICE_LC_HEADER, channel_cc, b, DMR_SYNC_BS_DATA, false);
+    voice(1, channel_cc, b, 4, DMR_SYNC_BS_VOICE, 0, -1, 11); // its 12th voice burst the first after TS1's terminator
+    lc_burst(1, DMR_DT_TERMINATOR_LC, channel_cc, b, DMR_SYNC_BS_DATA, false);
+    render_bs(4);
+    feed_all();
+    CHECK(dmr_soft_stats.calls == 2, "takeover: calls %u, expected 2", (unsigned)dmr_soft_stats.calls);
+    bool first = n_decoded >= n_expect[0];
+    for (int i = 0; first && (i < n_expect[0]); i++) {
+        first = !memcmp(decoded[i], expect[0][i], 9);
+    }
+    CHECK(first, "takeover: the first call played");
+    bool second = n_decoded == n_expect[0] + n_expect[1];
+    for (int i = 0; second && (i < n_expect[1]); i++) {
+        second = !memcmp(decoded[n_expect[0] + i], expect[1][i], 9);
+    }
+    CHECK(second, "takeover: the second call's voice played once the first is over");
+    bool shown = false;
+    for (int i = 0; i < n_heard; i++) {
+        dmr_lc_t p;
+        dmr_lc_parse(heard[i].lc, &p);
+        shown |= (heard[i].ts == 1) && (p.dst == 2) && (p.src == 100002);
+    }
+    CHECK(shown, "takeover: the second call's caller shown");
+    CHECK((plays_prepared == 2) && (beeps_on == 2) && (plays_ended == 2) && (beeps_off == 2) && (call_overs == 2),
+          "takeover: each call's playback and beeps begun and ended");
+    CHECK(!dmr_soft_busy(), "takeover: still busy after the terminators");
 }
 
 // the call's voice stops without a terminator: the superframe lost, the call over 150 ms after the last voice; the
@@ -1820,6 +1861,7 @@ int main(int argc, char **argv)
         {"rx_filtered", rx_filtered},
         {"rx_talker_alias", rx_talker_alias},
         {"rx_two_calls", rx_two_calls},
+        {"rx_slot_takeover", rx_slot_takeover},
         {"rx_timeout", rx_timeout},
         {"rx_privacy", rx_privacy},
         {"rx_counters", rx_counters},

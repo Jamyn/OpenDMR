@@ -22,6 +22,10 @@ FAULTS = (
                                    "in the engine, which never starts it: the channel stays busy (audit C-06)",
           "an acknowledgement after a failed repeater wake: the wake reset before the send",
           "... the channel free again"),
+    fault('m17_two_stations', "sms.c received(): the repeat test compares the text and q->src, which sms_m17_text() "
+                              "leaves 0: a second M17 station's same text within 2 minutes is dropped (audit C-22)",
+          "another station's same text within 2 minutes: stored",
+          "... the newest from the second station"),
 )
 
 

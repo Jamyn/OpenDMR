@@ -690,6 +690,29 @@ static void repeats(void)
     CHECK(sms_count(SMS_INBOX) == 5);
 }
 
+// M17 messages carry a callsign, no DMR ID: the same text from another station within the 2 minutes is its own
+// message, not a repeat; the same station's resend still is (audit C-22)
+static void m17_two_stations(void)
+{
+    fresh();
+    sms_m17_text("N0CALL", "ALL", "73");
+    sms_tick();
+    CHECK(sms_count(SMS_INBOX) == 1);
+    advance(10000);
+    sms_m17_text("DL1XYZ", "ALL", "73");
+    sms_tick();
+    check("another station's same text within 2 minutes: stored", sms_count(SMS_INBOX) == 2);
+    advance(10000);
+    int stored = sms_count(SMS_INBOX);
+    uint32_t repeats = sms_stats[2];
+    sms_m17_text("DL1XYZ", "ALL", "73"); // its resend
+    sms_tick();
+    CHECK(sms_count(SMS_INBOX) == stored && sms_stats[2] == repeats + 1);
+    sms_t m;
+    get(SMS_INBOX, 0, &m);
+    check("... the newest from the second station", !strcmp(m.peer, "DL1XYZ") && !strcmp(m.text, "73"));
+}
+
 static void flash_fails(void)
 {
     fresh();
@@ -866,7 +889,7 @@ static const struct { const char *name; void (*run)(void); } scenarios[] = {
     {"repeats", repeats}, {"flash_fails", flash_fails}, {"junk_records", junk_records}, {"presets", presets},
     {"send_rx_only_dmr", send_rx_only_dmr}, {"send_rx_only_m17", send_rx_only_m17}, {"ack_rx_only", ack_rx_only},
     {"send_after_failed_wake", send_after_failed_wake}, {"ack_after_failed_wake", ack_after_failed_wake},
-    {"failed_wake_during_voice", failed_wake_during_voice},
+    {"failed_wake_during_voice", failed_wake_during_voice}, {"m17_two_stations", m17_two_stations},
 };
 
 int main(int argc, char **argv)

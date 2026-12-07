@@ -369,6 +369,16 @@ int sms_sending_state(void)
     return sending_state;
 }
 
+// The engine never starts a burst over a failed repeater wake left set (the last message's): reset it first, as the
+// APRS report does (aprs.c), but not under a voice transmission (the TX screen ends that one)
+static bool dmr_send(void)
+{
+    if (dmr_repeater_failed() && !dmr_is_transmitting()) {
+        dmr_data_cancel();
+    }
+    return dmr_data_send(&tx);
+}
+
 bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
 {
     (void)m17_dst;
@@ -388,7 +398,7 @@ bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
         uint8_t seq = tms_seq_next;
         bool want_ack = (format == DMR_SMS_MOTOROLA) && !group;
         if ((dst == 0) || (dst > 0xFFFFFF) || !dmr_sms_build(&tx, format, trxDMRID, dst, group, text, seq, want_ack) ||
-            !dmr_data_send(&tx)) {
+            !dmr_send()) {
             return false;
         }
         tms_seq_next = (uint8_t)((tms_seq_next + 1) & 0x7F);
@@ -523,7 +533,7 @@ void sms_tick(void)
     TickType_t now = xTaskGetTickCount();
     if (ack.pending && !dmr_data_busy() && ((now - ack.since) >= pdMS_TO_TICKS(ACK_DELAY_MS)) &&
         (radio_tx_check() == RADIO_TX_OK)) { // else dropped below when its time is up
-        if (dmr_sms_build_ack(&tx, trxDMRID, ack.dst, ack.seq) && dmr_data_send(&tx)) {
+        if (dmr_sms_build_ack(&tx, trxDMRID, ack.dst, ack.seq) && dmr_send()) {
             sms_stats[3]++;
             ack.pending = false;
         }

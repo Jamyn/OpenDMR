@@ -116,6 +116,7 @@ static const char *const tone_scan_names[TONE_SCAN_TYPES] = {NULL, "CTCSS", "DCS
 
 static uint8_t tone_scan_type = 0; // kept between the menus, as the main firmware's toneScanCSS
 static bool talkaround = false;
+static int talkaround_channel;     // the channel it was turned on for
 static int ref;                    // channel_details_current_ref() when the menu was opened
 static int confirming = -1;        // the item asking "please confirm", -1: none
 // OK keeps what was changed (the values change at once, to be heard), Cancel (the right key) puts back the values of
@@ -135,6 +136,8 @@ static codeplug_channel_t channel; // not on the UI task stack
 
 bool quick_menu_talkaround(void)
 {
+    // another channel turns it off, as the main firmware's channel change and scan
+    talkaround = talkaround && (channel_screen_channel == talkaround_channel);
     return talkaround;
 }
 
@@ -164,7 +167,7 @@ static void open(const menu_t *m)
     before.dmr_cc_ts_filter = settings.dmr_cc_ts_filter;
     before.current_vfo_number = settings.current_vfo_number;
     before.distance_sort = (settings.bitfield_options & BIT_DISTANCE_SORT) != 0;
-    before.talkaround = talkaround;
+    before.talkaround = quick_menu_talkaround();
     before.tone_scan_type = tone_scan_type;
     before.lockout = lockouts_current();
     dual_watch_wanted = dual_watch_is_on();
@@ -249,6 +252,7 @@ static void change(item_t item, int direction)
         }
         case QM_TALKAROUND:
             talkaround = (on && talkaround_possible());
+            talkaround_channel = ref;
             return;
         case QM_DISTANCE_SORT:
             settings_set_option(BIT_DISTANCE_SORT, on && !in_all_channels());

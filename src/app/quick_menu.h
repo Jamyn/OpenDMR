@@ -36,7 +36,8 @@
 void quick_menu_open_channel(void);
 void quick_menu_open_vfo(void);
 
-// Talkaround of the channel screen (not kept over power off, as the main firmware's uiDataGlobal.talkaround)
+// Talkaround of the channel screen (not kept over power off, as the main firmware's uiDataGlobal.talkaround), for the
+// channel it was turned on for: off on another
 bool quick_menu_talkaround(void);
 // The quick menu on top as "name=value" lines (the command line, app/cli.c); false: another screen on top
 bool quick_menu_describe(char *out, size_t size);

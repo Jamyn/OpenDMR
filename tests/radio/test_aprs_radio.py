@@ -2,6 +2,7 @@
 import pytest
 
 from testlib.cc import CProgram
+from testlib.known_fault import fault, plain, run as run_known
 
 APRS_RADIO = CProgram(
     'aprs_radio',
@@ -13,6 +14,14 @@ APRS_RADIO = CProgram(
 )
 
 
-@pytest.mark.parametrize('scenario', ('refusals', 'requests', 'channel_changed', 'can_start', 'retune', 'frame'))
-def test_aprs_radio(check_c, scenario):
-    check_c(APRS_RADIO, args=(scenario,))
+APRS_RADIOS = ('refusals', 'requests', 'channel_changed', 'can_start', 'retune', 'frame')
+APRS_RADIO_BUGS = (
+    fault('frame_blocks', 'C-14: the AFSK frame busy waits each bit at the radio task\'s priority: at 300 baud the '
+          'input task and the UI get no CPU for the whole frame (2 s and more: the stall monitor)',
+          '300 baud, 2048 bits: busy less than an input pass (10 ms) at a time'),
+)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(APRS_RADIOS) + list(APRS_RADIO_BUGS))
+def test_aprs_radio(check_c, scenario, checks):
+    run_known(check_c, APRS_RADIO, scenario, checks)

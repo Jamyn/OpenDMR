@@ -83,7 +83,31 @@ uint32_t systime_get_us(void)
     return now_us;
 }
 uint32_t systime_get_ms(void) { return now_us / 1000u; }
-void vTaskDelay(const TickType_t ticks) { now_us += (uint32_t)ticks * (1000000u / configTICK_RATE_HZ); }
+
+// A delay moves the clock by its ticks. With tick_wake_us set, a one-tick delay is the kernel's: to the next tick (one
+// each ms from tick_phase_us), then 0 to tick_wake_us late, varying from one wake to the next. The longest busy
+// stretch between two delays (the CPU the lower tasks don't get) is kept, up to the frame's end
+static uint32_t tick_wake_us, tick_phase_us, last_block_us, longest_busy_us;
+static int delays;
+
+static void busy_until_now(void)
+{
+    if ((delays > 0) && ((now_us - last_block_us) > longest_busy_us)) {
+        longest_busy_us = now_us - last_block_us;
+    }
+}
+void vTaskDelay(const TickType_t ticks)
+{
+    busy_until_now();
+    delays++;
+    if ((tick_wake_us != 0) && (ticks == 1)) {
+        now_us = ((now_us - tick_phase_us) / 1000u + 1u) * 1000u + tick_phase_us +
+                 (((uint32_t)delays * 2654435761u) >> 16) % (tick_wake_us + 1u);
+    } else {
+        now_us += (uint32_t)ticks * (1000000u / configTICK_RATE_HZ);
+    }
+    last_block_us = now_us;
+}
 
 /* ---- the tones sent ---- */
 
@@ -119,6 +143,7 @@ void trx_tx_tone_end(void)
 {
     tone_ends++;
     tone_end_us = now_us;
+    busy_until_now();
 }
 
 /* ---- the channels ---- */
@@ -163,6 +188,8 @@ static void fresh(void)
     wakes = squelch_closes = tunes = 0;
     events[0] = '\0';
     tone_count = tone_starts = tone_ends = 0;
+    delays = 0;
+    longest_busy_us = 0;
 }
 
 // A request taken by the task and finished, so the next one may be asked
@@ -480,6 +507,31 @@ static void frame(void)
     frame_at("part of a byte: 5 bits", lsb_first, 5, false, 1000);
 }
 
+// The lower tasks (input each 10 ms, UI) not kept from the CPU for the frame (audit C-14), with the bits still on time
+// when the kernel's tick wakes the task up to 90 us late, at any phase of the ticks against the bits
+static void frame_blocks(void)
+{
+    static uint8_t long_frame[256];
+    uint32_t longest = 0;
+
+    for (unsigned i = 0; i < sizeof(long_frame); i++) {
+        long_frame[i] = (uint8_t)(i * 37u + 11u);
+    }
+    tick_wake_us = 90;
+    frame_at("1200 baud, tick wakes", long_frame, (uint16_t)(sizeof(long_frame) * 8), false, 1000);
+    CHECK("1200 baud: no delay inside the frame (a bit is shorter than a tick)", delays == 1);
+    for (tick_phase_us = 0; tick_phase_us < 1000; tick_phase_us += 25) {
+        frame_at("300 baud, tick wakes", long_frame, (uint16_t)(sizeof(long_frame) * 8), true, 1000);
+        longest = (longest_busy_us > longest) ? longest_busy_us : longest;
+    }
+    if (longest >= 10000) {
+        printf("FAIL 300 baud, 2048 bits: busy less than an input pass (10 ms) at a time: %lu us\n",
+               (unsigned long)longest);
+        failures++;
+    }
+    tick_wake_us = tick_phase_us = 0;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -488,11 +540,15 @@ int main(int argc, char **argv)
     } scenarios[] = {
         {"refusals", refusals}, {"requests", requests}, {"channel_changed", channel_changed},
         {"can_start", can_start}, {"retune", retune},   {"frame", frame},
+        {"frame_blocks", frame_blocks},
     };
 
     for (unsigned i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
-        if ((argc == 2) && (strcmp(argv[1], scenarios[i].name) == 0)) {
+        // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)
+        if (((argc == 2) || ((argc == 3) && (strcmp(argv[2], "--no-dump") == 0))) &&
+            (strcmp(argv[1], scenarios[i].name) == 0)) {
             scenarios[i].run();
+            printf("END %d\n", failures);
             return failures ? 1 : 0;
         }
     }

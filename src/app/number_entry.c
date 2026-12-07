@@ -356,7 +356,10 @@ static bool handle(const ui_event_t *ev)
     int digit = ui_key_digit(ev->key);
 
     if (ev->type == UI_EVENT_ROTARY) {
-        step(ev->steps);
+        // as UP / DOWN: the all call and a DTMF code are not numbers to step
+        if ((entry.type != ENTRY_ALL) && (entry.type != ENTRY_DTMF) && (entry.type != ENTRY_DTMF_ROOM)) {
+            step(ev->steps);
+        }
         return true;
     }
     if (press) {

@@ -6,6 +6,7 @@
 #include "sms_fakes.h"
 #include "tx_fakes.h"
 
+#include "lock_screen.h"
 #include "settings.h"
 #include "sound.h"
 #include "systime.h"
@@ -434,6 +435,35 @@ static void tx_dtmf_sequence(void)
     release(UI_KEY_PTT);
 }
 
+// The PTT locked (main menu, #): a DTMF code (number entry, DTMF contacts) is not sent, the lock notice instead; the
+// next PTT once unlocked is voice, not that code
+static void tx_dtmf_ptt_locked(void)
+{
+    static const uint8_t code[] = {1, 2, 0xFF};
+    ui_event_t idle = {.type = UI_EVENT_TIMER};
+    text_id_t line1 = TEXT_COUNT;
+    const char *line2;
+
+    fake_radio_on(CODEPLUG_MODE_FM);
+    lock_screen_lock(false, true);
+    rotary(1); // its notice taken and closed
+    fake_tx_log[0] = '\0';
+    depth_before = ui_unit_depth();
+    check("PTT locked: DTMF refused", !tx_screen_send_dtmf(code));
+    check("PTT locked: no transmit screen", !on_tx());
+    (void)ui_unit_event(&idle); // the notice posted is taken, as by ui_task()
+    log_is("PTT locked: nothing keyed", "");
+    check("PTT locked: the lock notice", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) &&
+                                             (ui_unit_notice_says() == TEXT_PTT));
+
+    lock_screen_unlock();
+    codeplug_channel_t ch = fm(0);
+    open_tx(&ch);
+    key_up();
+    log_is("unlocked, the PTT: voice, not the code refused", "on;");
+    release(UI_KEY_PTT);
+}
+
 const scenario_t tx_screen_scenarios[] = {
     {"tx_fm_ptt", tx_fm_ptt},
     {"tx_refused", tx_refused},
@@ -446,5 +476,6 @@ const scenario_t tx_screen_scenarios[] = {
     {"tx_no_repeater", tx_no_repeater},
     {"tx_signal_keys", tx_signal_keys},
     {"tx_dtmf_sequence", tx_dtmf_sequence},
+    {"tx_dtmf_ptt_locked", tx_dtmf_ptt_locked},
     {NULL, NULL},
 };

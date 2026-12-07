@@ -4,6 +4,7 @@
 // The fixture's contacts: 1 TG 91 "World", 2 TG 3100 "USA", 3 PC 1234567 "Bob" (TS2 override); own ID 2345678.
 #include "harness.h"
 #include "widgets.h"
+#include "lock_screen.h"
 #include "number_entry.h"
 
 #define DIGITS_Y (HEADER_LINE_Y + 16) // number_entry.c DIGITS_Y (FIELD_Y + 10): where the digits are drawn
@@ -379,6 +380,23 @@ static void ysf_room(void)
     check("busy: the notice", ui_unit_notice(&line1, &line2) && line2 && (strcmp(line2, "YSF busy") == 0));
 }
 
+// The PTT locked (main menu, #): the YSF room command (DTMF data) is not sent, the lock notice instead
+static void ysf_room_ptt_locked(void)
+{
+    text_id_t line1 = TEXT_COUNT;
+    const char *line2;
+
+    lock_screen_lock(false, true);
+    rotary(1); // its notice taken and closed
+    open_entry(NUMBER_ENTRY_YSF_ROOM);
+    type("12345");
+    ok();
+    check("PTT locked: back", !on_entry());
+    check_int("PTT locked: the room command not sent", fake_ysf_sends, 0);
+    check("PTT locked: the lock notice", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) &&
+                                             (ui_unit_notice_says() == TEXT_PTT));
+}
+
 const scenario_t number_entry_scenarios[] = {
     {"ne_tg", talk_group},
     {"ne_pc", private_call},
@@ -392,5 +410,6 @@ const scenario_t number_entry_scenarios[] = {
     {"ne_dtmf", dtmf},
     {"ne_dgid", dgid},
     {"ne_ysf_room", ysf_room},
+    {"ne_ysf_room_ptt_locked", ysf_room_ptt_locked},
     {NULL, NULL},
 };

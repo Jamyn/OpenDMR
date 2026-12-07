@@ -85,11 +85,16 @@ def test_quick_menu(check_c, scenario, checks):
 
 NUMBER_ENTRY = ('ne_tg', 'ne_pc', 'ne_all', 'ne_contact', 'ne_no_contacts', 'ne_limits', 'ne_own_id', 'ne_nxdn_id',
                 'ne_gateway', 'ne_dtmf', 'ne_dgid', 'ne_ysf_room')
+NUMBER_ENTRY_BUGS = (
+    fault('ne_ysf_room_ptt_locked', 'number_entry.c send_ysf_room(): the YSF room command (DTMF data) is sent with '
+                                    'the PTT locked (audit C-26)',
+          'PTT locked: the room command not sent', 'PTT locked: the lock notice'),
+)
 
 
-@pytest.mark.parametrize('scenario', NUMBER_ENTRY)
-def test_number_entry(check_c, scenario):
-    check_c(EDITORS, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(NUMBER_ENTRY) + list(NUMBER_ENTRY_BUGS))
+def test_number_entry(check_c, scenario, checks):
+    run_known(check_c, EDITORS, scenario, checks)
 
 
 CONTACTS = ('ct_list', 'ct_select_tx', 'ct_delete', 'ct_delete_clamps', 'ct_quick', 'ct_dtmf', 'ct_quick_key',
@@ -194,11 +199,17 @@ TX_SCREEN = CProgram(
 )
 TX = ('tx_fm_ptt', 'tx_refused', 'tx_latch', 'tx_latch_refused', 'tx_latch_quick_tap', 'tx_timeout', 'tx_timeout_beeps',
       'tx_dmr_beep', 'tx_no_repeater', 'tx_signal_keys', 'tx_dtmf_sequence')
+TX_BUGS = (
+    fault('tx_dtmf_ptt_locked', 'tx_screen.c tx_screen_send_dtmf(): a DTMF code (number entry, DTMF contacts) is sent '
+                                'with the PTT locked (audit C-26)',
+          'PTT locked: DTMF refused', 'PTT locked: no transmit screen', 'PTT locked: nothing keyed',
+          'PTT locked: the lock notice', 'unlocked, the PTT: voice, not the code refused'),
+)
 
 
-@pytest.mark.parametrize('scenario', TX)
-def test_tx_screen(check_c, scenario):
-    check_c(TX_SCREEN, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(TX) + list(TX_BUGS))
+def test_tx_screen(check_c, scenario, checks):
+    run_known(check_c, TX_SCREEN, scenario, checks)
 
 
 # The satellite screen: the editors' program with the real satellite_screen.c and satellite.c
@@ -210,11 +221,17 @@ SATELLITE_SCREEN = CProgram(
     includes=EDITORS.includes + ('tests/position',), flags=EDITORS.flags + ('-DSATELLITE_SCREEN_ONLY',),
 )
 SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes')
+SATELLITE_BUGS = (
+    fault('sat_ptt_locked', 'satellite_screen.c handle(): the pass view handles the PTT without lock_screen_filter(), so '
+                            'with the PTT locked it transmits, voice or an APRS beacon (audit C-26)',
+          'PTT locked, voice: no transmit screen', 'PTT locked, voice: the lock notice',
+          'PTT locked, APRS: no beacon', 'PTT locked, APRS: the lock notice'),
+)
 
 
-@pytest.mark.parametrize('scenario', SATELLITE)
-def test_satellite_screen(check_c, scenario):
-    check_c(SATELLITE_SCREEN, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(SATELLITE) + list(SATELLITE_BUGS))
+def test_satellite_screen(check_c, scenario, checks):
+    run_known(check_c, SATELLITE_SCREEN, scenario, checks)
 
 
 # The FM radio: the editors' program with the real fm_radio.c over its receiver's API

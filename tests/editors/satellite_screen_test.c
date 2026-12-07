@@ -11,6 +11,7 @@
 #include "settings_fakes.h"
 
 #include "datetime.h"
+#include "lock_screen.h"
 #include "satellite.h"
 #include "satellite_screen.h"
 #include "settings.h"
@@ -529,6 +530,32 @@ static void sat_passes(void)
     hold(UI_KEY_RED);
 }
 
+// The PTT locked (main menu, #): the pass view's PTT sends nothing, voice or APRS, and shows the lock notice
+static void sat_ptt_locked(void)
+{
+    text_id_t line1 = TEXT_COUNT;
+    const char *line2;
+
+    lock_screen_lock(false, true);
+    rotary(1); // its notice taken and closed (it would take the next key)
+    ready();
+    open_screen();
+    predict();
+    open_pass_of(0); // ISS
+    tap(UI_KEY_PTT);
+    check("PTT locked, voice: no transmit screen", fake_tx_opens == 0);
+    check("PTT locked, voice: the lock notice", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) &&
+                                                    (ui_unit_notice_says() == TEXT_PTT));
+    rotary(1); // closes the notice
+    tap(UI_KEY_GREEN);
+    screen();
+    check("GREEN: APRS", screen_has(text(TEXT_APRS)));
+    tap(UI_KEY_PTT);
+    check("PTT locked, APRS: no beacon", fake_aprs_satellite_sends == 0);
+    check("PTT locked, APRS: the lock notice", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) &&
+                                                   (ui_unit_notice_says() == TEXT_PTT));
+}
+
 const scenario_t satellite_screen_scenarios[] = {
     {"sat_not_ready", sat_not_ready},
     {"sat_kept", sat_kept},
@@ -537,5 +564,6 @@ const scenario_t satellite_screen_scenarios[] = {
     {"sat_pass_no_tone", sat_pass_no_tone},
     {"sat_in_pass", sat_in_pass},
     {"sat_passes", sat_passes},
+    {"sat_ptt_locked", sat_ptt_locked},
     {NULL, NULL},
 };

@@ -388,7 +388,8 @@ While transmitting:
   there is nothing to scan). No boot scan with dual watch on, or when the radio starts on the FM radio. The setting takes effect
   at the next power on.
 - DMR, P25, NXDN, M17, YSF and D-STAR channels take at least 50 ms each; where the signal strength rises over the noise,
-  the scan waits up to 0.4 s for the DMR sync (P25: a data unit; the others: a frame), then up to 3 s for the audio, so it also stops in the middle of a call.
+  the scan waits up to 0.4 s for the DMR sync (P25: a data unit; the others: a frame), then up to 3 s for the audio,
+  so it also stops in the middle of a call.
 
 ---
 

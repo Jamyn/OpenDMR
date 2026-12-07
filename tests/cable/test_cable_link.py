@@ -18,7 +18,7 @@ FIXED = ('whole', 'x2_pause', 'x2_data_short')
 SHORT = ('x2_short', 'x1_short', 'lone_byte', 'debug_short', 'cps_short')
 # what each request may reach, and what the link task does after one: the speed, the restart, the update
 AREAS = ('secured', 'reads', 'raw_write', 'window_write', 'x2_oversized', 'commands', 'restart0', 'restart1',
-         'update', 'speed', 'busy')
+         'update', 'speed', 'busy', 'monitor_mem')
 
 
 FAULTS = (
@@ -26,7 +26,18 @@ FAULTS = (
     # handling, so the stall monitor's call from the 1 ms interrupt in between runs the same request a second time
     fault('monitor_reentry', 'cable_link.c cable_link_handle_pending(): the length is read before handling is set, so '
                              'the stall monitor interrupting there runs the same request again (D t answered twice)',
-          'D t run once, whichever call the interrupt came at'),
+          'D t run once, whichever call the interrupt came at', 'mem line run once, whichever call the interrupt came at'),
+    # audit C-04: the stall monitor runs every request inside the 1 ms interrupt, flash lock, screens and settings
+    fault('monitor_mem_only', 'cable_link.c cable_link_handle_pending(true) from the stall monitor (systime.c, the 1 ms '
+                              'interrupt) runs every request: flash reads under the flash mutex, the CPS screen, the '
+                              'settings save, any command line; and takes requests the running link task would take',
+          'R from the monitor: refused, the flash not read', 'X 1 from the monitor: refused, the sector not read',
+          'D Z from the monitor: refused, the flash not read',
+          'C 5 from the monitor: refused, the CPS screen not closed',
+          'C 6 2 from the monitor: refused, the settings not saved',
+          'D t call from the monitor: refused, the command line not run',
+          'D t memx from the monitor: refused (mem is a whole word)',
+          'C 5 the link task can still take: left to it by the monitor'),
     fault('cli_oversized', "cable_link.c expected_length(): a 'D' 't' stating more than the buffer is taken after its "
                            "4 header octets and handed to the command line, not refused as an 'X' 2 of that length is "
                            "(#125); cli.c cli_command() then cuts the length to the buffer's",

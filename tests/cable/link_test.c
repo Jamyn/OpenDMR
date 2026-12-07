@@ -25,7 +25,7 @@ static uint32_t replied;
 static uint8_t *flash; // the window the CPS reads and writes ('R' 1, 'X'): tests/lib/c/flash_window.c's
 static uint8_t written[4096];
 static uint32_t written_at; // the raw address of the last sector written
-static int writes, debug_calls, datetimes, saves, closes, rescans, id_inits, restarts, updates;
+static int raw_reads, writes, debug_calls, datetimes, saves, closes, rescans, id_inits, restarts, updates;
 static uint32_t datetime_value;
 static bool secured, transmitting;
 static uint32_t divisors[8], divisor_ms[8], divisor_changes;
@@ -140,6 +140,7 @@ void uart0_write(const uint8_t *data, uint32_t length)
 bool hotspot_rx_byte(uint8_t c, bool frame_start) { return false; }
 bool flash_read_raw(uint32_t address, uint8_t *data, uint32_t length)
 {
+    raw_reads++;
     if ((length == 0) || (address >= FLASH_SIZE) || (length > (FLASH_SIZE - address))) {
         return false; // flash.c's limits
     }
@@ -409,6 +410,32 @@ static int speed_asked(uint16_t divisor)
         return REFUSED;
     }
     return outcome("DS\1", 3);
+}
+
+// A whole request left to the stall monitor alone (the link task not running): what it answered after 300 ms of
+// silence, by the 1 ms interrupt's cable_link_handle_pending(true)
+static int monitor_only(const uint8_t *data, uint32_t length, const char *want, uint32_t want_length)
+{
+    replied = 0;
+    for (uint32_t i = 0; i < length; i++) {
+        rx(data[i]);
+    }
+    now_ms += 300;
+    cable_link_handle_pending(true);
+    return outcome(want, want_length);
+}
+
+// 'D' 't' with a command line of the test's (fake_cli() sees it in debug_seen[])
+static uint32_t line_request(uint8_t *r, const char *line)
+{
+    uint32_t n = (uint32_t)strlen(line);
+
+    r[0] = 'D';
+    r[1] = 't';
+    r[2] = 0;
+    r[3] = (uint8_t)n;
+    memcpy(&r[4], line, n);
+    return 4 + n;
 }
 
 #define SECTOR 0x20
@@ -774,6 +801,81 @@ int main(int argc, char **argv)
             }
         }
         expect(twice == 0, "D t run once, whichever call the interrupt came at");
+        // the same with a "mem" line, the one request the monitor answers itself
+        uint8_t mem[32];
+        uint32_t n = line_request(mem, "mem get 0x20000000 4");
+        twice = 0;
+        for (int at = 0; at < 16; at++) {
+            debug_calls = 0;
+            replied = 0;
+            for (uint32_t i = 0; i < n; i++) {
+                rx(mem[i]);
+            }
+            reenter_countdown = at;
+            cable_link_handle_pending(false);
+            reenter_countdown = -1;
+            pass(300);
+            if ((debug_calls != 1) || (replied != 2)) {
+                if (dump) {
+                    printf("  mem: the interrupt at the link's call %d: run %d times, %u octets answered\n", at,
+                           debug_calls, (unsigned)replied);
+                }
+                twice++;
+            }
+        }
+        expect(twice == 0, "mem line run once, whichever call the interrupt came at");
+    } else if (strcmp(how, "monitor_mem_only") == 0) {
+        // The stall monitor (systime.c) runs from the 1 ms interrupt, where the flash lock, the screens, the settings
+        // and the UI queue must not be used: there it answers the command line's "mem" commands (plain memory, what
+        // dm32dbg.py needs on a stalled radio) and refuses the rest (audit C-04)
+        uint8_t r[32];
+        fw_allow(0, 0); // every flash_read() counted (fw_stray_reads)
+        uint8_t read[] = {'R', 1, 0, 0, 0, 0, 0, 64};
+        expect((monitor_only(read, sizeof(read), "", 0) == REFUSED) && (fw_stray_reads == 0) && (raw_reads == 0),
+               "R from the monitor: refused, the flash not read");
+        uint8_t x1r[] = {'X', 1, 0, 0, SECTOR};
+        expect((monitor_only(x1r, sizeof(x1r), "", 0) == REFUSED) && (fw_stray_reads == 0),
+               "X 1 from the monitor: refused, the sector not read");
+        uint8_t dz[] = {'D', 'Z', 0, 0, 0, 0, 0, 64};
+        expect((monitor_only(dz, sizeof(dz), "", 0) == REFUSED) && (fw_stray_reads == 0),
+               "D Z from the monitor: refused, the flash not read");
+        expect((monitor_only((const uint8_t *)"C\5", 2, "", 0) == REFUSED) && (closes == 0),
+               "C 5 from the monitor: refused, the CPS screen not closed");
+        expect((monitor_only((const uint8_t *)"C\6\2", 3, "", 0) == REFUSED) && (saves == 0),
+               "C 6 2 from the monitor: refused, the settings not saved");
+        uint32_t n = line_request(r, "call 0x1000");
+        expect((monitor_only(r, n, "", 0) == REFUSED) && (debug_calls == 0),
+               "D t call from the monitor: refused, the command line not run");
+        n = line_request(r, "memx 0");
+        expect((monitor_only(r, n, "", 0) == REFUSED) && (debug_calls == 0),
+               "D t memx from the monitor: refused (mem is a whole word)");
+        // the link task running (only the main task stalled): its request not taken from it in the 5 ms it waits
+        int closed = closes;
+        for (const uint8_t *c = (const uint8_t *)"C\5"; *c; c++) {
+            rx(*c);
+        }
+        now_ms += 5;
+        cable_link_handle_pending(true);
+        expect(replied == 0, "C 5 the link task can still take: left to it by the monitor");
+        cable_link_handle_pending(false);
+        expect((outcome("-", 1) == DONE) && (closes == closed + 1), "then served by the task");
+    } else if (strcmp(how, "monitor_mem") == 0) { // the stall monitor's own requests: the command line's "mem" ones
+        uint8_t r[32];
+        uint32_t n = line_request(r, "mem get 0x20000000 4");
+        replied = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            rx(r[i]);
+        }
+        cable_link_handle_pending(true);
+        expect((outcome("Dt", 2) == DONE) && (debug_calls == 1) && (memcmp(debug_seen, r, n) == 0),
+               "mem get from the monitor: answered at once");
+        n = line_request(r, "mem read 0x20000000 16");
+        expect((monitor_only(r, n, "Dt", 2) == DONE) && (debug_calls == 2), "mem read from the monitor: answered");
+        send(DT, sizeof(DT));
+        expect(answered("Dt", 2, 0) && (debug_calls == 3), "the task's own request after them: answered");
+        secured = true;
+        n = line_request(r, "mem get 0x20000000 4");
+        expect((monitor_only(r, n, "", 0) == REFUSED) && (debug_calls == 3), "secured: mem from the monitor refused");
     } else {
         printf("unknown scenario %s\n", how);
         return 2;

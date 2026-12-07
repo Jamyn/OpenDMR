@@ -290,6 +290,12 @@ static void expect_squelch(const char *label, bool carrier, bool speaker)
           speaker);
 }
 
+// radio_rx.c's digital noise floor (#404): no reading taken for FLOOR_SETTLE_MS (500) after a tune, then the first
+// is the floor; busy DIGITAL_BUSY_DB (8) over it, free again under DIGITAL_FREE_DB (4); up 1 dB a FLOOR_RISE_MS (1000)
+#define FLOOR_SETTLE_PASSES ((500 / SAMPLE_MS) + 1)
+#define BUSY_DB             8
+#define FREE_DB             4
+
 /* Scenarios */
 
 // Power on: the pins safe, the chips set up in order, the task and the engine started
@@ -902,44 +908,45 @@ static void p25_follow(void)
     check(!radio_p25_follow_allowed(), "following allowed without a channel");
 }
 
-// A digital channel's signal: busy from -105 dBm (any colour code or timeslot), free under -110; the speaker only
-// when the engine says (a call it decodes for this channel)
+// A digital channel's signal (#398, #404): measured from the channel's noise floor, not at a fixed -105 / -110 dBm
+// (a radio's floor can sit at -107 dBm, where a noise peak read as a call): busy 8 dB over the floor (any colour code
+// or timeslot), free again under 4 dB over; the speaker only when the engine says (a call it decodes for this channel)
 static void digital_signal(void)
 {
     codeplug_channel_t c;
 
     boot();
     chan(&c, CODEPLUG_MODE_DMR, 43000000);
-    air_signal = 0;
+    air_signal = 60; // the floor: -107 dBm
     tune(&c);
-    passes(4);
+    passes(FLOOR_SETTLE_PASSES);
     check(!radio_channel_busy(), "a quiet DMR channel busy");
-    air_signal = 167 - 106;
+    air_signal = 60 + BUSY_DB - 1; // -100 dBm: over the old fixed -105
     passes(4);
-    check(!radio_channel_busy(), "-106 dBm busy");
+    check(!radio_channel_busy(), "7 dB over the floor busy");
     signal_posts = 0;
     log_reset();
-    air_signal = 167 - 105;
+    air_signal = 60 + BUSY_DB;
     passes(1);
-    check(radio_channel_busy(), "-105 dBm not busy");
+    check(radio_channel_busy(), "8 dB over the floor not busy");
     check(has("ui_signal"), "a digital signal not told to the UI");
     check(!radio_audio_heard() && !radio_is_receiving() && pins[PIN_AUDIO_AMP] == 0,
           "a digital signal alone unmuted the speaker");
     // the peak of the last 4 readings (a timeslot's gap is the noise floor)
-    air_signal = 167 - 111;
+    air_signal = 60 + FREE_DB - 1;
     passes(3);
     check(radio_channel_busy(), "the last 4 readings' peak not kept (a timeslot's gap freed the channel)");
     passes(1);
-    check(!radio_channel_busy(), "-111 dBm still busy");
-    // free only under -110 dBm once busy
-    air_signal = 167 - 105;
+    check(!radio_channel_busy(), "3 dB over the floor still busy");
+    // free only under 4 dB over once busy
+    air_signal = 60 + BUSY_DB;
     passes(1);
-    air_signal = 167 - 110;
+    air_signal = 60 + FREE_DB;
     passes(8);
-    check(radio_channel_busy(), "-110 dBm after a signal freed the channel");
-    air_signal = 167 - 111;
+    check(radio_channel_busy(), "4 dB over the floor after a signal freed the channel");
+    air_signal = 60 + FREE_DB - 1;
     passes(4);
-    check(!radio_channel_busy(), "-111 dBm after -110 still busy");
+    check(!radio_channel_busy(), "3 dB over the floor after 4 dB still busy");
 
     // the engine's call: the amplifier on and off from it
     radio_dmr_audio(true);
@@ -963,20 +970,21 @@ static void digital_signal(void)
     passes(10);
     check(radio_signal() == 102, "S meter didn't move by 2 (%u)", radio_signal());
 
-    // VHF: dBm = reading - 177
+    // VHF: dBm = reading - 177; the busy check from the floor as in UHF
     chan(&c, CODEPLUG_MODE_DMR, 14652000);
     air_signal = 0;
     eco_off = true; // no reading in the tuning pass: what the channel change itself left
     tune(&c);
     eco_off = false;
     check(radio_signal() == 0, "S meter not cleared by a channel change (%u)", radio_signal());
+    air_signal = 50;
+    passes(FLOOR_SETTLE_PASSES);
+    air_signal = 50 + BUSY_DB - 1;
     passes(4);
-    air_signal = 177 - 106;
-    passes(4);
-    check(!radio_channel_busy(), "VHF -106 dBm busy");
-    air_signal = 177 - 105;
+    check(!radio_channel_busy(), "VHF 7 dB over the floor busy");
+    air_signal = 50 + BUSY_DB;
     passes(1);
-    check(radio_channel_busy(), "VHF -105 dBm not busy");
+    check(radio_channel_busy(), "VHF 8 dB over the floor not busy");
     check(radio_signal_dbm() == (int)radio_signal() - 177, "VHF dBm conversion");
 
     // on an FM channel the digital signal doesn't count
@@ -1004,10 +1012,8 @@ static void squelch_uptime(void)
     expect_squelch("a carrier after 25 days on the channel", true, true);
 }
 
-// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel()).
-// tune_channel() leaves dmr_signal()'s 4-reading peak window and digital_carrier as they were: the new channel reads
-// free only because the noise floor starts over on another frequency (#404), so the last channel's peak is the floor
-static void digital_retune(void)
+// A strong DMR signal on one channel, then a change to a silent one: the passes after it
+static void retune_from_signal(void)
 {
     codeplug_channel_t a, b;
 
@@ -1015,13 +1021,21 @@ static void digital_retune(void)
     chan(&a, CODEPLUG_MODE_DMR, 43000000);
     air_signal = 60; // the channel's noise
     tune(&a);
-    passes(30); // past the floor's settle after the tune
+    passes(FLOOR_SETTLE_PASSES);
     air_signal = 150; // -17 dBm
     passes(10);
     check(radio_channel_busy(), "a strong DMR signal not busy");
     chan(&b, CODEPLUG_MODE_DMR, 43100000);
     air_signal = 0;
     tune(&b);
+}
+
+// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel()).
+// tune_channel() leaves dmr_signal()'s 4-reading peak window and digital_carrier as they were: the new channel reads
+// free only because the noise floor starts over on another frequency (#404), so the last channel's peak is the floor
+static void digital_retune(void)
+{
+    retune_from_signal();
     check(!radio_channel_busy(), "a silent channel busy just after the change, from the last channel's signal");
     check(radio_signal() == 0, "a silent channel's S meter %u just after the change, from the last channel's signal",
           radio_signal());
@@ -1029,6 +1043,18 @@ static void digital_retune(void)
         passes(1);
         check(!radio_channel_busy(), "a silent channel busy %d passes after the change, from the last channel's signal",
               pass);
+    }
+}
+
+// The S meter too: the first reading after the change fills its average (add_sample()), and that reading is the peak
+// of the window, the last channel's
+static void digital_retune_s_meter(void)
+{
+    retune_from_signal();
+    for (int pass = 2; pass <= 12; pass++) {
+        passes(1);
+        check(radio_signal() == 0, "a silent channel's S meter after the change, from the last channel's signal: %u "
+              "%d passes after", radio_signal(), pass);
     }
 }
 
@@ -1112,14 +1138,14 @@ static void quiet(void)
 
     boot();
     chan(&c, CODEPLUG_MODE_DMR, 43000000);
-    air_signal = 0;
+    air_signal = 60;
     tune(&c);
-    passes(4);
+    passes(FLOOR_SETTLE_PASSES);
     check(radio_channel_quiet(), "a quiet channel at start not quiet");
     air_signal = 100;
     passes(1);
     check(!radio_channel_quiet(), "busy but quiet");
-    air_signal = 0;
+    air_signal = 60;
     for (int i = 0; i < 200 && !radio_channel_quiet(); i++) {
         if (radio_channel_busy()) {
             last_busy = now;
@@ -1576,7 +1602,8 @@ int main(int argc, char **argv)
         {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
         {"monitor", monitor},
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
-        {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"squelch_uptime", squelch_uptime}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
+        {"digital_signal", digital_signal}, {"digital_retune", digital_retune}, {"digital_retune_s_meter", digital_retune_s_meter},
+        {"squelch_uptime", squelch_uptime}, {"beeps", beeps}, {"quiet", quiet}, {"audio_path", audio_path},
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
         {"beacon_eco", beacon_eco}, {"queued_channel", queued_channel},
         {"data", data},

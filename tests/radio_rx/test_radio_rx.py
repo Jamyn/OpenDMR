@@ -21,6 +21,10 @@ SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_f
              'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data',
              'digital_retune')  # the last channel's signal read busy after a change (fixed by #404's floor settle)
 FAULTS = (
+    fault('digital_retune_s_meter', "radio_rx.c tune_channel() leaves dmr_signal()'s peak window recent[] as it was: "
+                                    "the first reading after a change fills add_sample()'s average with the last "
+                                    "channel's peak, so a silent DMR channel shows its signal, fading over 10 readings",
+          "a silent channel's S meter after the change, from the last channel's signal"),
     fault('squelch_uptime', "radio_rx.c squelch_check(): settled_at, set only at the tune and by the power saving, is "
                             "compared signed: 2^31 ticks (24.86 days) after it the squelch reads as not settled and "
                             "cannot open (audit C-08)",

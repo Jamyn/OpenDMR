@@ -694,10 +694,11 @@ static void lists_by_name(void)
     check_str("APRS: no more configurations", value(text(TEXT_APRS)), "APRS1");
     go(VOX);
     check_str("APRS: no VOX", value(text(TEXT_VOX)), text(TEXT_N_A));
-    go(RX_CSS);
-    check_str("APRS: no tone", value("Rx CTCSS"), text(TEXT_N_A));
+    go(RX_CSS); // its voice uses the tones, as the CPS sets them (#400, fixed by #406)
+    check("APRS: the tone shown", strcmp(value("Rx CTCSS"), text(TEXT_N_A)) != 0);
     right(1);
-    check_int("APRS: the tone not changed", home_channel_edit()->rx_tone, CODEPLUG_CSS_NONE);
+    check_int("APRS: the tone changed", home_channel_edit()->rx_tone, 670);
+    check_str("APRS: the tone changed, shown", value("Rx CTCSS"), "67.0Hz");
     go(TG_LIST);
     right(1);
     check_int("FM: no TG list", home_channel_edit()->rx_group_list, 0);
@@ -706,6 +707,7 @@ static void lists_by_name(void)
     check_int("FM: no contact", home_channel_edit()->contact, 0);
     press(UI_KEY_GREEN);
     check_int("APRS configuration 1 saved", stored(1).aprs_config_index, 1);
+    check_int("APRS: its tone saved", stored(1).rx_tone, 670);
 
     open_channel(1);
     home_channel_edit()->aprs_config_index = 5; // not in the codeplug: its number

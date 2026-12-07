@@ -295,8 +295,12 @@ static void on_dibit(void *ctx, int d)
             }
         }
         last_frame = xTaskGetTickCount();
-        heard_at = last_frame;
-        heard = true;
+        // heard (the scan, the dual watch): a good frame with its own sync, not one read on after the signal went (a
+        // retune keeps the lock for up to 3 frames: the next channel would pause on this one's call)
+        if ((rx.misses == 0) && (rx.metric <= VOICE_METRIC)) {
+            heard_at = last_frame;
+            heard = true;
+        }
         call_begin();
         if (rx.lsf_valid) {
             lsf();

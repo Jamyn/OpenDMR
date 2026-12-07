@@ -29,8 +29,9 @@
 /*
  * OpenDMR, service: the radio task's state machine (radio_fsm.h). Every state handles every event (the transition
  * table of radio_task.html 6.2): run it, defer it, refuse it (the requester told why), ignore it (counted when it
- * came late), or a fault (back to receiving, safe). Deferred work waits for RX: the channel, then the PTT, then the
- * requests in their order; handle() never drains (no recursion), rfsm_ptt() / rfsm_scan() / rfsm_event() do after.
+ * came late), or a fault (back to receiving, safe). Deferred work waits for RX: the channel (the requests queued then
+ * refused: asked on the channel left), then the PTT, then the requests in their order; handle() never drains (no
+ * recursion), rfsm_ptt() / rfsm_scan() / rfsm_event() do after.
  * The scan is the UI's (scan.c stops it on the PTT, the dual watch goes on after its transmission): its level makes
  * receiving SCAN or RX, as the PTT's makes a press, and a transmission goes back to whichever it says then.
  */

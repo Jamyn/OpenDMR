@@ -42,6 +42,11 @@ FAULTS = (
                            "4 header octets and handed to the command line, not refused as an 'X' 2 of that length is "
                            "(#125); cli.c cli_command() then cuts the length to the buffer's",
           "D t stating 65535 octets: refused, the buffer not run as a line"),
+    # audit C-12 (U3-1): the same with an earlier line in the buffer (a one word line runs again); upstream's
+    # cable_link.c also runs a D t cut short after 200 ms (its 'D' exemption), refused by this branch's needed_length()
+    fault('cli_stale', "cable_link.c expected_length(): a 'D' 't' whose garbled length is over the buffer is run at "
+                       "once on the line an earlier request left in the buffer",
+          'D t with a garbled length: refused, the earlier line not run again'),
 )
 
 

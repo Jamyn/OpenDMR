@@ -548,6 +548,31 @@ int main(int argc, char **argv)
         pass(300);
         expect((debug_calls == 1) && (replied == 1) && (replies[0] == '-'),
                "D t stating 65535 octets: refused, the buffer not run as a line");
+    } else if (strcmp(how, "cli_stale") == 0) { // audit C-12: a short or garbled D t after a longer line, not run
+        uint8_t r[64];
+        uint32_t n = line_request(r, "flash write 0x6000 0102");
+        send(r, n);
+        expect(answered("Dt", 2, 0) && (debug_calls == 1), "the longer line answered");
+        n = line_request(r, "flash write 0x6000 0102");
+        memmove(&r[17], &r[18], n - 18); // its '6' lost on the cable: the length still says 23
+        send(r, n - 1);
+        expect(answered("", 0, 199) && answered("-", 1, 1) && (debug_calls == 1),
+               "D t with an octet lost: refused at 200 ms of silence, not run with the earlier line's last octet");
+        n = line_request(r, "reboot");
+        send(r, n);
+        expect(answered("Dt", 2, 0) && (debug_calls == 2), "a one word line answered");
+        n = line_request(r, "version");
+        r[2] = 0x40; // its high length octet garbled: more than the buffer holds
+        send(r, n);
+        pass(300);
+        expect((debug_calls == 2) && (replied == 1) && (replies[0] == '-'),
+               "D t with a garbled length: refused, the earlier line not run again");
+        replied = 0;
+        n = line_request(r, "version");
+        debug_calls = 0;
+        send(r, n);
+        expect(answered("Dt", 2, 0) && (debug_calls == 1) && (memcmp(debug_seen, r, n) == 0),
+               "the next whole line answered as it came");
     } else if (strcmp(how, "cps_short") == 0) { // the CPS's short requests with an octet lost
         uint8_t dk[] = {'D', 'K', 0, 0x03, 0};
         send(dk, sizeof(dk));

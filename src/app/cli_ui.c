@@ -47,6 +47,7 @@
 #include "key_settings.h"
 #include "dual_watch.h"
 #include "power.h"
+#include "input.h"
 #include "cli.h"
 
 /* ---- The state ---- */
@@ -334,6 +335,15 @@ static void run_knob(cli_args_t *args, cli_out_t *out)
 
 static void run_ptt(cli_args_t *args, cli_out_t *out)
 {
+    const char *word = (args->count == 1) ? args->word[0] : "";
+
+    // the input task's scan, as the PTT itself; "off" ends a "press" there too (its release then comes from the scan)
+    if ((strcmp(word, "press") == 0) || (strcmp(word, "release") == 0) ||
+        ((strcmp(word, "off") == 0) && input_cable_keys)) {
+        input_cable_keys = (word[0] == 'p') ? (1UL << UI_KEY_PTT) : 0;
+        cli_ok(out);
+        return;
+    }
     if ((args->count != 1) || ((strcmp(args->word[0], "on") != 0) && (strcmp(args->word[0], "off") != 0))) {
         cli_error(out, "args");
         return;
@@ -817,7 +827,7 @@ const cli_command_t cli_ui_commands[] = {
     {"key", "", run_key},
     // knob STEPS: the knob turned (+ clockwise)
     {"knob", "", run_knob},
-    // ptt on|off: the PTT pressed or released
+    // ptt on|off: the PTT pressed or released; press|release: held, scanned by the input task (long, repeats)
     {"ptt", "", run_ptt},
     // power off: saved as at power off, then dark as after the auto power off (the knob on: the power stays on)
     {"power off", "", run_power_off},

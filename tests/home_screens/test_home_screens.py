@@ -96,6 +96,14 @@ FAULTS = (
     fault('vfo_scan_frames', "audit C-05: vfo_screen.c scan_kind() the same for the VFO",
           'M17 VFO: paused on a frame heard', 'YSF VFO: paused on a frame heard',
           'D-STAR VFO: paused on a frame heard'),
+    fault('channel_scan_stop_again', "channel_screen.c scan_begin() for SCAN_KEY_AGAIN (#382): a Stop mode scan "
+                                     "stopped on a call starts again on that channel, finds the same call and stops "
+                                     "there again: UP / DOWN and the knob cannot move on while the call lasts",
+          'UP with the call still on: off the channel it stopped on',
+          'the knob with the call still on: off the channel it stopped on'),
+    fault('vfo_scan_stop_again', "vfo_screen.c scan_begin() the same for the VFO",
+          'UP with the call still on: off the frequency it stopped on',
+          'the knob with the call still on: off the frequency it stopped on'),
     fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
                                     'says Delete); digit_entry.c ends the whole entry on its release',
           'the back key deleted one digit: still typing', 'the menu key sets the three left: 435.00000'),

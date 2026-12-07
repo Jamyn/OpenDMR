@@ -944,7 +944,8 @@ static void channel_sorted_return(void)
     CHECK("sort off: still channel 3", tuned_to(3) && shown_contains("3/5"));
 }
 
-// Manual 7: SK1 + UP scans the zone; a signal pauses it; * skips the channel (held: for good); a key stops it
+// Manual 7: SK1 + UP scans the zone; a signal pauses it; * skips the channel (held: for good); UP / DOWN pause it, again
+// go on that way, the knob goes on (#382); RED or another key stops it
 static void channel_scan(void)
 {
     codeplug_channel_t c;
@@ -989,19 +990,110 @@ static void channel_scan(void)
                                                              last_sound != SOUND_ERROR);
     radio_carrier = false;
     advance(100);
-    tap(UI_KEY_DOWN);
-    CHECK("a key stops the scan", !radio_scanning && channel_screen_scanning() == 0);
-    tap(UI_KEY_DOWN);
-    CHECK("then the key works again", channel_screen_scanning() == 0 && on("channel"));
 
-    // Only channel 1 and 5 left: SK1 + DOWN scans down from where it is
+    // Only channel 1 and 5 left. UP / DOWN pause it there (#382), held; again: on that way at once
+    tap(UI_KEY_DOWN);
+    int held = tuned_to(1) ? 1 : 5;
+    CHECK("DOWN: paused there", radio_scanning && channel_screen_scanning() == 2 && (tuned_to(1) || tuned_to(5)));
+    CHECK("the card: paused", shown_find(text(TEXT_SCAN_PAUSED)) && shown_find(text(TEXT_SCAN_HINT_SIGNAL)));
+    advance(2000);
+    CHECK("held: it stays", tuned_to(held) && channel_screen_scanning() == 2);
+    tap(UI_KEY_DOWN);
+    advance(SCAN_TICK_MS);
+    CHECK("DOWN again: on at once", radio_scanning && tuned_to(6 - held) && channel_screen_scanning() == 1);
+    CHECK("the card: scanning", shown_find(text(TEXT_SCAN_SCANNING)) && shown_find(text(TEXT_SCAN_HINT_SCANNING)));
+    knob(1);
+    advance(SCAN_TICK_MS);
+    CHECK("the knob: on to the next, still scanning", radio_scanning && tuned_to(held));
+    tap(UI_KEY_RED);
+    CHECK("RED stops the scan", !radio_scanning && channel_screen_scanning() == 0);
+    CHECK("the card gone", !shown_find(text(TEXT_SCAN_SCANNING)) && !shown_find(text(TEXT_SCAN_PAUSED)));
+    tap(UI_KEY_DOWN);
+    CHECK("then the key works again", channel_screen_scanning() == 0 && on("channel") && tuned_to(held == 1 ? 5 : 4));
+
+    // SK1 + DOWN scans down from where it is
     tap_with(UI_KEY_DOWN, UI_MODIFIER_SK1);
     CHECK("SK1 + DOWN: scanning", radio_scanning);
     tap(UI_KEY_PTT);
     CHECK("PTT stops the scan and transmits", !radio_scanning && tx_opens == 1);
+
+    // Stop mode: stopped on a signal, its card kept; UP / DOWN or the knob scan again that way, another key takes the
+    // card away and does its own. Channel 4 (FM) scanned again: the others left are digital, the carrier no signal there
+    (void)codeplug_get_channel(4, &c);
+    c.flag4 &= (uint8_t)~0x20;
+    (void)codeplug_write_channel(4, &c);
+    settings.scan_mode_pause = 2; // Stop
+    radio_carrier = radio_audio = true;
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    for (int i = 0; (i < 300) && radio_scanning; i++) {
+        advance(10);
+    }
+    CHECK("Stop mode: stopped on the signal", !radio_scanning && channel_screen_scanning() == 0 && tuned_to(4));
+    CHECK("its card kept: stopped", shown_find(text(TEXT_SCAN_STOPPED)) && shown_find(text(TEXT_SCAN_HINT_STOPPED)));
+    radio_carrier = radio_audio = false; // the call over (with it still on: channel_scan_stop_again)
+    tap(UI_KEY_UP);
+    CHECK("UP: scanning again", radio_scanning && shown_find(text(TEXT_SCAN_SCANNING)));
+    for (int i = 0; (i < 50) && tuned_to(4); i++) {
+        advance(10);
+    }
+    CHECK("UP: on up from channel 4", tuned_to(5));
+    radio_carrier = radio_audio = true;
+    for (int i = 0; (i < 300) && radio_scanning; i++) {
+        advance(10);
+    }
+    CHECK("stopped again", !radio_scanning && tuned_to(4) && shown_find(text(TEXT_SCAN_STOPPED)));
+    radio_carrier = radio_audio = false;
+    knob(-1);
+    CHECK("the knob: scanning again", radio_scanning);
+    for (int i = 0; (i < 50) && tuned_to(4); i++) {
+        advance(10);
+    }
+    CHECK("the knob down: on down from channel 4", tuned_to(1));
+    radio_carrier = radio_audio = true;
+    for (int i = 0; (i < 300) && radio_scanning; i++) {
+        advance(10);
+    }
+    radio_carrier = radio_audio = false;
+    CHECK("stopped a third time", !radio_scanning && tuned_to(4) && shown_find(text(TEXT_SCAN_STOPPED)));
+    tap(UI_KEY_STAR);
+    CHECK("another key: the card gone, not scanning", !radio_scanning && !shown_find(text(TEXT_SCAN_STOPPED)));
+    tap(UI_KEY_UP);
+    CHECK("then UP changes the channel", !radio_scanning && tuned_to(5));
+    settings.scan_mode_pause = 0;
+}
+
+// Stop mode, the call still on where the scan stopped: UP / DOWN and the knob scan again that way (the card's keys,
+// #382). The scan starts again on the channel it stopped on (scan_begin()), finds the same call and stops there again
+static void stop_mode_again(bool vfo)
+{
+    uint32_t at;
+
+    settings.scan_mode_pause = 2; // Stop
+    radio_carrier = radio_audio = true;
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    for (int i = 0; (i < 300) && radio_scanning; i++) {
+        advance(10);
+    }
+    CHECK("stopped on a call", !radio_scanning && shown_find(text(TEXT_SCAN_STOPPED)));
+    at = radio_channel.rx_freq;
+    tap(UI_KEY_UP);
+    advance(500);
+    CHECK(vfo ? "UP with the call still on: off the frequency it stopped on"
+              : "UP with the call still on: off the channel it stopped on", radio_channel.rx_freq != at);
+    for (int i = 0; (i < 300) && radio_scanning; i++) {
+        advance(10);
+    }
+    at = radio_channel.rx_freq;
     knob(1);
-    CHECK("the knob stops the scan", !radio_scanning);
+    advance(500);
+    CHECK(vfo ? "the knob with the call still on: off the frequency it stopped on"
+              : "the knob with the call still on: off the channel it stopped on", radio_channel.rx_freq != at);
+}
+
+static void channel_scan_stop_again(void)
+{
+    start_channel();
+    stop_mode_again(false);
 }
 
 // The changes for now stay while a menu is over the channel screen, and go with another channel (manual 1)
@@ -1291,9 +1383,9 @@ static void vfo_scan_frames(void)
         tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
         advance(100);
         CHECK(frame_modes[i].vfo_check, radio_scanning && (vfo_screen_scanning() == 2));
-        knob(1);
+        tap(UI_KEY_RED); // the card's stop (the knob goes on, #382)
         frame_heard_mode = 0;
-        CHECK("the knob stops it", !radio_scanning);
+        CHECK("RED stops it", !radio_scanning);
     }
 }
 
@@ -1773,27 +1865,29 @@ static void vfo_calls(void)
     CHECK("SK2 on FM: nothing", dmr_tx_id == 91);
 }
 
-// The scan's line on the TX card (vfo_screen.c): under the RX frequency, no TX card's label
-static void scan_row(char *row, size_t size)
+// The scan's card in the TX frequency's place (#382): its title under the RX card, no TX frequency; right: the text on
+// its right too (the range), NULL: not checked
+static bool card_of_scan(const char *title, const char *right)
 {
-    const shown_t *scan = shown_find(text(TEXT_SCAN));
+    const shown_t *at = shown_find(title);
     const shown_t *rx = card_frequency(text(TEXT_UI_RX));
-    bool on_tx_card = scan && rx && (scan->y >= rx->bottom) && !shown_find(text(TEXT_UI_TX));
 
-    shown_row(on_tx_card ? scan->y : -1, row, size);
+    return at && rx && (at->y >= rx->bottom) && !shown_find(text(TEXT_UI_TX)) && (!right || shown_find(right));
 }
 
-// Manual 7: SK1 + UP scans the VFO's range (the band without limits); a signal pauses it, * skips the frequency
+// Manual 7: SK1 + UP scans the VFO's range (the band without limits) on the scan's card (#382); a signal pauses it, *
+// skips the frequency; UP / DOWN pause it there, again go on that way at once; the knob goes on its way; RED stops it
 static void vfo_scan(void)
 {
-    char row[60];
+    char skipped[32];
     uint32_t paused;
+    uint32_t at;
 
     start_vfo();
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("SK1 + UP: scanning", radio_scanning && vfo_screen_scanning() == 1);
-    scan_row(row, sizeof(row));
-    CHECK("the band as the range on the TX line", strstr(row, "137.000 - 180.000") != NULL);
+    CHECK("the card: scanning, the band as its range", card_of_scan(text(TEXT_SCAN_SCANNING), "137.000 - 180.000"));
+    CHECK("the card's keys", shown_find(text(TEXT_SCAN_HINT_SCANNING)) != NULL);
     advance(35);
     CHECK("one step up", radio_channel.rx_freq == 14551250);
     radio_carrier = true;
@@ -1803,7 +1897,8 @@ static void vfo_scan(void)
     radio_carrier = false;
     advance(SCAN_TICK_MS);
     CHECK("* skipped it, the scan goes on", radio_channel.rx_freq == 14552500 && vfo_screen_scanning() == 1);
-    CHECK("how many are left out", shown_find(text(TEXT_SCAN_SKIPPED)) != NULL);
+    snprintf(skipped, sizeof(skipped), "%s 1", text(TEXT_SCAN_SKIPPED));
+    CHECK("how many are left out, in the step's place", shown_find(skipped) != NULL);
     radio_carrier = true;
     advance(40);
     paused = radio_channel.rx_freq;
@@ -1814,8 +1909,25 @@ static void vfo_scan(void)
     CHECK("* held: left out for good", vfo_screen_scanning() && scan_skip_has(paused) && last_sound == SOUND_ACK);
     radio_carrier = false;
     advance(40);
+
+    // UP / DOWN: paused there, held; again: on that way at once
     tap(UI_KEY_DOWN);
-    CHECK("a key stops it", !radio_scanning && vfo_screen_scanning() == 0);
+    at = radio_channel.rx_freq;
+    CHECK("DOWN: paused there", radio_scanning && vfo_screen_scanning() == 2);
+    CHECK("the card: paused", card_of_scan(text(TEXT_SCAN_PAUSED), NULL));
+    advance(2000);
+    CHECK("held: it stays", radio_channel.rx_freq == at && vfo_screen_scanning() == 2);
+    tap(UI_KEY_DOWN);
+    advance(35);
+    CHECK("DOWN again: on down at once", radio_scanning && radio_channel.rx_freq < at && vfo_screen_scanning() == 1);
+    at = radio_channel.rx_freq;
+    knob(1);
+    advance(35);
+    CHECK("the knob: on up, still scanning", radio_scanning && radio_channel.rx_freq > at);
+    tap(UI_KEY_RED);
+    CHECK("RED stops it", !radio_scanning && vfo_screen_scanning() == 0 && on("vfo"));
+    CHECK("the card gone: the TX frequency again", !shown_find(text(TEXT_SCAN_SCANNING)) &&
+                                                     shown_find(text(TEXT_UI_TX)));
 
     // The limits of the quick menu: round from the high one to the low one
     settings.vfo_scan_low[0] = 14500000;
@@ -1823,8 +1935,7 @@ static void vfo_scan(void)
     type("14600000");
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("out of the range: the scan starts at its low end", radio_channel.rx_freq == 14500000);
-    scan_row(row, sizeof(row));
-    CHECK("the range shown", strstr(row, "145.000 - 145.025") != NULL);
+    CHECK("the range on the card", card_of_scan(text(TEXT_SCAN_SCANNING), "145.000 - 145.025"));
     advance(35);
     advance(35);
     advance(35);
@@ -1835,7 +1946,44 @@ static void vfo_scan(void)
     advance(35);
     CHECK("SK1 + DOWN: down, round to the high end", radio_channel.rx_freq == 14502500);
     knob(1);
-    CHECK("the knob stops it", !radio_scanning);
+    advance(SCAN_TICK_MS);
+    CHECK("the knob up from the high end: round to the low one", radio_scanning && radio_channel.rx_freq == 14500000);
+    tap(UI_KEY_LEFT);
+    CHECK("another key stops it", !radio_scanning);
+
+    // Stop mode: stopped on a signal, its card kept; UP / DOWN or the knob scan again that way, another key takes the
+    // card away
+    settings.scan_mode_pause = 2; // Stop
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
+    radio_carrier = radio_audio = true;
+    advance(100);
+    CHECK("Stop mode: stopped on the signal", !radio_scanning && vfo_screen_scanning() == 0);
+    CHECK("its card kept: stopped", card_of_scan(text(TEXT_SCAN_STOPPED), NULL) &&
+                                    shown_find(text(TEXT_SCAN_HINT_STOPPED)));
+    radio_carrier = radio_audio = false;
+    at = radio_channel.rx_freq;
+    tap(UI_KEY_UP);
+    CHECK("UP: scanning again", radio_scanning && card_of_scan(text(TEXT_SCAN_SCANNING), NULL));
+    advance(35);
+    CHECK("UP: up", radio_channel.rx_freq == ((at == 14502500) ? 14500000 : at + 1250));
+    radio_carrier = radio_audio = true;
+    advance(100);
+    CHECK("stopped again", !radio_scanning && card_of_scan(text(TEXT_SCAN_STOPPED), NULL));
+    radio_carrier = radio_audio = false;
+    at = radio_channel.rx_freq;
+    knob(-1);
+    CHECK("the knob: scanning again", radio_scanning);
+    advance(35);
+    CHECK("the knob down: down", radio_channel.rx_freq == ((at == 14500000) ? 14502500 : at - 1250));
+    radio_carrier = radio_audio = true;
+    advance(100);
+    radio_carrier = radio_audio = false;
+    CHECK("stopped a third time", !radio_scanning && card_of_scan(text(TEXT_SCAN_STOPPED), NULL));
+    tap(UI_KEY_LEFT);
+    CHECK("another key: the card gone, not scanning", !radio_scanning && !shown_find(text(TEXT_SCAN_STOPPED)) &&
+                                                       shown_find(text(TEXT_UI_TX)));
+    settings.scan_mode_pause = 0;
+
     type("43300000");
     settings.vfo_scan_low[0] = 0;
     settings.vfo_scan_high[0] = 0;
@@ -1844,6 +1992,12 @@ static void vfo_scan(void)
     CHECK("UHF band", radio_scanning);
     hold(UI_KEY_RED);
     CHECK("the back key held stops it too", !radio_scanning);
+}
+
+static void vfo_scan_stop_again(void)
+{
+    start_vfo();
+    stop_mode_again(true);
 }
 
 // The quick menu's tone scan: the RX tone steps through the tones of the type until one opens the squelch, which
@@ -2075,6 +2229,7 @@ static const scenario_t scenarios[] = {
     {"channel_distance", channel_distance},
     {"channel_sorted_return", channel_sorted_return},
     {"channel_scan", channel_scan},
+    {"channel_scan_stop_again", channel_scan_stop_again},
     {"channel_keep_over_menus", channel_keep_over_menus},
     {"channel_api", channel_api},
     {"channel_scan_limits", channel_scan_limits},
@@ -2093,6 +2248,7 @@ static const scenario_t scenarios[] = {
     {"vfo_menus", vfo_menus},
     {"vfo_calls", vfo_calls},
     {"vfo_scan", vfo_scan},
+    {"vfo_scan_stop_again", vfo_scan_stop_again},
     {"vfo_scan_frames", vfo_scan_frames},
     {"vfo_tone_scan", vfo_tone_scan},
     {"vfo_tone_scan_wrap", vfo_tone_scan_wrap},

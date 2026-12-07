@@ -36,7 +36,8 @@
 
 // Each write reads the whole 32-pin port and stores it back: with interrupts off, so an interrupt or a task it wakes
 // cannot change another pin of the port in between and have it put back (the PA and LNA switches, the LEDs)
-void RAM_CODE gpio_output(uint32_t pin, bool level)
+// (noinline: pins_init() calls it 13 times)
+void __attribute__((noinline)) RAM_CODE gpio_output(uint32_t pin, bool level)
 {
     uint32_t psr = irq_save();
     GPIO_INTEN(pin) &= ~GPIO_BIT(pin);

@@ -363,6 +363,24 @@ static void sequences(void)
     ptt(&m, false);
     step(&m, RFSM_TX_DONE, 0);
     expect("queued beacon, back to scanning", &m, SC, "end,notify(26,scanning)");
+
+    // a request queued, then the channel changed: refused, not sent on the new channel (a report queued behind a
+    // beacon listening on its own frequency; one queued while transmitting)
+    rfsm_init(&m, &OPS);
+    step(&m, RFSM_BEACON_REQ, 27);
+    carrier_on = true;
+    step(&m, RFSM_DATA_REQ, 28);
+    step(&m, RFSM_CHANNEL, 0);
+    expect("queued report, another channel", &m, RX, "notify(27,abandoned),restore,apply,notify(28,refused)");
+    expect_counts("queued report, another channel: none left", &m, 0, 0, 0);
+    carrier_on = false;
+    rfsm_init(&m, &OPS);
+    ptt(&m, true);
+    step(&m, RFSM_BEACON_REQ, 29);
+    step(&m, RFSM_CHANNEL, 0);
+    ptt(&m, false);
+    step(&m, RFSM_TX_DONE, 0);
+    expect("queued beacon, another channel", &m, RX, "end,apply,notify(29,refused)");
 }
 
 int main(void)

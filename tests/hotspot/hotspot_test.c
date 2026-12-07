@@ -1542,6 +1542,17 @@ static void s_bptc_bounds(void)
     CHECK(trxDMRID == SRC, "header not decoded");
 }
 
+// One voice burst's embedded signalling (any network voice frame B - E): 5 octets into its bit array must stay inside
+// it (seen with ASan only)
+bool hotspot_test_emb_add(const uint8_t *burst, uint8_t lcss);
+static void s_emb_bounds(void)
+{
+    uint8_t b[DMR_BURST_BYTES];
+
+    memset(b, 0x55, sizeof(b));
+    hotspot_test_emb_add(b, 1);
+}
+
 typedef struct {
     const char *name;
     void (*fn)(void);
@@ -1554,7 +1565,7 @@ static const scenario_t SCENARIOS[] = {
     {"net_no_audio", s_net_no_audio}, {"net_short", s_net_short}, {"qso_ta", s_qso_ta},
     {"qso_ta_mmdvmhost", s_qso_ta_mmdvmhost}, {"qso_info", s_qso_info}, {"rf_call", s_rf_call},
     {"rf_private", s_rf_private}, {"rf_late_lost", s_rf_late_lost}, {"commands", s_commands},
-    {"garbage", s_garbage},       {"timeout", s_timeout},       {"bptc_bounds", s_bptc_bounds},
+    {"garbage", s_garbage},       {"timeout", s_timeout},       {"bptc_bounds", s_bptc_bounds}, {"emb_bounds", s_emb_bounds},
 };
 
 int main(int argc, char **argv)

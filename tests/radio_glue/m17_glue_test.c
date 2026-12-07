@@ -333,6 +333,27 @@ static void rx_stop_start(void)
     check_c2("after the restart", 0, 8);
 }
 
+// The scan's next step retunes in a call (m17_radio_start() again, the receiver kept running): the demodulator reads up
+// to 3 frames more on the noise where the call's should be (MAX_MISSES). Not heard, or the next channel pauses on it
+static void rx_retune(void)
+{
+    m17_call_t c;
+
+    m17_radio_start();
+    channel_quiet(1600);
+    air_lsf(NULL, "VE3ABC", true, true);
+    air_streams(0, 10, false);
+    glue_feed_audio();
+    check("in the call, heard", call_now(&c) && m17_radio_heard_within(200));
+    m17_radio_start();
+    check("retuned: not heard", !m17_radio_heard_within(10000));
+    glue_gone(20); // the call's last frame, recorded before the retune, out
+    uint32_t streams = m17_radio_stats.streams;
+    glue_gone(300);
+    check("the call read on after the signal went", m17_radio_stats.streams >= streams + 2);
+    check("the transmitter gone, its call read on: not heard in the last 250 ms", !m17_radio_heard_within(250));
+}
+
 /* ---- transmit: the FIFO's dibits read back with the core's receiver ---- */
 
 static struct {
@@ -591,6 +612,7 @@ const scenario_t m17_scenarios[] = {
     {"m17_rx_noise", rx_noise},
     {"m17_rx_sms", rx_sms},
     {"m17_rx_stop_start", rx_stop_start},
+    {"m17_rx_retune", rx_retune},
     {"m17_tx_call", tx_call},
     {"m17_tx_partial", tx_partial},
     {"m17_tx_dc_block", tx_dc_block},

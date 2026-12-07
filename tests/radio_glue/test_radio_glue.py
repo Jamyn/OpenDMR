@@ -52,7 +52,11 @@ def test_nxdn_glue(check_c, scenario, checks):
 M17 = ('m17_rx_call', 'm17_rx_eot', 'm17_rx_timeout', 'm17_rx_late_lich', 'm17_rx_muted', 'm17_rx_playback_full', 'm17_rx_noise',
        'm17_rx_sms', 'm17_rx_stop_start', 'm17_tx_call', 'm17_tx_partial', 'm17_tx_dc_block', 'm17_tx_key_fails',
        'm17_tx_underruns_low', 'm17_tx_sms', 'm17_tx_sms_stop', 'm17_tx_ptt', 'm17_loopback')
-M17_BUGS = ()
+M17_BUGS = (
+    fault('m17_rx_retune', "audit C-05: m17_radio.c sets heard on every stream frame in a call, those read on the "
+          "noise without their sync too; a retune keeps the receiver locked for up to 3 of them: the scan's next "
+          "channel paused on the last one's call", 'the transmitter gone, its call read on: not heard in the last 250 ms'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(M17) + list(M17_BUGS))

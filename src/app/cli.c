@@ -35,11 +35,30 @@
 #include <string.h>
 #include "cli.h"
 #include "cable_link.h"
+#include "systime.h"
 
 #define STRINGIFY(x)  #x
 #define XSTRINGIFY(x) STRINGIFY(x)
 
-static const cli_state_t *const STATES[] = {cli_ui_states, cli_radio_states};
+// "reset": why the radio started, the reset record (stall: what pc tick task ms; exception: 0x100+n pc psr lr ms)
+static void state_reset(cli_out_t *out)
+{
+    static const char *const STARTS[] = {"power_on", "software", "stall", "exception", "other"};
+    const volatile uint32_t *r = systime_last_reset;
+
+    cli_put(out, "reset", "%s", STARTS[systime_start]);
+    cli_put(out, "reset_record", "%lx %lx %lx %lx %lx", (unsigned long)r[1], (unsigned long)r[2], (unsigned long)r[3],
+            (unsigned long)r[4], (unsigned long)r[5]);
+    cli_put(out, "watchdog_resets", "%lu", (unsigned long)systime_watchdog_resets);
+    cli_put(out, "uptime_ms", "%lu", (unsigned long)systime_ms);
+}
+
+static const cli_state_t CORE_STATES[] = {
+    {"reset", state_reset},
+    {NULL, NULL},
+};
+
+static const cli_state_t *const STATES[] = {cli_ui_states, cli_radio_states, CORE_STATES};
 
 #define TABLES(t) ((int)(sizeof(t) / sizeof((t)[0])))
 

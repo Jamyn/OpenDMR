@@ -55,7 +55,7 @@ r.key('star', mod='sk1'); r.ptt(True); r.ptt(False)
 |---|---|---|
 | `version` | `proto=` `git=` `build=` | The protocol and the firmware build |
 | `help [GROUP]` | names | The command names (no usage text in the firmware: this page is the usage) |
-| `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms` |
+| `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms`, `reset` |
 | `set [vfo=A\|B] KEY=VALUE ...` | ok | The VFO or channel shown, or (`vfo=`) that VFO whatever is shown; see below |
 | `dual on\|off` | ok | The dual watch on or off, as the quick menu does it (on: shown over the home screen) |
 | `key NAME[+NAME] [press\|release\|long]` | ok | A key. NAME: `green red up down left right star hash 0`-`9 sk1 sk2 ptt`; `sk1+star` is star with SK1 held; no kind: pressed and released |
@@ -146,6 +146,7 @@ set mode=FM rx_tone=88.5 tx_tone=D023N power=1 sql=5 bw=12.5
 | `radio` | `receiving transmitting radio dbm signal noise lockouts rf_lock rf_chip rf_name rf_on_air` |
 | `aprs` | `aprs_via aprs_gateway aprs_flags aprs_lat aprs_lon` |
 | `sms` | `sms_format` |
+| `reset` | `reset`: why the radio started: `power_on` (nothing kept in RAM through it), `software` (`reboot`, the CPS's restart), `stall` or `exception` (the watchdog after one), `other` (RAM kept, no mark and no record: a quick power off and on, say). The first start after an update that changes the size of `.bss` reads `power_on` (the kept RAM moves); `reset_record`: for a stall what (1 tick, 2 main task) pc tick task ms, for an exception 0x100 + its number, pc psr lr ms (hex, 0 after the others); `watchdog_resets` since the power on; `uptime_ms` |
 
 Values are read from the cable task: one may be an event old.
 

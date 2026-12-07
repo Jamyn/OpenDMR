@@ -57,6 +57,7 @@
 #define SYSTIME_WATCHDOG_STALL_MS 5000  // a stall this long: the watchdog no longer fed
 #define SYSTIME_WATCHDOG_MS       3000  // the watchdog's timeout: the reset 8 s into a stall
 #define SYSTIME_RESET_MAGIC       0x57444F47u // "WDOG"
+#define SYSTIME_RESTART_MAGIC     0x52535452u // "RSTR"
 
 volatile uint32_t systime_ms = 0;
 volatile uint32_t systime_app_passes = 0;
@@ -77,6 +78,8 @@ static volatile uint32_t reset_count[2] __attribute__((section(".noinit"))); // 
 volatile uint32_t systime_last_reset[SYSTIME_RECORD_WORDS];
 volatile uint32_t systime_watchdog_resets = 0;
 volatile uint32_t systime_watchdog_hold = 0; // not 0: the watchdog fed whatever stalls
+static volatile uint32_t restart_mark __attribute__((section(".noinit"))); // systime_mark_restart()
+volatile uint8_t systime_start;
 static volatile bool watchdog_on = false;
 
 uint32_t RAM_CODE systime_get_ms(void)
@@ -167,6 +170,12 @@ void systime_record_exception(uint32_t number, uint32_t epc, uint32_t epsr, uint
     reset_record[0] = SYSTIME_RESET_MAGIC;
 }
 
+// Before a restart asked for (the cable's reboot, the CPS's restart): systime_start says so after it
+void systime_mark_restart(void)
+{
+    restart_mark = SYSTIME_RESTART_MAGIC;
+}
+
 // From now on a stall resets the radio (main(), the start done)
 void systime_watchdog_start(void)
 {
@@ -227,15 +236,20 @@ void systime_init(void)
     // power on, so both checked; a firmware with the record elsewhere finds garbage as well)
     bool counted = (reset_count[1] == ~reset_count[0]);
 
+    systime_start = !counted                                  ? SYSTIME_START_POWER_ON
+                    : (restart_mark == SYSTIME_RESTART_MAGIC) ? SYSTIME_START_SOFTWARE
+                                                              : SYSTIME_START_OTHER;
     if ((reset_record[0] == SYSTIME_RESET_MAGIC) && (reset_record[6] == ~SYSTIME_RESET_MAGIC)) {
         for (int i = 0; i < SYSTIME_RECORD_WORDS; i++) {
             systime_last_reset[i] = reset_record[i];
         }
         systime_watchdog_resets = (counted ? reset_count[0] : 0) + 1;
+        systime_start = (reset_record[1] & 0x100) ? SYSTIME_START_EXCEPTION : SYSTIME_START_STALL;
     } else {
         systime_watchdog_resets = (counted ? reset_count[0] : 0);
     }
     reset_record[0] = 0;
+    restart_mark = 0;
     reset_count[0] = systime_watchdog_resets;
     reset_count[1] = ~systime_watchdog_resets;
 

@@ -32,6 +32,7 @@
 #include "flash.h"
 #include "rda5807.h"
 #include "trx_spi.h"
+#include "systime.h"
 #include "cli.h"
 
 #define BOOTLOADER_ENTRY 0x03001000 // jumped to: the radio restarts as at power on
@@ -185,6 +186,7 @@ static void run_reboot(cli_args_t *args, cli_out_t *out)
 {
     (void)args;
     (void)out;
+    systime_mark_restart();
     ((void (*)(void))BOOTLOADER_ENTRY)();
 }
 

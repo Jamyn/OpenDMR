@@ -483,6 +483,7 @@ static uint32_t handle_command(void)
 // settings as they were and hangs, and a jump to the bootloader left the modem as it was
 static void restart(void)
 {
+    systime_mark_restart();
     watchdog_reset();
 }
 

@@ -42,6 +42,7 @@ void power_off_save_all(void)
     }
 }
 bool power_off_pending(void) { return true; } // the switch turned off
+void power_off_begin(void) {} // called by input.c once the power-off waits for the flash (a later change)
 void power_off(void)
 {
     cuts++;

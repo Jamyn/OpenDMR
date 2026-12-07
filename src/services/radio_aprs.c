@@ -228,7 +228,13 @@ void aprs_frame(void)
             trx_tx_tone_hz(hz);
             last = hz;
         }
-        while ((int32_t)(systime_get_us() - (start + (uint32_t)(((uint64_t)(i + 1) * 1000000U) / baud))) < 0) {
+        uint32_t due = start + (uint32_t)(((uint64_t)(i + 1) * 1000000U) / baud);
+
+        // asleep while more than a tick and a bit is left (300 baud: input and UI run), the bit's end busy waited
+        while ((int32_t)(due - systime_get_us()) > 1200) {
+            vTaskDelay(1);
+        }
+        while ((int32_t)(systime_get_us() - due) < 0) {
         }
     }
     trx_tx_tone_end();

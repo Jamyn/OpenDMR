@@ -133,6 +133,7 @@ volatile uint32_t dmr_soft_burst_log_n, dmr_soft_burst_log_hold;
 
 typedef struct {
     bool active;      // a call followed: its LC taken
+    bool pi;          // privacy (encrypted): the header's service options, then each good EMB; its voice not played
     int pos;          // the last voice burst's place in the superframe: 0 A .. 5 F; -1 none followed
     int bad_emb;      // bursts in a row without a good EMB
     int cc;           // the colour code of the voice followed (its first good EMB; -1 not yet)
@@ -464,6 +465,7 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
         } else if ((dt == DMR_DT_VOICE_LC_HEADER) && dmr_bptc196(b->bits, lc) &&
                    lc_crc_ok(lc, DMR_MASK_VOICE_LC_HEADER)) {
             dmr_soft_stats.headers++;
+            s->pi = (lc[2] & 0x40) != 0;  // service options: privacy (burst A after it has no EMB)
             p25_ev_log(42, (uint16_t)ts); // the delay log (p25_radio.c): a voice LC header received
             call_lc(ts, lc);
         } else if ((dt == DMR_DT_TERMINATOR_LC) && dmr_bptc196(b->bits, lc) &&
@@ -494,6 +496,7 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
         if (good) {
             dmr_soft_stats.emb_ok++;
             s->bad_emb = 0;
+            s->pi = pi;
             if (!cc_ok(cc)) {
                 s->pos = -1;
                 return;
@@ -522,7 +525,9 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
             if ((rx_voice_logged < 3) || dmr_soft_log_all_voice) {
                 p25_ev_log(43, (uint16_t)rx_voice_logged++); // a voice burst received, before its decoding
             }
-            voice(b->bits);
+            if (!s->pi) { // encrypted: not played (no key), as the HR_C7000 engine drops PI bursts
+                voice(b->bits);
+            }
         }
     }
 }

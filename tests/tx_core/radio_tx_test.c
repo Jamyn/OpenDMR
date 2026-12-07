@@ -290,6 +290,7 @@ static void boot(void)
     settings.tx_power_level = 5; // 4 W: the Middle point
     fw_erase();
     put_dmr_id(0x03101234);
+    fw_put(0xE0, "VA3XYZ\xFF\xFF", 8); // the radio name, the callsign M17, YSF and D-STAR send
     radio_init();
     radio_start();
     log_reset();

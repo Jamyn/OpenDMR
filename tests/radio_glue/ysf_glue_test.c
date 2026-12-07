@@ -644,6 +644,29 @@ static void dtmf_stop(void)
     check("started again: a new one taken", ysf_radio_send_dtmf(code));
 }
 
+// A room command sends the radio name as the sender: none without a callsign in it (an erased name reads as "")
+static void dtmf_no_callsign(void)
+{
+    static const uint8_t code[] = {0x0F, 1, 2, 3, 4, 5, 0xFF};
+    bool taken;
+
+    ysf_radio_start();
+    fake_radio_name = "";
+    taken = ysf_radio_send_dtmf(code);
+    check("the name empty: refused", !taken);
+    if (taken) {
+        glue_data(); // sent all the same: done, for the next one
+    }
+    fake_radio_name = "   -/.";
+    taken = ysf_radio_send_dtmf(code);
+    check("no letter or digit in the name: refused", !taken);
+    if (taken) {
+        glue_data();
+    }
+    fake_radio_name = "VE3OWN";
+    check("a callsign: taken", ysf_radio_send_dtmf(code));
+}
+
 // The PTT through ysf_radio_transmit()
 static void tx_ptt(void)
 {
@@ -696,6 +719,7 @@ const scenario_t ysf_scenarios[] = {
     {"ysf_tx_dgid_range", tx_dgid_range},
     {"ysf_dtmf", dtmf},
     {"ysf_dtmf_stop", dtmf_stop},
+    {"ysf_dtmf_no_callsign", dtmf_no_callsign},
     {"ysf_tx_ptt", tx_ptt},
     {"ysf_loopback", loopback},
     {NULL, NULL},

@@ -63,7 +63,11 @@ def test_m17_glue(check_c, scenario, checks):
 YSF = ('ysf_rx_call', 'ysf_rx_late', 'ysf_rx_late_caller', 'ysf_rx_timeout', 'ysf_rx_other_dgid', 'ysf_rx_muted',
        'ysf_rx_playback_full', 'ysf_rx_noise', 'ysf_rx_stop_start', 'ysf_tx_call', 'ysf_tx_partial', 'ysf_tx_lead',
        'ysf_tx_key_fails', 'ysf_tx_dgid_range', 'ysf_dtmf', 'ysf_dtmf_stop', 'ysf_tx_ptt', 'ysf_loopback')
-YSF_BUGS = ()
+YSF_BUGS = (
+    fault('ysf_dtmf_no_callsign', "audit C-17: ysf_radio.c ysf_radio_send_dtmf() sends a room command with any radio "
+          "name as the sender, an erased or blank one too", 'the name empty: refused',
+          'no letter or digit in the name: refused'),
+)
 
 
 @pytest.mark.parametrize('scenario,checks', plain(YSF) + list(YSF_BUGS))

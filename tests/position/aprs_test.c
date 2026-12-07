@@ -1194,6 +1194,44 @@ static void manual_refused(void)
     CHECK(frames == before + 1, "the request waits for valid settings");
 }
 
+// No callsign in the radio name (an erased name reads as ""; the source is its first 6 characters): no frame, refused
+// as the others; the satellite's beacon too
+static void no_callsign(void)
+{
+    static const char *const names[] = {"", "      ", "-/.", "      AB"};
+    codeplug_aprs_config_t c = new_config("HOME");
+    codeplug_aprs_config_t iss = new_config("RS0ISS");
+    char what[48];
+    int before;
+
+    setup();
+    config_position(&c, LAT, LON);
+    put_config(1, &c);
+    put_config(4, &iss);
+    settings.location_lat = location_fixed(LAT); // the satellite's beacon: the settings' location
+    settings.location_lon = location_fixed(LON);
+    beaconing(MODE_MANUAL, 0, 0);
+    tick();
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        memset(radio_name, 0, sizeof(radio_name));
+        strcpy(radio_name, names[i]);
+        snprintf(what, sizeof(what), "the name \"%s\"", names[i]);
+        REFUSED(what, TEXT_NOTICE_NOT_SENT);
+        if (aprs_is_sending()) {
+            finish(RADIO_SENT, RADIO_SENT); // sent all the same: done, for the next one
+        }
+    }
+    before = frames;
+    aprs_send_satellite("RS0ISS");
+    tick();
+    CHECK(frames == before, "no callsign: a satellite frame was sent");
+    if (aprs_is_sending()) {
+        finish(RADIO_SENT, RADIO_SENT);
+    }
+    memcpy(radio_name, "VA3XYZ\0\0", 9);
+    CHECK(manual_beacon(RADIO_SENT), "a callsign again: beacon not sent");
+}
+
 // The beacon's own frequency (CPS "Frec TX", 10 Hz units): used from any channel, but not in PTT mode; 0xFFFFFFFF
 // (codeplugs of other CPSs) is "not set"; 300 baud (flags bit 0)
 static void frequency(void)
@@ -1712,6 +1750,7 @@ static const struct {
     {"beacon_after_channel_change", beacon_after_channel_change},
     {"settings_location", settings_location},
     {"manual_refused", manual_refused},
+    {"no_callsign", no_callsign},
     {"frequency", frequency},
     {"digital_call", digital_call},
     {"dmr_report", dmr_report},

@@ -192,6 +192,7 @@ static void message(const uint8_t *msg, int len, uint8_t ran)
     if (!nxdn_msg_call(msg, len, &type, &src, &dst)) {
         return;
     }
+    ignored = false; // judged again from a VCALL or TX_REL only, not from any other message
     if ((msg[0] & 0x3F) == NXDN_MSG_TX_REL) {
         if (call.active) {
             call_end();
@@ -266,12 +267,10 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
         uint8_t msg[9];
         for (int h = 0; h < 2; h++) {
             if (f->facch_ok & (1u << h)) {
-                ignored = false; // judged again from this one
                 message(f->facch[h], 10, (uint8_t)(f->sacch_sr & 0x3F));
             }
         }
         if (nxdn_sacch_add(&super, f, msg)) {
-            ignored = false;
             message(msg, 9, (uint8_t)(f->sacch_sr & 0x3F));
         }
         return;

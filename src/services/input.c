@@ -73,6 +73,7 @@ static uint32_t down_since_ms[UI_KEY_COUNT];
 static uint32_t next_repeat_ms[UI_KEY_COUNT];
 static bool long_sent[UI_KEY_COUNT];
 static uint32_t release_due; // bit per key: a release ui_post() refused, posted again before anything else of its key
+volatile uint32_t input_cable_keys;
 
 static uint32_t long_ms(void)
 {
@@ -113,12 +114,19 @@ static void release(int key, uint8_t modifiers)
 // All the keys as one mask: the keypad bits (keys.h), then SK1, SK2, PTT
 static uint32_t read_keys(void)
 {
+    static uint32_t last_ptt = 0;
     uint32_t buttons = keys_read_buttons();
+    uint32_t ptt = buttons & KEYS_BUTTON_PTT;
     uint32_t mask = keys_read_keypad();
 
+    if (ptt != last_ptt) { // the button pressed or let go ends a "ptt press" from the cable
+        input_cable_keys = 0;
+        last_ptt = ptt;
+    }
+    mask |= input_cable_keys;
     mask |= (buttons & KEYS_BUTTON_SK1) ? (1UL << UI_KEY_SK1) : 0;
     mask |= (buttons & KEYS_BUTTON_SK2) ? (1UL << UI_KEY_SK2) : 0;
-    mask |= (buttons & KEYS_BUTTON_PTT) ? (1UL << UI_KEY_PTT) : 0;
+    mask |= ptt ? (1UL << UI_KEY_PTT) : 0;
     return mask;
 }
 

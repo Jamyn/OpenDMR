@@ -50,6 +50,7 @@ bool flash_write_sector_raw(uint32_t address, const uint8_t *data); // a whole 4
 // For a log (debug_ring.c): a sector erased; bytes programmed within one 256-byte page onto erased ones, no erase
 bool flash_erase_sector_raw(uint32_t address);
 bool flash_program_raw(uint32_t address, const uint8_t *data, uint32_t length);
+extern volatile uint32_t flash_wait_timeouts; // an erase or program still busy at its time limit
 
 // In the window. A write only erases a sector whose data change; between flash_batch_start() and flash_batch_end(),
 // the writes to one sector are programmed once.

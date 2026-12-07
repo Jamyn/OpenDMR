@@ -46,4 +46,16 @@ void systime_watchdog_start(void);
 void systime_watchdog_stop(void); // off for good, not started again (Auto Power Off with the knob on)
 void systime_record_exception(uint32_t number, uint32_t epc, uint32_t epsr, uint32_t lr);
 
+// Why the radio started (systime_init()): no count kept through the reset (a power on, as far as RAM can tell), a
+// restart asked for (systime_mark_restart() before it), a stall or an exception (systime_last_reset), another reset
+enum {
+    SYSTIME_START_POWER_ON,
+    SYSTIME_START_SOFTWARE,
+    SYSTIME_START_STALL,
+    SYSTIME_START_EXCEPTION,
+    SYSTIME_START_OTHER
+};
+extern volatile uint8_t systime_start;
+void systime_mark_restart(void);
+
 #endif

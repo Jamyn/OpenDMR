@@ -41,6 +41,7 @@
 #define POWER_OFF_FORCE_MS    2000 // after the debounce: the tasks didn't do it
 
 static volatile bool pending = false;
+static volatile bool requested = false; // not cleared by the knob's check: it stays on
 static void (*savers[POWER_OFF_SAVERS])(void);
 
 void power_off_save_register(void (*save)(void))
@@ -68,7 +69,12 @@ bool power_knob_on(void)
 
 bool power_off_pending(void)
 {
-    return pending;
+    return pending || requested;
+}
+
+void power_off_request(void)
+{
+    requested = true;
 }
 
 void RAM_CODE power_off(void)

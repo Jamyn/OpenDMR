@@ -54,6 +54,7 @@
 #define IRQ_UART0   12 // vector 44
 #define IRQ_UART1   10 // vector 42
 
+#define LSR_OVERRUN  0x02 // bytes lost: the receive FIFO was full (cleared when read)
 #define IER_RECEIVE 0x05 // received data available, receiver line status
 #define IER_TX_EMPTY 0x02 // the transmit holding register (with the FIFOs: the FIFO) empty
 
@@ -64,6 +65,7 @@
 #define IIR_BUSY        0x07
 
 static uart_rx_handler_t rx_handler[2];
+volatile uint32_t uart_rx_overruns[2];
 
 // uart0_write() asleep while the transmit FIFO is full: given by the interrupt when it is empty
 #define PSR_IE      (1UL << 6) // interrupts on (portmacro.h)
@@ -80,7 +82,9 @@ static void RAM_CODE receive(uint32_t base, uart_rx_handler_t handler)
 
     while ((id = (UART_IIR(base) & IIR_ID_MASK)) != IIR_NONE) {
         if (id == IIR_LINE_STATUS) {
-            (void)UART_LSR(base);
+            if (UART_LSR(base) & LSR_OVERRUN) {
+                uart_rx_overruns[(base == UART1_BASE) ? 1 : 0]++;
+            }
         } else if (id == IIR_BUSY) {
             (void)UART_USR(base);
         } else if (id == IIR_TX_EMPTY) { // asked by uart0_write() only: off again, the writer woken

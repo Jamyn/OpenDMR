@@ -35,11 +35,43 @@
 #include <string.h>
 #include "cli.h"
 #include "cable_link.h"
+#include "systime.h"
+#include "ui.h"
+#include "flash.h"
+#include "uart.h"
 
 #define STRINGIFY(x)  #x
 #define XSTRINGIFY(x) STRINGIFY(x)
 
-static const cli_state_t *const STATES[] = {cli_ui_states, cli_radio_states};
+// "reset": why the radio started, the reset record (stall: what pc tick task ms; exception: 0x100+n pc psr lr ms)
+static void state_reset(cli_out_t *out)
+{
+    static const char *const STARTS[] = {"power_on", "software", "stall", "exception", "other"};
+    const volatile uint32_t *r = systime_last_reset;
+
+    cli_put(out, "reset", "%s", STARTS[systime_start]);
+    cli_put(out, "reset_record", "%lx %lx %lx %lx %lx", (unsigned long)r[1], (unsigned long)r[2], (unsigned long)r[3],
+            (unsigned long)r[4], (unsigned long)r[5]);
+    cli_put(out, "watchdog_resets", "%lu", (unsigned long)systime_watchdog_resets);
+    cli_put(out, "uptime_ms", "%lu", (unsigned long)systime_ms);
+}
+
+// "counters": what was lost on error paths since the start (each counted there, nothing else)
+static void state_counters(cli_out_t *out)
+{
+    cli_put(out, "ui_drops", "%lu", (unsigned long)ui_post_drops);
+    cli_put(out, "flash_timeouts", "%lu", (unsigned long)flash_wait_timeouts);
+    cli_put(out, "cable_overruns", "%lu", (unsigned long)uart_rx_overruns[0]);
+    cli_put(out, "gps_overruns", "%lu", (unsigned long)uart_rx_overruns[1]);
+}
+
+static const cli_state_t CORE_STATES[] = {
+    {"reset", state_reset},
+    {"counters", state_counters},
+    {NULL, NULL},
+};
+
+static const cli_state_t *const STATES[] = {cli_ui_states, cli_radio_states, CORE_STATES};
 
 #define TABLES(t) ((int)(sizeof(t) / sizeof((t)[0])))
 

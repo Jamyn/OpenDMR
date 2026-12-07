@@ -13,6 +13,7 @@
 #include "framebuffer.h"
 #include "sound.h"
 #include "theme.h"
+#include "widgets.h"
 
 #define NOW 1775822400u // 2026-04-10 12:00:00 UTC (a Friday)
 #define EDT (-4 * 3600)
@@ -54,6 +55,7 @@ int battery_history(uint8_t *out, int max)
 }
 
 static int depth_before;
+static uint32_t frame_hash(void);
 
 static void open_info(void)
 {
@@ -238,8 +240,8 @@ static void ri_date(void)
     }
 }
 
-// The location: 6 + 7 digits, N / S with UP / DOWN, E / W with SK2; the settings' fixed point (degrees in bits 30 - 23,
-// 1/100000 under them, bit 31 south / west); degrees past 90 / 180 refused
+// The location: 6 + 7 digits, UP / DOWN choose the latitude or the longitude, # switches its N / S or E / W; the
+// settings' fixed point (degrees in bits 30 - 23, 1/100000 under them, bit 31 south / west); past 90 / 180 refused
 static void ri_location(void)
 {
     settings.location_lat = 0x7F000000UL;
@@ -247,7 +249,7 @@ static void ri_location(void)
     page_of(3);
     type("454215");
     type("0756972");
-    sk2_tap(UI_KEY_DOWN);
+    tap(UI_KEY_HASH);
     screen();
     check("typed: 45.4215N 075.6972W", screen_has("45.4215N") && screen_has("075.6972W"));
     tap(UI_KEY_GREEN);
@@ -260,10 +262,11 @@ static void ri_location(void)
     tap(UI_KEY_GREEN);
     screen();
     check("the page shows where it is now", screen_has("45.4215N  75.6972W"));
-    tap(UI_KEY_DOWN);
     type("338688");
     type("1512093");
-    sk2_tap(UI_KEY_UP);
+    tap(UI_KEY_HASH); // the longitude chosen once the latitude is complete: W to E
+    tap(UI_KEY_UP);
+    tap(UI_KEY_HASH); // N to S
     tap(UI_KEY_GREEN);
     check("33.8688 S", settings.location_lat == ((33u << 23) + 86880 + 0x80000000u));
     check("151.2093 E", settings.location_lon == ((151u << 23) + 20930));
@@ -273,9 +276,9 @@ static void ri_location(void)
     tap(UI_KEY_GREEN);
     screen();
     check("opened again: S and E as set", screen_has("00.0000S") && screen_has("000.0000E"));
-    tap(UI_KEY_UP);
+    tap(UI_KEY_HASH);
     screen();
-    check("UP: N", screen_has("00.0000N") && screen_has("000.0000E"));
+    check("#: N, the longitude kept", screen_has("00.0000N") && screen_has("000.0000E"));
     tap(UI_KEY_RED);
     check("nothing typed, RED: the list", on_list());
     settings.location_lat = (45u << 23) + 42150; // set elsewhere (the GPS): N, W
@@ -292,11 +295,147 @@ static void ri_location(void)
     tap(UI_KEY_RED);
     type("450000");
     type("1810000");
-    sk2_tap(UI_KEY_UP);
+    tap(UI_KEY_HASH);
     screen();
     check("typed: 181.0000E", screen_has("181.0000E"));
     tap(UI_KEY_GREEN);
     check("181 E: refused", (beep == SOUND_NACK) && (settings.location_lat == lat) && (settings.location_lon == lon));
+}
+
+// The accent colour in a field of the location page (0 the latitude, 1 the longitude): its name, the line under it
+// and the cursor are drawn in it only on the field the digits go to (radio_info.c FIELD_Y, FIELD_H, FIELD_GAP)
+static int accent_in(int f)
+{
+    uint16_t accent = theme_colour(THEME_COLOUR_ACCENT);
+    int32_t top = HEADER_LINE_Y + 6 + (f * (56 + 8));
+    int n = 0;
+
+    for (int32_t y = top; y < top + 56; y++) {
+        for (int32_t x = 0; x < FB_WIDTH; x++) {
+            n += (lcd_pixel(x, y) == accent);
+        }
+    }
+    return n;
+}
+
+static bool chosen(int f)
+{
+    theme_set(theme_id(0)); // the colours: all 0 without a theme
+    screen();
+    return (accent_in(f) > 0) && (accent_in(1 - f) == 0);
+}
+
+// The location's keys: opened on the latitude alone; UP / DOWN choose the field, the digits go into it; a complete
+// latitude stays chosen, so # is still its N / S, until the next digit goes on to the longitude; # switches only the
+// chosen field's hemisphere; SK2 + DOWN (the old key) only chooses; the hints name #
+static void ri_location_keys(void)
+{
+    settings.location_lat = 0x7F000000UL;
+    open_info();
+    page_of(3);
+    check("opened: the latitude chosen alone", chosen(0));
+    check("the hints: #: N/S, #: E/W", screen_has(text(TEXT_UI_HASH_N_S)) && screen_has(text(TEXT_UI_HASH_E_W)));
+    tap(UI_KEY_DOWN);
+    check("DOWN: the longitude", chosen(1));
+    tap(UI_KEY_UP);
+    check("UP: the latitude", chosen(0));
+
+    tap(UI_KEY_HASH);
+    screen();
+    check("# on the latitude: S, E kept", screen_has("00.0000S") && screen_has("000.0000E"));
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_HASH);
+    screen();
+    check("# on the longitude: W, S kept", screen_has("00.0000S") && screen_has("000.0000W"));
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_HASH);
+    sk2_tap(UI_KEY_DOWN);
+    screen();
+    check("SK2 + DOWN only chooses: N, E", chosen(1) && screen_has("00.0000N") && screen_has("000.0000E"));
+    tap(UI_KEY_UP);
+    type("338688");
+    check("the latitude complete: still chosen", chosen(0));
+    tap(UI_KEY_HASH);
+    screen();
+    check("# right after it: the latitude's S, the longitude's E kept", screen_has("33.8688S") &&
+                                                                        screen_has("000.0000E"));
+    type("1");
+    check("the next digit: into the longitude, chosen", chosen(1) && screen_has("1"));
+    tap(UI_KEY_RED);
+    check("RED: cleared, the latitude chosen", chosen(0) && (strcmp(soft_right(), text(TEXT_UI_BACK)) == 0));
+    tap(UI_KEY_HASH); // back to N (RED keeps the hemispheres)
+    tap(UI_KEY_DOWN);
+
+    type("0756972"); // the longitude first, then the latitude
+    tap(UI_KEY_UP);
+    type("4542");
+    check("the latitude still chosen while incomplete", chosen(0));
+    type("15");
+    check("both complete: the latitude still chosen", chosen(0));
+    type("9");
+    check("a digit with both complete: ignored, the latitude still chosen", chosen(0));
+    tap(UI_KEY_GREEN);
+    check("set in either order, a digit past a complete field ignored",
+          (beep == SOUND_ACK) && (settings.location_lat == ((45u << 23) + 42150)) &&
+              (settings.location_lon == ((75u << 23) + 69720)));
+}
+
+// Erasing: LEFT and the knob back erase in the chosen field; on an empty longitude they go back to the latitude and
+// erase its last digit; RED clears both fields and chooses the latitude again; with no location set the page opens
+// N / E, not as switched before
+static void ri_location_erase(void)
+{
+    settings.location_lat = 0x7F000000UL;
+    open_info();
+    page_of(3);
+    type("4542150");
+    check("a digit after the latitude: the longitude chosen", chosen(1));
+    tap(UI_KEY_LEFT);
+    check("LEFT erases it, the longitude still chosen", chosen(1));
+    tap(UI_KEY_LEFT);
+    check("LEFT on the empty longitude: back to the latitude", chosen(0));
+    type("9");
+    type("07");
+    rotary(-1);
+    type("756972");
+    tap(UI_KEY_GREEN);
+    check("45.4219 N, 75.6972 E: the erased digits typed again",
+          (beep == SOUND_ACK) && (settings.location_lat == ((45u << 23) + 42190)) &&
+              (settings.location_lon == ((75u << 23) + 69720)));
+
+    settings.location_lat = 0x7F000000UL;
+    tap(UI_KEY_GREEN);
+    type("4542150");
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_RED);
+    screen();
+    check("RED: nothing typed, the latitude chosen", chosen(0) && (strcmp(soft_right(), text(TEXT_UI_BACK)) == 0));
+    tap(UI_KEY_RED);
+    check("RED again: the list", on_list());
+    tap(UI_KEY_GREEN);
+    screen();
+    check("no location set: opened N / E", screen_has("00.0000N") && screen_has("000.0000E"));
+}
+
+// The time and date pages share the entry: # and UP / DOWN do nothing there
+static void ri_time_keys(void)
+{
+    open_info();
+    page_of(1);
+    type("1345");
+    screen();
+    uint32_t before = frame_hash();
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    screen();
+    check("time: #, UP, DOWN change nothing", frame_hash() == before);
+    type("07");
+    tap(UI_KEY_GREEN);
+    check("then set", (beep == SOUND_ACK) && (sets == 1));
 }
 
 static uint32_t frame_hash(void)
@@ -425,8 +564,11 @@ static void ri_location_past_date_line(void)
 const scenario_t radio_info_scenarios[] = {
     {"ri_list", ri_list},
     {"ri_time", ri_time},
+    {"ri_time_keys", ri_time_keys},
     {"ri_date", ri_date},
     {"ri_location", ri_location},
+    {"ri_location_erase", ri_location_erase},
+    {"ri_location_keys", ri_location_keys},
     {"ri_graph", ri_graph},
     {"ri_impossible_date", ri_impossible_date},
     {"ri_location_kept", ri_location_kept},

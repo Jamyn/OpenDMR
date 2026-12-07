@@ -291,7 +291,8 @@ RADIO_INFO = CProgram(
                                              'src/app/radio_info.c'),
     includes=EDITORS.includes, flags=EDITORS.flags + ('-DRADIO_INFO_ONLY',),
 )
-RADIO_INFO_SCENARIOS = ('ri_list', 'ri_time', 'ri_date', 'ri_location', 'ri_location_kept', 'ri_graph')
+RADIO_INFO_SCENARIOS = ('ri_list', 'ri_time', 'ri_time_keys', 'ri_date', 'ri_location', 'ri_location_keys',
+                        'ri_location_erase', 'ri_location_kept', 'ri_graph')
 RADIO_INFO_BUGS = (
     fault('ri_impossible_date', "radio_info.c set_entry(): a date is checked for day <= 31 only, so 2026-02-31 is "
           "taken and datetime_from_fields() sets the clock to 3 March, a date not typed",

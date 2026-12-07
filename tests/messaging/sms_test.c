@@ -71,7 +71,26 @@ uint8_t extra_options_sms_format(void) { return sms_format; }
 void extra_options_set_sms_format(uint8_t f) { sms_format = f; }
 uint32_t datetime_now(void) { return clock_s; }
 bool dmr_tg_filter(uint32_t a, uint32_t b) { (void)a; (void)b; return tg_filter_result; }
-bool dmr_data_send(const dmr_data_tx_t *tx) { dmr_sends++; last_tx = *tx; return dmr_send_ok; }
+// The engine (hr_c7000.c): a repeater wake given up stays set; a burst armed over it is never started (busy for ever)
+// until dmr_data_cancel() resets it. It refuses a burst while a voice transmission is on.
+static bool wake_failed, voice_on, sent_over_failed_wake;
+static int cancels;
+bool dmr_repeater_failed(void) { return wake_failed; }
+bool dmr_is_transmitting(void) { return voice_on; }
+void dmr_data_cancel(void) { cancels++; wake_failed = false; dmr_is_busy = false; }
+bool dmr_data_send(const dmr_data_tx_t *tx)
+{
+    if (voice_on) {
+        return false;
+    }
+    dmr_sends++;
+    last_tx = *tx;
+    if (dmr_send_ok && wake_failed) {
+        sent_over_failed_wake = true;
+        dmr_is_busy = true;
+    }
+    return dmr_send_ok;
+}
 bool dmr_data_busy(void) { return dmr_is_busy; }
 bool dmr_data_failed(void) { return dmr_has_failed; }
 bool m17_radio_send_sms(const char *dst, const char *text)
@@ -756,6 +775,57 @@ static void ack_rx_only(void)
     check("... the message itself kept", sms_count(SMS_INBOX) == 1);
 }
 
+// A failed repeater wake (the last message's, the repeater off) left set in the engine: the next message or
+// acknowledgement resets it first, as the APRS report does (aprs.c dmr_report_start()), else it never ends
+static void send_after_failed_wake(void)
+{
+    fresh();
+    channel_mode = CODEPLUG_MODE_DMR;
+    sms_format = DMR_SMS_HYTERA; // no acknowledgement asked
+    CHECK(sms_send(3100001, false, NULL, "first"));
+    wake_failed = true; // no repeater: the engine ends the burst failed, its failed wake left set
+    dmr_has_failed = true;
+    sms_tick();
+    CHECK(sms_sending_state() == SMS_FAILED);
+    dmr_has_failed = false;
+    CHECK(sms_send(3100001, false, NULL, "again"));
+    check("a message after a failed repeater wake: the wake reset before the send", !sent_over_failed_wake);
+    advance(60000);
+    sms_tick();
+    check("... the message ends, not sending for ever", sms_sending_state() == SMS_SENT);
+}
+
+static void ack_after_failed_wake(void)
+{
+    fresh();
+    channel_mode = CODEPLUG_MODE_DMR;
+    wake_failed = true;
+    dmr_in(DMR_SMS_MOTOROLA, 3100001, trxDMRID, false, "please ack", 33, true);
+    sms_tick();
+    advance(1100);
+    sms_tick();
+    CHECK(dmr_sends == 1 && sms_stats[3] == 1);
+    check("an acknowledgement after a failed repeater wake: the wake reset before the send", !sent_over_failed_wake);
+    check("... the channel free again", !dmr_data_busy());
+}
+
+// A voice transmission on: its failed wake is the TX screen's to end (it ends the transmission), not reset under it
+static void failed_wake_during_voice(void)
+{
+    fresh();
+    channel_mode = CODEPLUG_MODE_DMR;
+    sms_format = DMR_SMS_HYTERA;
+    wake_failed = true;
+    voice_on = true;
+    bool taken = sms_send(3100001, false, NULL, "hi");
+    dmr_in(DMR_SMS_MOTOROLA, 3100001, trxDMRID, false, "please ack", 33, true);
+    sms_tick();
+    advance(1100);
+    sms_tick();
+    check("a voice transmission's failed wake: left set by a message and an acknowledgement",
+          !taken && (cancels == 0) && wake_failed);
+}
+
 static void presets(void)
 {
     fresh();
@@ -795,6 +865,8 @@ static const struct { const char *name; void (*run)(void); } scenarios[] = {
     {"ack_delivered", ack_delivered}, {"receive_dmr", receive_dmr}, {"tms_ack_sent", tms_ack_sent},
     {"repeats", repeats}, {"flash_fails", flash_fails}, {"junk_records", junk_records}, {"presets", presets},
     {"send_rx_only_dmr", send_rx_only_dmr}, {"send_rx_only_m17", send_rx_only_m17}, {"ack_rx_only", ack_rx_only},
+    {"send_after_failed_wake", send_after_failed_wake}, {"ack_after_failed_wake", ack_after_failed_wake},
+    {"failed_wake_during_voice", failed_wake_during_voice},
 };
 
 int main(int argc, char **argv)

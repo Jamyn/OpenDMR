@@ -11,8 +11,8 @@ INCLUDES = ('tests/dmr', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 's
             'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803')
 FLAGS = ('-Wno-asm-operand-widths',)  # clang: the CK803 port's inline asm, never run here
 
-# -Wno-format-truncation: gcc sees that aprs.c build_frame()'s rounded hundredths can reach 100 (minutes_round_up
-# below) and, at -O2 on some builds (MinGW), refuses to build the program over it
+# -Wno-format-truncation: gcc cannot bound aprs.c build_frame()'s degrees and minutes (ints from degrees_minutes())
+# and, at -O2, refuses to build the program over the %02d into its 16-octet texts
 APRS = CProgram('position_aprs', sources=('tests/position/aprs_test.c', 'src/services/aprs.c', 'src/services/crc.c'),
                 includes=INCLUDES, flags=FLAGS + ('-Wno-format-truncation',))
 
@@ -21,12 +21,9 @@ APRS_SCENARIOS = (
     'ambiguity', 'qsy', 'paths', 'gps_moving', 'settings_location', 'manual_refused', 'frequency', 'digital_call',
     'dmr_report', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
     'first_course',
+    'minutes_round_up',  # 45 00.996' sent as 4500.100N, 9 characters (fixed by #379)
 )
 APRS_FAULTS = (
-    fault('minutes_round_up', "aprs.c build_frame(): the hundredths of a minute are rounded on their own, so 45 00.996' "
-                              "is sent as '4500.100N', 9 characters: not an APRS position",
-          'minutes round up: uncompressed position not DDMM.hhN/DDDMM.hhW: "4500.100N/07500.100W" '
-          '(info "!4500.100N/07500.100W>")'),
     fault('beacon_after_channel_change', "aprs.c: a manual beacon in the tick that reset() the beaconing (channel or "
                                          "mode change) goes out before check() set the position: sent at 0 N 0 E when "
                                          "the location is the settings'",

@@ -18,11 +18,9 @@ RADIO_RX = CProgram(
 )
 
 SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_fm', 'tune_digital', 'retune',
-             'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data')
+             'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data',
+             'digital_retune')  # the last channel's signal read busy after a change (fixed by #404's floor settle)
 FAULTS = (
-    fault('digital_retune', "radio_rx.c dmr_signal(): its peak window recent[] and digital_carrier are not cleared by "
-                            "tune_channel(), so the last channel's signal reads busy and on the S meter for 3 passes",
-          "a silent channel busy just after the change, from the last channel's signal"),
     fault('squelch_uptime', "radio_rx.c squelch_check(): settled_at, set only at the tune and by the power saving, is "
                             "compared signed: 2^31 ticks (24.86 days) after it the squelch reads as not settled and "
                             "cannot open (audit C-08)",

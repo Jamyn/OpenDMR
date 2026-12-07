@@ -1004,15 +1004,19 @@ static void squelch_uptime(void)
     expect_squelch("a carrier after 25 days on the channel", true, true);
 }
 
-// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel())
+// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel()).
+// tune_channel() leaves dmr_signal()'s 4-reading peak window and digital_carrier as they were: the new channel reads
+// free only because the noise floor starts over on another frequency (#404), so the last channel's peak is the floor
 static void digital_retune(void)
 {
     codeplug_channel_t a, b;
 
     boot();
     chan(&a, CODEPLUG_MODE_DMR, 43000000);
-    air_signal = 150; // -17 dBm
+    air_signal = 60; // the channel's noise
     tune(&a);
+    passes(30); // past the floor's settle after the tune
+    air_signal = 150; // -17 dBm
     passes(10);
     check(radio_channel_busy(), "a strong DMR signal not busy");
     chan(&b, CODEPLUG_MODE_DMR, 43100000);
@@ -1021,6 +1025,11 @@ static void digital_retune(void)
     check(!radio_channel_busy(), "a silent channel busy just after the change, from the last channel's signal");
     check(radio_signal() == 0, "a silent channel's S meter %u just after the change, from the last channel's signal",
           radio_signal());
+    for (int pass = 2; pass <= 5; pass++) { // the last channel's readings still in the peak window
+        passes(1);
+        check(!radio_channel_busy(), "a silent channel busy %d passes after the change, from the last channel's signal",
+              pass);
+    }
 }
 
 // The carrier beeps: the start beep on opening, the end beep 150 ms after closing, none for a short gap

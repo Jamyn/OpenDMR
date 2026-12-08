@@ -1151,6 +1151,29 @@ static void channel_keep_over_menus(void)
                                                         radio_channel.rx_freq == 43912500);
 }
 
+// #457: a channel selected from another screen (the dual watch) that the zone shown doesn't have: the first zone that
+// has it, All channels only for a channel in no zone (it was All channels at once, kept as the zone after)
+static void channel_select_zone(void)
+{
+    codeplug_channel_t c;
+
+    start_channel(); // Local
+    CHECK("channel 7, not in Local: Digital", channel_screen_select(7));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Digital, 2/5", tuned_to(7) && shown_contains("Digital  2/5") && (settings.current_zone == 1));
+    CHECK("channel 3, not in Digital: Local", channel_screen_select(3));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Local, 3/5", tuned_to(3) && shown_contains("Local  3/5") && (settings.current_zone == 0));
+    memset(&c, 0, sizeof(c));
+    strcpy(c.name, "New");
+    c.rx_freq = c.tx_freq = 14600000;
+    c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
+    CHECK("a channel in no zone written", codeplug_write_new_channel(&c) == 11);
+    CHECK("channel 11, in no zone: selected", channel_screen_select(11));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("All channels, 11/11", tuned_to(11) && shown_contains("11/11") && (settings.current_zone == 2));
+}
+
 // The calls the other screens make (zone list, quick menu, dual watch, lockouts)
 static void channel_api(void)
 {
@@ -1158,7 +1181,8 @@ static void channel_api(void)
 
     start_channel();
     CHECK("a channel not in use: false", !channel_screen_select(99) && !channel_screen_select(0));
-    CHECK("channel 7 is not in Local: found in All channels", channel_screen_select(7));
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2); // All channels shown (the other zone that has 7: channel_select_zone)
+    CHECK("channel 7 in All channels, the zone shown", channel_screen_select(7));
     data_event(UI_DATA_SIGNAL);
     CHECK("shown and tuned", tuned_to(7) && shown_contains("7/10") && settings.current_zone == 2);
     CHECK("channel 3 in the zone shown", channel_screen_select(3));
@@ -2232,6 +2256,7 @@ static const scenario_t scenarios[] = {
     {"channel_scan_stop_again", channel_scan_stop_again},
     {"channel_keep_over_menus", channel_keep_over_menus},
     {"channel_api", channel_api},
+    {"channel_select_zone", channel_select_zone},
     {"channel_scan_limits", channel_scan_limits},
     {"channel_scan_frames", channel_scan_frames},
     {"channel_monitor", channel_monitor},

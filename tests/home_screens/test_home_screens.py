@@ -107,6 +107,10 @@ FAULTS = (
     fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
                                     'says Delete); digit_entry.c ends the whole entry on its release',
           'the back key deleted one digit: still typing', 'the menu key sets the three left: 435.00000'),
+    fault('channel_select_zone', "#457: channel_screen.c channel_screen_select() looks in the zone shown and the "
+                                 "settings' zone, then All channels, which it keeps as the zone: a dual watch channel "
+                                 "path from another zone leaves the channel screen in All channels",
+          'Digital, 2/5', 'Local, 3/5'),
 )
 
 

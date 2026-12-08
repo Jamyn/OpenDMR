@@ -25,6 +25,12 @@ FAULTS = (
           "only when ui_under() is true; from the VFO, vfo_screen_leave() replaces the home screen, whose enter() shows "
           "the dual watch again and reloads kept[] from the codeplug, so the squelch changed there is lost",
           'UP to A from the VFO: the home screen given its squelch back', 'UP to A from the VFO: listened to with it'),
+    fault('autolock', "#458: dual_watch.c handle() takes every data event as its own (the paths read again), so the "
+          "auto lock idle.c posts (UI_DATA_AUTOLOCK) never reaches the home screen under the dual watch: no lock",
+          'the auto lock: given to the home screen under the dual watch',
+          'auto lock with other changes: only the auto lock given down',
+          'the auto lock, lock PIN: not redrawn here',
+          'the auto lock, lock PIN: the watch not started again under the lock page'),
 )
 
 

@@ -285,12 +285,13 @@ bool ui_under(bool (*fn)(void *), void *arg, bool (*keep)(void))
     return kept;
 }
 const ui_screen_t *ui_top_screen(void) { return top_screen; }
+static bool under_replaced; // the home screen pushed a screen (the lock PIN's lock page): not back on top
 bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void))
 {
     if (home_key) {
         home_key(ev);
     }
-    return !keep || keep();
+    return !under_replaced && (!keep || keep());
 }
 keymap_action_t keymap_action(const ui_event_t *ev, uint8_t s)
 {
@@ -1442,6 +1443,65 @@ static void panels(void)
     audio = false;
 }
 
+// What the home screen under the dual watch is given of the data events (#458)
+static int under_data;
+static uint16_t under_what;
+static void home_records(const ui_event_t *ev)
+{
+    if (ev->type == UI_EVENT_DATA) {
+        under_data++;
+        under_what = ev->what;
+    }
+    dual_watch_screen.leave(); // as ui_under(): the dual watch left while the home screen has the event,
+    timer_ms = 0;              // its timer stopped; put back on top without its enter()
+}
+
+// #458: the auto lock (idle.c posts UI_DATA_AUTOLOCK to the screen on top) locks from the home screen; with the dual
+// watch on top, it is given to the home screen under it, as a key is; only that bit, the others stay the dual watch's
+static void autolock(void)
+{
+    start(1, 2, 0);
+    enter_on(1);
+    home_key = home_records;
+    under_data = 0;
+    under_what = 0;
+    pops = 0;
+
+    ui_event_t lock = {.type = UI_EVENT_DATA, .what = UI_DATA_AUTOLOCK};
+    (void)dual_watch_screen.handle(&lock);
+    CHECK((under_data == 1) && (under_what == UI_DATA_AUTOLOCK),
+          "the auto lock: given to the home screen under the dual watch: %d events, what 0x%04x", under_data,
+          under_what);
+    CHECK(dual_watch_is_on() && (pops == 0), "the auto lock: the dual watch stays on, on top");
+    CHECK(scanning && dual_watch_radio && (timer_ms == DW_TICK_MS),
+          "the auto lock: the watch goes on (radio scanning, the tick started again)");
+
+    // merged with other changes (ui_post()): only the auto lock goes down, the paths are read again here
+    under_data = 0;
+    under_what = 0;
+    channels[2].rx_freq = FREQ_B + 5000u;
+    ui_event_t merged = {.type = UI_EVENT_DATA, .what = UI_DATA_AUTOLOCK | UI_DATA_DUAL_WATCH};
+    CHECK(dual_watch_screen.handle(&merged), "auto lock with other changes: redrawn");
+    CHECK((under_data == 1) && (under_what == UI_DATA_AUTOLOCK),
+          "auto lock with other changes: only the auto lock given down: %d events, what 0x%04x", under_data,
+          under_what);
+    CHECK(paths[1].channel.rx_freq == FREQ_B + 5000u, "auto lock with other changes: the paths read again");
+
+    // any other data event: the dual watch's own, the home screen under it not asked
+    under_data = 0;
+    ui_event_t other = {.type = UI_EVENT_DATA, .what = UI_DATA_DUAL_WATCH};
+    (void)dual_watch_screen.handle(&other);
+    CHECK(under_data == 0, "another data event: not given to the home screen (%d)", under_data);
+
+    // with the lock PIN the lock page is pushed over the home screen: the dual watch is not back, nothing restarted
+    under_replaced = true;
+    CHECK(!dual_watch_screen.handle(&lock), "the auto lock, lock PIN: not redrawn here");
+    CHECK(!scanning && !dual_watch_radio && (timer_ms == 0),
+          "the auto lock, lock PIN: the watch not started again under the lock page");
+    under_replaced = false;
+    home_key = NULL;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1452,7 +1512,7 @@ int main(int argc, char **argv)
         {"tx_id", tx_id},         {"on_off", on_off},     {"keys", keys},   {"vfo_and_squelch", vfo_and_squelch},
         {"panels", panels},       {"p25_paths", p25_paths},
         {"frame_paths", frame_paths}, {"mode_targets", mode_targets},
-        {"vfo_channel_squelch", vfo_channel_squelch},
+        {"vfo_channel_squelch", vfo_channel_squelch}, {"autolock", autolock},
     };
 
     // [--no-dump]: only the FAIL lines and END <failures> (testlib/known_fault.py)

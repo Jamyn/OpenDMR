@@ -292,6 +292,7 @@ bool fm_broadcast_start(uint16_t start_frequency)
         return false;
     }
     muted = true; // until the amplifier has started
+    radio_broadcast_open(true);
     chip_write(REG_CTRL, ctrl());
     chip_wait_crystal();
     chip_write(REG_VOLUME, VOLUME_VALUE);
@@ -323,7 +324,7 @@ void fm_broadcast_stop(void)
     if (is_on) {
         fm_broadcast_mute(true);
         audio_amplifier(false);
-        radio_broadcast_closed();
+        radio_broadcast_open(false);
         chip_write(REG_CTRL, 0x0000); // powered down
         is_on = false;
         seeking = false;

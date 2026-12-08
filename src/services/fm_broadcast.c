@@ -323,6 +323,7 @@ void fm_broadcast_stop(void)
     if (is_on) {
         fm_broadcast_mute(true);
         audio_amplifier(false);
+        radio_broadcast_closed();
         chip_write(REG_CTRL, 0x0000); // powered down
         is_on = false;
         seeking = false;

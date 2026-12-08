@@ -56,6 +56,7 @@ void radio_phy_tx_gate_at(uint32_t pa_at); // ... then the gate, its first burst
 void radio_beep_path(bool on);
 void radio_beep_amp(bool on);
 void radio_broadcast_amp(bool on); // the amplifier for the FM broadcast receiver (fm_broadcast.c)
+void radio_broadcast_closed(void); // the FM broadcast receiver off, after its amplifier (fm_broadcast.c)
 
 // The input (input.c) and P25 (a sync): a key, the knob or a call: the receive power saving starts over; a key stops
 // the VOX and starts it again later

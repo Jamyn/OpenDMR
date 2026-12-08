@@ -188,7 +188,7 @@ void lna(bool on, uint32_t frequency)
 static volatile bool beep_path = false; // the audio switch to the baseband for a beep
 static volatile bool audio_sw_fm = false;
 static volatile bool audio_sw_broadcast = false;
-static volatile bool broadcast_playing = false; // the APRS receiver gives way (aprs_rx_update(), radio_broadcast_amp())
+static volatile bool broadcast_open = false; // the APRS receiver gives way (radio_broadcast_amp(), _closed())
 
 static void audio_switch(void)
 {
@@ -247,7 +247,7 @@ static bool af_out_closed(void)
 // Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick)
 void aprs_rx_update(void)
 {
-    bool want = is_fm() && !rs.is_transmitting && !rs.is_scanning && !aprs_tuned_away() && !broadcast_playing &&
+    bool want = is_fm() && !rs.is_transmitting && !rs.is_scanning && !aprs_tuned_away() && !broadcast_open &&
                 (aprs_rx_asked || aprs_rx_channel);
 
     if (want == rs.aprs_running) {
@@ -953,15 +953,16 @@ void radio_beep_amp(bool on)
 // digital channel the path is the audio switch high, the FD6818's raw audio out muted before: the digital receivers
 // take it through the switch low (to the baseband); high, it would be heard (no squelch). The channel is not received
 // meanwhile (measured 2026-11-23: the switch high, no DMR call heard); radio_channel_busy() still sees a signal.
-// On an FM channel the APRS receiver holds the switch low and the FD6818's audio out open: it stops while the
-// radio plays (the radio task, woken here, preempts this one), then the switch is high and the audio out muted.
+// On an FM channel the APRS receiver holds the switch low and the FD6818's audio out open: it stops (the radio task,
+// woken here, preempts this one) until the receiver is closed, not while it makes way for a call (the switch would
+// move under the call's amplifier).
 #define BROADCAST_PATH_SETTLE_MS 10
 #define BROADCAST_AMP_STOP_MS    20
 
 void radio_broadcast_amp(bool on)
 {
-    if (on && !broadcast_playing) {
-        broadcast_playing = true;
+    if (on && !broadcast_open) {
+        broadcast_open = true;
         if (rs.aprs_running) {
             radio_wake();
             vTaskDelay(pdMS_TO_TICKS(BROADCAST_PATH_SETTLE_MS));
@@ -989,8 +990,16 @@ void radio_broadcast_amp(bool on)
             trx_dmr_af(true);
         }
     }
-    if (!on && broadcast_playing) {
-        broadcast_playing = false;
+}
+
+// The FM broadcast receiver closed, its amplifier off: the APRS receiver back once the amplifier has stopped
+void radio_broadcast_closed(void)
+{
+    if (broadcast_open) {
+        if (is_fm()) {
+            vTaskDelay(pdMS_TO_TICKS(BROADCAST_AMP_STOP_MS));
+        }
+        broadcast_open = false;
         radio_wake();
     }
 }

@@ -3,7 +3,7 @@ the panels. The C test is tests/dual_watch/dual_watch_test.c (it includes src/ap
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fault, fixed, plain, run
 
 DUAL_WATCH = CProgram('dual_watch_screen', sources=('tests/dual_watch/dual_watch_test.c',),
                       includes=('src/app', 'src/ui', 'src/ui/widgets', 'src/ui/text', 'src/services', 'src/graphics',
@@ -20,13 +20,7 @@ FAULTS = (
           "D-STAR path is read by the FM carrier, never set there, so a call on it is not checked (the dual watch "
           "moves on after the 135 ms dwell)", 'NXDN path: a frame heard is checked', 'M17 path: a frame heard is checked',
           'YSF path: a frame heard is checked', 'D-STAR path: a frame heard is checked'),
-    fault('mode_targets', "audit C-16: dual_watch.c path_target() sets the DMR TX ID and the P25 target only: an NXDN, "
-          "M17, YSF or D-STAR path not selected transmits to the selected path's RAN and TG, CAN, DG-ID or route",
-          "NXDN path B: B's target when watched", "NXDN path B: the PTT transmits to B's target",
-          "M17 path B: B's target when watched", "M17 path B: the PTT transmits to B's target",
-          "YSF path B: B's target when watched", "YSF path B: the PTT transmits to B's target",
-          "D-STAR path B: B's target when watched", "D-STAR path B: the PTT transmits to B's target",
-          'NXDN path B, contact 2', 'NXDN path B, contact 3', 'NXDN path B, contact 0'),
+    fixed('mode_targets'),
     fault('vfo_channel_squelch', "audit C-23: dual_watch.c select_path() gives a channel path its squelch back (#175) "
           "only when ui_under() is true; from the VFO, vfo_screen_leave() replaces the home screen, whose enter() shows "
           "the dual watch again and reloads kept[] from the codeplug, so the squelch changed there is lost",

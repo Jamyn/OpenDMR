@@ -3,7 +3,7 @@ run. The C test is tests/radio_glue/afrx_sample_us_test.c"""
 from testlib.cc import CProgram
 
 SRC = ('config', 'hal', 'drivers', 'services', 'dmr', 'freertos/include', 'freertos/portable/CK803')
-AFRX_CLOCK = CProgram('afrx_clock', sources=('tests/radio_glue/afrx_sample_us_test.c',),
+AFRX_CLOCK = CProgram('afrx_sample_us', sources=('tests/radio_glue/afrx_sample_us_test.c',),
                       includes=tuple('src/' + d for d in SRC),
                       # clang on arm64: the CPU's register asm in src/hal/hal.h:66 and
                       # src/freertos/portable/CK803/portmacro.h:73, never called on the PC

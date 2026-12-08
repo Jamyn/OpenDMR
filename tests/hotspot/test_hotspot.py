@@ -8,7 +8,7 @@ import pytest
 
 from testlib import need
 from testlib.cc import CProgram
-from testlib.known_fault import KnownFault, fault, plain, run, sanitized
+from testlib.known_fault import fault, plain, run, sanitized
 
 SOURCES = ('tests/hotspot/hotspot_test.c', 'tests/hotspot/hotspot_unit.c', 'src/services/dmr_l2.c',
            'src/services/crc.c')
@@ -50,10 +50,6 @@ def test_hotspot_bptc_bounds(check_c, compiler, request):
     """A network DMR frame through hotspot.c's BPTC decoding with ASan watching its buffers (no output shows it)"""
     if not compiler.sanitize:
         need('sanitizers', 'the overrun shows only with AddressSanitizer')
-    request.node.add_marker(pytest.mark.xfail(
-        strict=True, raises=KnownFault,
-        reason='hotspot.c:751 BPTCdecode(): 13 bytes from inputData[21] (12 in the burst) write 8 bools past '
-               'BPTCRaw[196] and read a byte past the 33-byte burst, each network frame'))
     sanitized(check_c, HOTSPOT_BPTC, ('bptc_bounds',), r"AddressSanitizer: global-buffer-overflow(?s:.*)WRITE of size(?s:.*)is located 0 bytes after global variable 'BPTCRaw'")
 
 
@@ -61,8 +57,4 @@ def test_hotspot_emb_bounds(check_c, compiler, request):
     """A network voice burst's embedded signalling through hotspot.c with ASan watching its stack array"""
     if not compiler.sanitize:
         need('sanitizers', 'the overrun shows only with AddressSanitizer')
-    request.node.add_marker(pytest.mark.xfail(
-        strict=True, raises=KnownFault,
-        reason='hotspot.c:509 embeddedDataAddData(): 5 octets (40 bools) into bool rawData[36], each network voice '
-               'burst B - E (audit C-07)'))
     sanitized(check_c, HOTSPOT_BPTC, ('emb_bounds',), r"AddressSanitizer: stack-buffer-overflow(?s:.*)WRITE of size(?s:.*)'rawData'")

@@ -461,3 +461,15 @@ unsigned long cli_strtoul32(const char *word, char **end, int base)
     return minus ? (unsigned long)(uint32_t)(0u - (uint32_t)magnitude) : (unsigned long)magnitude;
 }
 #endif
+
+// The counters and records the CLI's status lines read (#416), and the cable's power off
+volatile uint32_t systime_ms;
+volatile uint32_t systime_last_reset[7];
+volatile uint32_t systime_watchdog_resets;
+volatile uint8_t systime_start;
+void systime_mark_restart(void) {}
+volatile uint32_t ui_post_drops;
+volatile uint32_t uart_rx_overruns[2];
+volatile uint32_t input_cable_keys;
+volatile uint32_t flash_wait_timeouts;
+void power_off_request(void) {}

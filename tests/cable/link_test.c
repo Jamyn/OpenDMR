@@ -87,6 +87,7 @@ static void maybe_reenter(void)
 }
 
 // The fakes cable_link.c links against
+void systime_mark_restart(void) {}
 uint32_t systime_get_ms(void)
 {
     maybe_reenter();

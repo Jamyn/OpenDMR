@@ -2,7 +2,7 @@
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fixed, plain, run
 
 TX_ELIGIBILITY = CProgram(
     'tx_eligibility',
@@ -33,9 +33,7 @@ _NO_CALLSIGN = [f'{mode}, {name}: refused' for mode in ('M17', 'YSF', 'D-STAR')
 
 
 @pytest.mark.parametrize('scenario, checks', plain(('id_modes',)) + [
-    fault('callsign_modes', "audit C-17: radio_tx_check.c tx_check() does not look at the radio name, so M17, YSF and "
-          "D-STAR transmit with an erased or blank name as the sender (M17: the broadcast address ALL)",
-          *_NO_CALLSIGN),
+    fixed('callsign_modes'),
 ])
 def test_tx_identity(check_c, scenario, checks):
     run(check_c, TX_IDENTITY, scenario, checks)

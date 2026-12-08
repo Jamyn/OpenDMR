@@ -3,7 +3,7 @@ tests/power/power_off_test.c; tests/power/hal.h stands in for src/hal/hal.h."""
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fixed, plain, run
 
 POWER = CProgram(
     'power',
@@ -12,12 +12,8 @@ POWER = CProgram(
 )
 
 FAULTS = (
-    fault('cut_while_saving', "power.c power_check_1ms(): the forced cut at 2050 ms comes whatever the input task is "
-          "saving: a cut after an erase of sector 0x6000 loses the settings, the PIN block, the options and the last "
-          "channels (audit C-02)", 'not cut at 2050 ms while saving'),
-    fault('power_off_takes_flash', "power.c power_off(): the power cut without the flash lock: another task's write "
-          "(a settings save from the UI) cut between its erase and its programs (audit C-02)",
-          'the flash taken before the cut'),
+    fixed('cut_while_saving'),
+    fixed('power_off_takes_flash'),
 )
 
 
@@ -38,11 +34,7 @@ POWER_OFF_MENU = CProgram(
            '-Wno-asm-operand-widths'),  # C-SKY register asm, never called on the PC
 )
 MENU_FAULTS = (
-    fault('menu_change_not_confirmed', "input.c input_task(): switched off in a settings menu with a change not "
-          "confirmed, the settings are saved with the change, then config_snapshot.c's saver puts them back and saves "
-          "again: two erases of sector 0x6000 (the PIN block, the options, the last channels) for no change, inside "
-          "the cut's 2 s window (audit C-18)",
-          'no erase of sector 0x6000 at the power off'),
+    fixed('menu_change_not_confirmed'),
 )
 
 

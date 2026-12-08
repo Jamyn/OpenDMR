@@ -5,7 +5,7 @@ tests/position/*_test.c; the radio, codeplug, flash, UI and RTOS are fakes there
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import KnownFault, fault, plain, run, sanitized
+from testlib.known_fault import fault, KnownFault, fixed, plain, run, sanitized
 
 INCLUDES = ('tests/dmr', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config', 'src/ui',
             'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803')
@@ -28,10 +28,7 @@ APRS_FAULTS = (
                                          "mode change) goes out before check() set the position: sent at 0 N 0 E when "
                                          "the location is the settings'",
           'after a channel change: beacon at 0.0000 0.0000, expected 45.1234 -75.6789'),
-    fault('no_callsign', "audit C-17: aprs.c build_frame() takes any radio name as the source, so an erased or blank "
-                         "one (or one whose first 6 characters are blank) goes out as the beacon's sender",
-          'the name ""', 'the name "      "', 'the name "-/."', 'the name "      AB"',
-          'no callsign: a satellite frame was sent'),
+    fixed('no_callsign'),
 )
 
 

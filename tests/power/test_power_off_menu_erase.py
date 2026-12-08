@@ -5,7 +5,7 @@ from testlib.cc import CProgram
 
 SRC = ('config', 'hal', 'drivers', 'services', 'app', 'ui', 'ui/text', 'graphics', 'freertos/include',
        'freertos/portable/CK803')
-POWER_OFF_MENU = CProgram('power_off_menu',
+POWER_OFF_MENU = CProgram('power_off_menu_erase',
                           sources=('tests/power/power_off_menu_erase_test.c', 'tests/lib/c/flashsim.c',
                                    'src/services/settings.c', 'src/services/codeplug.c', 'src/drivers/flash.c',
                                    'src/app/config_snapshot.c'),

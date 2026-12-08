@@ -7,7 +7,7 @@ import pytest
 
 from testlib import ROOT, need_path
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run as run_known
+from testlib.known_fault import fault, fixed, plain, run as run_known
 
 SOURCES = ('tests/p25/p25_phy_test.c', 'tests/p25/p25_phy_unit.c', 'tests/p25/modem_ram.c',
            # the call's frames, and the receiver that decodes the air
@@ -30,9 +30,7 @@ CLAMP = (
           "over 20 s asked: every IMBE frame tools/debug/p25_phy.py's tx_frame(k * 9 + f), in order"),
 )
 FAR = (
-    fault('tx_begin_at_far', "p25_phy.c p25_phy_tx_begin_at(): a time 10 s ahead is waited for with the transmitter "
-          "keyed (dmr_soft.c's repeater timing plans 805 s ahead after 9.32 h of receive: afrx_sample_us())",
-          '10 s ahead: refused', '10 s ahead: at once', '10 s ahead: no RF', '10 s ahead: the physical layer free'),
+    fixed('tx_begin_at_far'),
 )
 BUGS = CLAMP + FAR + (
     fault('tx_loop_pad', "p25_phy.c tx_loop(): with a loop of 100 dibits the FIFO is kept within 100 of full, and "

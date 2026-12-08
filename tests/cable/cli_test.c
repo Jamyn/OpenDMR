@@ -288,7 +288,8 @@ static void scenario_decimal_leading_zero(void)
 static const char *const DOC_COMMANDS[] = {
     "version", "help", "state", "set", "dual", "key", "knob", "ptt", "redraw", "notice", "aprs beacon",
     "aprs position", "aprs gateway", "aprs via", "aprs rx", "sms format", "sms send", "data", "mem read", "mem write", "mem get",
-    "mem set", "mem bits", "call", "reboot", "fd read", "fm read", "fm write", "flash write",
+    "mem set", "mem bits", "call", "reboot", "power off", "fd read", "fm read", "fm write",
+    "flash write",
 };
 #define DOC_COMMAND_COUNT ((int)(sizeof(DOC_COMMANDS) / sizeof(DOC_COMMANDS[0])))
 
@@ -319,7 +320,7 @@ static void scenario_help(void)
 
     reply_is("help_group", "help aprs", "aprs beacon\naprs position\naprs gateway\naprs via\naprs rx\n");
     reply_is("help_mem", "help mem", "mem read\nmem write\nmem get\nmem set\nmem bits\n");
-    reply_is("help_state", "help state", "state\nstate groups: ui channel dual radio aprs sms\n");
+    reply_is("help_state", "help state", "state\nstate groups: ui channel dual radio aprs sms reset counters\n");
     reply_is("help_none", "help nothing", "");
     posts_are("help_posts", 0);
 }
@@ -344,7 +345,7 @@ static void scenario_version(void)
 
 static void scenario_state_groups(void)
 {
-    static const char *const GROUPS[] = {"ui", "channel", "dual", "radio", "aprs", "sms"};
+    static const char *const GROUPS[] = {"ui", "channel", "dual", "radio", "aprs", "sms", "reset", "counters"};
     char each[CABLE_LINK_BUFFER_SIZE + 1] = "";
 
     fake.target_id = 91;

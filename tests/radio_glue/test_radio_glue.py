@@ -5,7 +5,7 @@ import pytest
 
 from testlib import ROOT
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run as run_known
+from testlib.known_fault import fault, fixed, plain, run as run_known
 
 # audit C-05: dstar_radio_heard_within() (the scan's D-STAR signal) comes with its fix; until then the glue test is
 # built without it and ds_rx_heard is a known fault
@@ -86,9 +86,7 @@ YSF = ('ysf_rx_call', 'ysf_rx_late', 'ysf_rx_late_caller', 'ysf_rx_timeout', 'ys
        'ysf_rx_playback_full', 'ysf_rx_noise', 'ysf_rx_stop_start', 'ysf_tx_call', 'ysf_tx_partial', 'ysf_tx_lead',
        'ysf_tx_key_fails', 'ysf_tx_dgid_range', 'ysf_dtmf', 'ysf_dtmf_stop', 'ysf_tx_ptt', 'ysf_loopback')
 YSF_BUGS = (
-    fault('ysf_dtmf_no_callsign', "audit C-17: ysf_radio.c ysf_radio_send_dtmf() sends a room command with any radio "
-          "name as the sender, an erased or blank one too", 'the name empty: refused',
-          'no letter or digit in the name: refused'),
+    fixed('ysf_dtmf_no_callsign'),
 )
 
 
@@ -166,13 +164,8 @@ AFRX_CLOCK = CProgram(
     flags=AFRX.flags,
 )
 AFRX_CLOCK_BUGS = (
-    fault('clock_after_wrap', "afrx.c afrx_sample_us(): a burst's time (Q4, 32 bits) wraps after 2^28 samples (9.32 h); "
-          "converted against a sample count that does not, it reads 805 s (13.4 min) ahead, and dmr_soft.c's repeater "
-          "mode keys and waits that long (audit C-01)",
-          'the time as the samples counted', 'within its age before now'),
-    fault('clock_edges', "afrx.c afrx_sample_us(): a burst found in the receiver's first ms (dmr_demod.c's t negative, "
-          "at near 2^32) and a time after the wrap a little ahead of the newest sample read 805 s off (audit C-01)",
-          'the time as the samples counted', 'within its age before now'),
+    fixed('clock_after_wrap'),
+    fixed('clock_edges'),
 )
 
 

@@ -8,7 +8,7 @@ import pytest
 
 from testlib import ROOT
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run as run_known
+from testlib.known_fault import fault, fixed, plain, run as run_known
 
 
 def _sources(pattern):
@@ -91,14 +91,8 @@ def test_quick_menu(check_c, scenario, checks):
 NUMBER_ENTRY = ('ne_tg', 'ne_pc', 'ne_all', 'ne_contact', 'ne_no_contacts', 'ne_limits', 'ne_own_id', 'ne_nxdn_id',
                 'ne_gateway', 'ne_dtmf', 'ne_dgid', 'ne_ysf_room')
 NUMBER_ENTRY_BUGS = (
-    fault('ne_ysf_room_ptt_locked', 'number_entry.c send_ysf_room(): the YSF room command (DTMF data) is sent with '
-                                    'the PTT locked (audit C-26)',
-          'PTT locked: the room command not sent', 'PTT locked: the lock notice'),
-    fault('ne_knob_codes', 'number_entry.c handle(): the knob reaches step() before the type is checked, so it steps '
-                           'the all call to TG 16777214 and a DTMF code or YSF room command as the number strtoul() '
-                           'reads from it (audit C-28)',
-          'all call: the knob changes nothing', 'all call: still the all call', 'DTMF: the knob changes nothing',
-          'DTMF: the code sent as typed', 'YSF room: the knob changes nothing'),
+    fixed('ne_ysf_room_ptt_locked'),
+    fixed('ne_knob_codes'),
 )
 
 
@@ -161,12 +155,7 @@ KEYS_HEARD_BUGS = (
     fault('ks_refused_side_beep', 'key_settings.c capture(): a side key held alone is refused on its long release, '
                                   'where ui.c plays no key beep: its ui_key_beep(SOUND_ERROR) is heard on the next key',
           'SK1 held alone: the error then, not on the next key'),
-    fault('lh_follows_caller', 'last_heard_screen.c handle(): the selection is an index into a list each call '
-                               'reorders, so a key queued after a call takes whoever the call put at that index '
-                               '(audit C-28)',
-          'a new caller: the highlight stays on its caller', 'a new caller: green takes the caller selected',
-          'it called again: green takes it, on its new talk group',
-          'the top one selected: green takes it, not the new caller'),
+    fixed('lh_follows_caller'),
 )
 
 
@@ -182,13 +171,7 @@ SMS_BUGS = (
                                      'not the 140 characters sms.c sends, so three quick texts make a message that '
                                      'can never be sent (it says a DMR or M17 channel is needed)',
           'three quick texts of 60: no more than 140 characters', 'what is written can be sent'),
-    fault('sms_read_over_edited_list', "ui.c ui_home() calls leave() of the top level only, and list.c leave() keeps a "
-                                       "list's changes not confirmed while it is covered: a settings list left by home "
-                                       "from the reader opened over it keeps its snapshot (config_snapshot.c), so the "
-                                       "next list saves without OK / Cancel and the power off puts the old settings "
-                                       "back over the confirmed ones",
-          'home: the change not confirmed put back, as Cancel', "the next list's change: OK asked", 'OK: home',
-          'power off: key long as confirmed'),
+    fixed('sms_read_over_edited_list'),
 )
 
 
@@ -223,10 +206,7 @@ TX_SCREEN = CProgram(
 TX = ('tx_fm_ptt', 'tx_refused', 'tx_latch', 'tx_latch_refused', 'tx_latch_quick_tap', 'tx_timeout', 'tx_timeout_beeps',
       'tx_dmr_beep', 'tx_no_repeater', 'tx_signal_keys', 'tx_dtmf_sequence')
 TX_BUGS = (
-    fault('tx_dtmf_ptt_locked', 'tx_screen.c tx_screen_send_dtmf(): a DTMF code (number entry, DTMF contacts) is sent '
-                                'with the PTT locked (audit C-26)',
-          'PTT locked: DTMF refused', 'PTT locked: no transmit screen', 'PTT locked: nothing keyed',
-          'PTT locked: the lock notice', 'unlocked, the PTT: voice, not the code refused'),
+    fixed('tx_dtmf_ptt_locked'),
 )
 
 
@@ -245,10 +225,7 @@ SATELLITE_SCREEN = CProgram(
 )
 SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes')
 SATELLITE_BUGS = (
-    fault('sat_ptt_locked', 'satellite_screen.c handle(): the pass view handles the PTT without lock_screen_filter(), so '
-                            'with the PTT locked it transmits, voice or an APRS beacon (audit C-26)',
-          'PTT locked, voice: no transmit screen', 'PTT locked, voice: the lock notice',
-          'PTT locked, APRS: no beacon', 'PTT locked, APRS: the lock notice'),
+    fixed('sat_ptt_locked'),
 )
 
 

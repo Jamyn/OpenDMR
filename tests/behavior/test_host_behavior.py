@@ -2,7 +2,7 @@
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fixed, plain, run
 
 BEHAVIOR = CProgram(
     'host_behavior',
@@ -18,9 +18,7 @@ BEHAVIOR = CProgram(
 
 SCENARIOS = ('position', 'clock', 'vox', 'hash', 'text', 'history')
 FAULTS = (
-    fault('clock_uptime', "datetime.c datetime_now(): the ms since the base (systime_get_ms() - base_ms, 32 bits) wrap "
-                          "after 49.7 days without a time source: the clock goes back 49 d 17 h (audit C-08)",
-          'the clock counts on through 49.7 days of uptime'),
+    fixed('clock_uptime'),
 )
 
 

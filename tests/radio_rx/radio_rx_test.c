@@ -187,6 +187,7 @@ void eco_tick(void)
     }
 }
 bool eco_rx_off(void) { return eco_off; }
+bool extra_option(uint32_t bit) { (void)bit; return false; } // the standby LED: off
 
 static uint16_t aprs_request, data_request;
 static bool away, away_busy, burst_ended, burst_failed;

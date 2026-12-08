@@ -6,7 +6,7 @@ writes that switch the PA (src/hal/gpio.c), interrupted."""
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fault, fixed, plain, run
 
 RADIO_TX = CProgram(
     'radio_tx',
@@ -24,9 +24,7 @@ RADIO_TX = CProgram(
 SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',
              'vox_keying', 'vox_off', 'vox_holds', 'vox_release_ptt_held')
 BUGS = (
-    fault('vox_release_refused', "radio_vox.c vox_post(): the VOX's release refused by the full UI queue (ui_post() "
-          "does not wait) is never posted again, and the transmit screen ends the transmission only on it (audit C-25)",
-          'the refused VOX release posted again'),
+    fixed('vox_release_refused'),
     fault('vox_late_start', "radio_vox.c vox_setup(): vox_next_ms (0 at start) is not set when the VOX goes on, so "
           "after 24.86 days of uptime (now - vox_next_ms >= 2^31) no sample is ever taken (audit C-08)",
           'not keyed when first on after 24.86 days of uptime'),
@@ -45,11 +43,7 @@ GPIO = CProgram(
     includes=('tests/lib/c', 'src/hal'),
 )
 GPIO_BUGS = (
-    fault('preempted', "hal/gpio.c: each write reads its whole port register and stores it back with interrupts on, so "
-          "an interrupt between the load and the store (the rf task's PA select, an HR_C7000 interrupt's LED) changes "
-          "another pin of the port and the store puts the old value back (audit C-10)",
-          'the PA switched on during gpio_output() kept', 'the PA switched off during gpio_set() kept',
-          'the LED turned off during gpio_reset() kept', 'the direction changed during gpio_input() kept'),
+    fixed('preempted'),
 )
 
 

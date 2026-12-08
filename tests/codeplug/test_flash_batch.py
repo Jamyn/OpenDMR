@@ -2,7 +2,7 @@
 writes. The C test is tests/codeplug/flash_batch_test.c"""
 from testlib.cc import CProgram
 
-FLASH_BATCH = CProgram('flash_batch',
+FLASH_BATCH = CProgram('flash_batch_tasks',
                        sources=('tests/codeplug/flash_batch_test.c', 'tests/lib/c/flashsim.c',
                                 'src/drivers/flash.c'),
                        includes=('tests/lib/c', 'src/config', 'src/hal', 'src/drivers', 'src/freertos/include',

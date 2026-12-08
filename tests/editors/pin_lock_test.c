@@ -328,9 +328,10 @@ static void lock_plain(void)
     lock_screen_lock(true, false);
     idle_event(); // the notice it posted is taken, as by ui_task()
     check("locked, the PTT not", lock_screen_is_keypad_locked() && !lock_screen_is_ptt_locked());
-    check("\"Locked\" and the hint", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) && !line2);
+    check("\"Locked\" and the hint", ui_unit_notice(&line1, &line2) && (line1 == TEXT_LOCKED) && line2 &&
+                                           (strcmp(line2, "SK1+# to unlock") == 0)); // the unlock keys (#409)
     screen();
-    check("the hint under it", screen_has(text(TEXT_UI_UNLOCK_HINT)));
+    check("the hint under it", screen_has("SK1+# to unlock")); // the default unlock keys and TEXT_TO_UNLOCK (#409)
     check("not secured (no lock PIN)", !security_secured());
     check("a key taken", filtered(UI_EVENT_KEY_PRESS, digit_key(5), 0) && filtered(UI_EVENT_KEY_RELEASE, digit_key(5), 0));
     check("the knob taken", filtered(UI_EVENT_ROTARY, 0, 0));

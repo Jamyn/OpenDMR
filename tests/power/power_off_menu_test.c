@@ -78,6 +78,7 @@ bool ui_post(const ui_event_t *ev) { (void)ev; return true; }
 void idle_activity(void) {}
 void radio_eco_activity(void) {}
 void radio_vox_key(bool ptt_held) { (void)ptt_held; }
+void radio_transmit(bool on) { (void)on; }
 void display_light_key(bool sk1_alone) { (void)sk1_alone; }
 int32_t rotary_get_count(void) { return 0; }
 int battery_percent(void) { return 0; }

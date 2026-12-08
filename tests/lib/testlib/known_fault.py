@@ -24,6 +24,11 @@ def fault(scenario, reason, *checks):
                         marks=pytest.mark.xfail(strict=True, raises=KnownFault, reason=reason))
 
 
+def fixed(scenario):
+    """A known fault fixed upstream: kept where it was listed, run as a plain scenario (it must pass)."""
+    return pytest.param(scenario, (), id=scenario)
+
+
 def plain(names):
     return [pytest.param(name, (), id=name) for name in names]
 

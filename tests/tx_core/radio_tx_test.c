@@ -185,8 +185,8 @@ bool dmr_is_transmitting(void) { return dmr_on || dmr_tail; }
 bool dmr_repeater_failed(void) { return repeater_failed; }
 bool hotspot_active(void) { return hotspot_on; }
 
-enum { DIG_P25, DIG_NXDN, DIG_M17, DIG_YSF, DIGS };
-static const char *const dig_name[DIGS] = {"p25", "nxdn", "m17", "ysf"};
+enum { DIG_P25, DIG_NXDN, DIG_M17, DIG_YSF, DIG_DSTAR, DIGS };
+static const char *const dig_name[DIGS] = {"p25", "nxdn", "m17", "ysf", "dstar"};
 static bool dig_on[DIGS], dig_tail[DIGS];
 static void dig_transmit(int d, bool on) { dig_on[d] = on; ev("%s_transmit(%d)", dig_name[d], on); }
 void p25_radio_start(void) { ev("p25_start"); }
@@ -209,6 +209,9 @@ void dstar_radio_start(void) { ev("dstar_start"); }
 void dstar_radio_stop(void) { ev("dstar_stop"); }
 void ysf_radio_transmit(bool on) { dig_transmit(DIG_YSF, on); }
 bool ysf_radio_transmitting(void) { return dig_on[DIG_YSF] || dig_tail[DIG_YSF]; }
+void dstar_radio_transmit(bool on) { dig_transmit(DIG_DSTAR, on); }
+bool dstar_radio_transmitting(void) { return dig_on[DIG_DSTAR] || dig_tail[DIG_DSTAR]; }
+bool extra_option(uint32_t bit) { (void)bit; return false; } // the standby LED (radio_rx.c): off
 bool dmr_soft_wanted(void) { return false; }
 void dmr_soft_start(void) {}
 void dmr_soft_stop(void) {}
@@ -691,7 +694,8 @@ static void dmr_tx(void)
 // P25, NXDN, M17, YSF: each mode's transmitter asked; released, transmitting until its last frame, then receiving
 static void digital_tx(void)
 {
-    static const uint8_t modes[DIGS] = {CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF};
+    static const uint8_t modes[DIGS] = {CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF,
+                                        CODEPLUG_MODE_DSTAR};
     codeplug_channel_t c;
 
     boot();
@@ -728,7 +732,7 @@ static void digital_tx(void)
 static void refused(void)
 {
     static const uint8_t modes[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN,
-                                    CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF};
+                                    CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF, CODEPLUG_MODE_DSTAR};
     codeplug_channel_t c;
 
     boot();

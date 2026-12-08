@@ -1174,6 +1174,32 @@ static void channel_select_zone(void)
     CHECK("All channels, 11/11", tuned_to(11) && shown_contains("11/11") && (settings.current_zone == 2));
 }
 
+// #457: a channel in two zones goes to the one it was used last in, not the first that has it
+static void channel_select_zone_last(void)
+{
+    static const uint8_t three[32] = {0x07};
+
+    start_channel(); // Local
+    put_zone(2, "Both", 4, 4); // 4 - 7: 4, 5 in Local too, 6, 7 in Digital too
+    fw_put(ADDR_ZONE_IN_USE, three, sizeof(three));
+    codeplug_init();
+    channel_screen_zone_changed();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Both, channel 7 used there", tuned_to(7) && shown_contains("Both  4/4"));
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("back in Local", shown_contains("Local") && (settings.current_zone == 0));
+    CHECK("channel 7, in Digital and Both: selected", channel_screen_select(7));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("Both, where 7 was used last", tuned_to(7) && shown_contains("Both  4/4") && (settings.current_zone == 2));
+}
+
 // The calls the other screens make (zone list, quick menu, dual watch, lockouts)
 static void channel_api(void)
 {
@@ -2257,6 +2283,7 @@ static const scenario_t scenarios[] = {
     {"channel_keep_over_menus", channel_keep_over_menus},
     {"channel_api", channel_api},
     {"channel_select_zone", channel_select_zone},
+    {"channel_select_zone_last", channel_select_zone_last},
     {"channel_scan_limits", channel_scan_limits},
     {"channel_scan_frames", channel_scan_frames},
     {"channel_monitor", channel_monitor},

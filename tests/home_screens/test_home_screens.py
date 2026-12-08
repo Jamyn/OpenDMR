@@ -111,6 +111,8 @@ FAULTS = (
                                  "settings' zone, then All channels, which it keeps as the zone: a dual watch channel "
                                  "path from another zone leaves the channel screen in All channels",
           'Digital, 2/5', 'Local, 3/5'),
+    fault('channel_select_zone_last', "#457: the same with the channel in two zones: All channels, not the zone it "
+                                      "was used last in", 'Both, where 7 was used last'),
 )
 
 

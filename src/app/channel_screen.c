@@ -551,16 +551,25 @@ bool channel_screen_select(int number)
     if ((number < CODEPLUG_CHANNELS_MIN) || !codeplug_channel_in_use(number)) {
         return false;
     }
-    // In the zone shown (or the settings' one, the screen not shown yet), else in all channels. The last used channel
-    // of the zone is written by load(): the screen's enter, which may read the zone again, finds it there
+    // In the zone shown (or the settings' one, the screen not shown yet). The last used channel of the zone is written
+    // by load(): the screen's enter, which may read the zone again, finds it there
     at = position_of(number);
     if ((at < 0) && (settings.current_zone >= 0)) {
         select_zone(settings.current_zone);
         at = position_of(number);
     }
-    if (at < 0) {
-        select_zone(codeplug_zone_count() - 1);
-        at = position_of(number);
+    // Else a zone it was used last in, then the first that has it; all channels (the last zone) only for a channel in
+    // no zone (#457). Zones are tested as read (select_zone() would sort each by distance), the one found selected
+    for (int pass = 0; (at < 0) && (pass < 2); pass++) {
+        for (int z = 0; (at < 0) && (z < codeplug_zone_count()); z++) {
+            int found = codeplug_get_zone(z, &zone) ? position_of(number) : -1;
+
+            if ((found >= 0) &&
+                ((pass == 1) || ((zone.index >= 0) && (found == codeplug_get_last_used_channel(zone.index))))) {
+                select_zone(z);
+                at = position_of(number);
+            }
+        }
     }
     if (at < 0) {
         return false;

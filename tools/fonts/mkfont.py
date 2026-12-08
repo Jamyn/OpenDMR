@@ -33,6 +33,22 @@ LATIN1_CHARS = ''.join(chr(c) for c in range(0x20, 0x100) if c < 0x7F or c >= 0x
 LATIN_EXT_A_CHARS = ''.join(chr(c) for c in range(0x100, 0x180))
 
 
+# font_glyph_t's fields (src/graphics/font.h, 8 bytes): a value outside its range would wrap silently in the C
+GLYPH_FIELDS = (('width', 0, 0xFF), ('height', 0, 0xFF), ('x offset', -0x80, 0x7F), ('y offset', -0x80, 0x7F),
+                ('advance', 0, 0xFF), ('bitmap offset', 0, 0xFFFFFE))  # 24 bits, 0xFFFFFF is FONT_GLYPH_NONE
+GLYPH_NONE = 0xFFFFFFFF
+
+
+def check_glyph(code, glyph):
+    """Exits with a message if a field of the glyph record does not fit font_glyph_t"""
+    if glyph[5] == GLYPH_NONE:
+        return
+    for (field, low, high), value in zip(GLYPH_FIELDS, glyph):
+        if not low <= value <= high:
+            raise SystemExit('mkfont: U+%04X: %s %d does not fit font_glyph_t (%d..%d): a smaller size or fewer '
+                             'characters' % (code, field, value, low, high))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ttf')
@@ -69,7 +85,7 @@ def main():
     for code in range(first, last + 1):
         ch = chr(code)
         if code not in codes:
-            glyphs.append((0, 0, 0, 0, 0, 0xFFFFFFFF))  # not in the font
+            glyphs.append((0, 0, 0, 0, 0, GLYPH_NONE))  # not in the font
             continue
         advance = int(round(font.getlength(ch)))
         x0, y0, x1, y1 = font.getbbox(ch, anchor='ls')
@@ -89,6 +105,9 @@ def main():
                 bitmap.append((row[x] << 4) | row[x + 1])
         glyphs.append((w, h, x0, ascent + y0, advance, offset))
 
+    for code, glyph in zip(range(first, last + 1), glyphs):
+        check_glyph(code, glyph)
+
     out = [HEADER.format(ttf=os.path.basename(args.ttf), weight=args.weight, size=args.size, licence=args.licence)]
     out.append('static const uint8_t bitmap[] FLASH_CONST = {\n')
     for i in range(0, len(bitmap), 24):
@@ -97,7 +116,7 @@ def main():
     out.append('static const font_glyph_t glyphs[] FLASH_CONST = {\n')
     for code, (w, h, xo, yo, adv, off) in zip(range(first, last + 1), glyphs):
         label = chr(code) if ((0x20 < code < 0x7F) or (0xA0 <= code <= 0x17F)) and chr(code) not in '\\\'' else 'U+%04X' % code
-        out.append('\t{ %d, %d, %d, %d, %d, %s }, // %s\n' % (w, h, xo, yo, adv, ('FONT_GLYPH_NONE' if off == 0xFFFFFFFF else str(off)), label))
+        out.append('\t{ %d, %d, %d, %d, %d, %s }, // %s\n' % (w, h, xo, yo, adv, ('FONT_GLYPH_NONE' if off == GLYPH_NONE else str(off)), label))
     out.append('};\n\n')
     out.append('const font_t %s FLASH_CONST = { %d, %d, 0x%04X, %d, glyphs, bitmap };\n'
                % (args.name, ascent + descent, ascent, first, last - first + 1))

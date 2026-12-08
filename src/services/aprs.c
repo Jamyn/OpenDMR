@@ -483,6 +483,9 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     memset(&ax25, 0, sizeof(ax25));
     codeplug_get_radio_name(call);
     call[6] = 0;
+    if (!codeplug_name_is_callsign(call)) {
+        return 0; // no source to send: no frame
+    }
 
     if (c->flags & 0x02) {
         lat = fixed24(c->latitude);
@@ -760,7 +763,7 @@ static bool send_beacon(bool forced)
     // DMR channel, no retune. "Both" uses each path the selected channel can take.
     if (want_afsk && afsk_possible) {
         bits = build_frame(&aprs.previous, &aprs.current);
-        aprs.request = radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency);
+        aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency) : 0;
         afsk_sent = (aprs.request != 0);
     }
 
@@ -920,7 +923,7 @@ static bool send_satellite_beacon(void)
     if (aprs.has_config && position_now(&here)) {
         uint16_t bits = build_frame(&here, &here);
 
-        aprs.request = radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, 0);
+        aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, 0) : 0;
         ok = (aprs.request != 0);
     }
     memcpy(&aprs.config, &channel_config, sizeof(aprs.config));

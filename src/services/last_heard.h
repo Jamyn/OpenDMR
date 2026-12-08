@@ -81,5 +81,7 @@ int last_heard_count(void);
 uint8_t last_heard_mode(const last_heard_entry_t *entry);     // CODEPLUG_MODE_x of the call
 bool last_heard_is_callsign(const last_heard_entry_t *entry); // M17, YSF, D-STAR: no ID
 bool last_heard_get(int position, last_heard_entry_t *entry); // 0: the most recent; a copy
+// The position of the caller with that ID (callsign NULL), or of that callsign and mode; -1: not in the list
+int last_heard_find(uint32_t id, uint8_t mode, const char *callsign);
 
 #endif

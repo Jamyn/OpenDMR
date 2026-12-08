@@ -43,6 +43,7 @@
 #include "hw.h"
 #include "hal.h"
 #include "leds.h"
+#include "extra_options.h"
 #include "trx.h"
 #include "modem.h"
 #include "settings.h"
@@ -299,6 +300,43 @@ void squelch_close(void)
     }
     css_missing = 0;
     signal_low = 0;
+}
+
+// The standby LED (#415): with the option on, the green LED flashes STANDBY_LED_ON_MS every STANDBY_LED_EVERY_MS
+// while nothing is heard and the radio doesn't transmit. A signal owns the LED (the squelch, the voice): a flash it
+// meets is left to it
+#define STANDBY_LED_EVERY_MS 4000
+#define STANDBY_LED_ON_MS    50
+static bool standby_lit = false;
+static TickType_t standby_at = 0; // lit: when it goes dark; dark: when the next flash is due
+
+static bool rx_heard(void)
+{
+    return rs.has_carrier || rs.speaker_open || rs.audio_needs_amp;
+}
+
+static bool standby(void)
+{
+    return extra_option(EXTRA_OPTION_STANDBY_LED) && !rx_heard() && !rs.is_transmitting;
+}
+
+void standby_led_pass(void)
+{
+    TickType_t now = xTaskGetTickCount();
+
+    if (standby_lit) {
+        if ((int32_t)(now - standby_at) >= 0) {
+            standby_lit = false;
+            standby_at = now + pdMS_TO_TICKS(STANDBY_LED_EVERY_MS - STANDBY_LED_ON_MS);
+            if (!rx_heard()) {
+                leds_green(false);
+            }
+        }
+    } else if (standby() && ((int32_t)(now - standby_at) >= 0)) {
+        standby_lit = true;
+        standby_at = now + pdMS_TO_TICKS(STANDBY_LED_ON_MS);
+        leds_green(true);
+    }
 }
 
 // The squelch may open from ms on (the FD6818's noise reading is low a moment after it is set up)

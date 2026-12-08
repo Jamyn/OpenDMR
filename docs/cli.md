@@ -47,6 +47,7 @@ r.command('set mode=DMR cc=1')        # 'ok', else RuntimeError with the radio's
 r.state('channel')['on_mode']         # 'DMR cc=1'
 r.request('version')                  # the reply text as it came
 r.key('star', mod='sk1'); r.ptt(True); r.ptt(False)
+r.mode('vfo')                         # the home screen in VFO mode ('channel'), by the red key
 ```
 
 ## Commands
@@ -55,12 +56,14 @@ r.key('star', mod='sk1'); r.ptt(True); r.ptt(False)
 |---|---|---|
 | `version` | `proto=` `git=` `build=` | The protocol and the firmware build |
 | `help [GROUP]` | names | The command names (no usage text in the firmware: this page is the usage) |
-| `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms` |
+| `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms`, `reset`, `counters` |
 | `set [vfo=A\|B] KEY=VALUE ...` | ok | The VFO or channel shown, or (`vfo=`) that VFO whatever is shown; see below |
 | `dual on\|off` | ok | The dual watch on or off, as the quick menu does it (on: shown over the home screen) |
 | `key NAME[+NAME] [press\|release\|long]` | ok | A key. NAME: `green red up down left right star hash 0`-`9 sk1 sk2 ptt`; `sk1+star` is star with SK1 held; no kind: pressed and released |
 | `knob STEPS` | ok | The knob turned, + clockwise (-100 .. 100) |
-| `ptt on\|off` | ok | The PTT pressed or released |
+| `ptt on\|off` | ok | The PTT pressed or released: the press or release event straight into the UI queue |
+| `ptt press\|release` | ok | The PTT held down or let go as the button itself (without the PTT line's debounce, and also while the cable link is busy): the input task scans it with the keys (within 10 ms), so it gives the long press, the repeats while held, the VOX and the idle timers as the button does. `ptt off`, or the button pressed or let go, ends a `press` too. A script that dies leaves the PTT held, as with `ptt on`: the channel's TOT, when it has one, ends the transmission |
+| `power off` | ok / `refused` | Saved as at power off (the input task saves the settings and what the screens keep), then dark as after Auto Power Off: the knob is on, so the power stays on until it is turned off. Send only `reboot` after it (from 2 s on, the stall monitor also answers the cable, from its interrupt). A firmware where Auto Power Off doesn't stay off does the same here: the watchdog resets the radio about 8 s later (the start screen at about 10 s). `refused` while transmitting; a transmission that starts before the radio goes dark is ended as it goes dark |
 | `redraw` | ok | The screen drawn again (`tools/debug/fshot.py` uses it per strip) |
 | `notice LINE1 [LINE2] [KIND] [SECONDS]` | ok | A notice bubble: text ids (`src/ui/text/text.h` order), KIND `info tx ok error mail lock`, 3 s by default |
 | `aprs beacon [FREQ [frame]]` | ok / `refused` | A test APRS beacon (400 bits of HDLC flags; `frame`: a whole APRS frame from the radio's name, for the receiver's tests) on the channel, or on FREQ (10 Hz) |
@@ -145,6 +148,8 @@ set mode=FM rx_tone=88.5 tx_tone=D023N power=1 sql=5 bw=12.5
 | `radio` | `receiving transmitting radio dbm signal noise lockouts rf_lock rf_chip rf_name rf_on_air` |
 | `aprs` | `aprs_via aprs_gateway aprs_flags aprs_lat aprs_lon` |
 | `sms` | `sms_format` |
+| `reset` | `reset`: why the radio started: `power_on` (nothing kept in RAM through it), `software` (`reboot`, the CPS's restart), `stall` or `exception` (the watchdog after one), `other` (RAM kept, no mark and no record: a quick power off and on, say). The first start after an update that changes the size of `.bss` reads `power_on` (the kept RAM moves); `reset_record`: for a stall what (1 tick, 2 main task) pc tick task ms, for an exception 0x100 + its number, pc psr lr ms (hex, 0 after the others); `watchdog_resets` since the power on; `uptime_ms` |
+| `counters` | Counted since the start where something is lost, 0 when all went well: `ui_drops` (posts the full UI queue refused; only refused key events are lost: a data change waits for the next one, knob steps are posted again), `flash_timeouts` (a flash erase or program still busy at its time limit), `cable_overruns` `gps_overruns` (times the cable's or the GPS's UART lost bytes, its receive FIFO full: events, not bytes, and a lower bound) |
 
 Values are read from the cable task: one may be an event old.
 

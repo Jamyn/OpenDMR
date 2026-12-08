@@ -274,8 +274,11 @@ bool afrx_sample_us(uint32_t at, uint32_t *us)
     }
     afrx_clock[0] = clk_n;
     afrx_clock[1] = worst - best;
+    // at in full from the samples counted here: 2^32 Q4 is 2^28 samples (9.32 h), and 2^28 x 125 us is not a multiple
+    // of 2^32 us
+    uint64_t full = ((uint64_t)clk_samples << 4) - (uint64_t)(int64_t)(int32_t)((clk_samples << 4) - at);
     // sample i ends at (i + 1) * 125 us: the last of a half ends when the modem switches halves
-    *us = best + (uint32_t)(((uint64_t)at * 125u + 125u * 16u) >> 4);
+    *us = best + (uint32_t)((full * 125u + 125u * 16u) >> 4);
     return true;
 }
 

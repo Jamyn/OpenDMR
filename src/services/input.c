@@ -66,6 +66,8 @@ static StackType_t task_stack[1024]; // the APRS beacons (aprs_tick()): floating
 static uint32_t down_since_ms[UI_KEY_COUNT];
 static uint32_t next_repeat_ms[UI_KEY_COUNT];
 static bool long_sent[UI_KEY_COUNT];
+static uint32_t release_due; // bit per key: a release ui_post() refused, posted again before anything else of its key
+volatile uint32_t input_cable_keys;
 
 static uint32_t long_ms(void)
 {
@@ -78,22 +80,47 @@ static uint32_t repeat_ms(void)
                                                               : DEFAULT_REPEAT_MS;
 }
 
-static void post_key(ui_event_type_t type, int key, uint8_t modifiers)
+static bool post_key(ui_event_type_t type, int key, uint8_t modifiers)
 {
     ui_event_t ev = {.type = type, .key = (uint8_t)key, .modifiers = modifiers, .long_press = long_sent[key]};
 
-    ui_post(&ev);
+    return ui_post(&ev);
+}
+
+static void press(int key, uint8_t modifiers, uint32_t now)
+{
+    down_since_ms[key] = now;
+    long_sent[key] = false;
+    post_key(UI_EVENT_KEY_PRESS, key, modifiers);
+}
+
+// A release the full UI queue refused is kept for the next passes: the PTT's alone ends a transmission
+static void release(int key, uint8_t modifiers)
+{
+    if (post_key(UI_EVENT_KEY_RELEASE, key, modifiers)) {
+        release_due &= ~(1UL << key);
+        long_sent[key] = false;
+    } else {
+        release_due |= 1UL << key;
+    }
 }
 
 // All the keys as one mask: the keypad bits (keys.h), then SK1, SK2, PTT
 static uint32_t read_keys(void)
 {
+    static uint32_t last_ptt = 0;
     uint32_t buttons = keys_read_buttons();
+    uint32_t ptt = buttons & KEYS_BUTTON_PTT;
     uint32_t mask = keys_read_keypad();
 
+    if (ptt != last_ptt) { // the button pressed or let go ends a "ptt press" from the cable
+        input_cable_keys = 0;
+        last_ptt = ptt;
+    }
+    mask |= input_cable_keys;
     mask |= (buttons & KEYS_BUTTON_SK1) ? (1UL << UI_KEY_SK1) : 0;
     mask |= (buttons & KEYS_BUTTON_SK2) ? (1UL << UI_KEY_SK2) : 0;
-    mask |= (buttons & KEYS_BUTTON_PTT) ? (1UL << UI_KEY_PTT) : 0;
+    mask |= ptt ? (1UL << UI_KEY_PTT) : 0;
     return mask;
 }
 
@@ -118,14 +145,16 @@ static void scan(uint32_t *last, uint32_t now)
     for (int key = 0; key < UI_KEY_COUNT; key++) {
         uint32_t bit = 1UL << key;
 
-        if (changed & bit) {
+        if (release_due & bit) {
+            release(key, modifiers);
+            if (!(release_due & bit) && (keys & bit)) {
+                press(key, modifiers, now); // pressed again while its release waited
+            }
+        } else if (changed & bit) {
             if (keys & bit) {
-                down_since_ms[key] = now;
-                long_sent[key] = false;
-                post_key(UI_EVENT_KEY_PRESS, key, modifiers);
+                press(key, modifiers, now);
             } else {
-                post_key(UI_EVENT_KEY_RELEASE, key, modifiers);
-                long_sent[key] = false;
+                release(key, modifiers);
             }
         } else if (keys & bit) {
             if (!long_sent[key] && ((now - down_since_ms[key]) >= long_ms())) {
@@ -158,8 +187,14 @@ static void input_task(void *arg)
         int32_t rotary = rotary_get_count();
 
         if (power_off_pending() || auto_off) {
-            settings_save_if_changed();
+            power_off_begin();
+            // The savers first: a menu's unconfirmed change is put back before the settings are saved, so the
+            // settings sector is not erased twice to end as it was
             power_off_save_all();
+            settings_save_if_changed();
+            // Last, after the flash waits (the UI task may key it then): with the knob on the power stays on and the
+            // UI task never runs again to end a transmission. The radio task (above this one) ends it
+            radio_transmit(false);
             power_off();
         }
 

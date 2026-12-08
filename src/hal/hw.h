@@ -75,6 +75,9 @@
 #define GPIOB_DDR       REG(0x14100004)
 #define GPIOC_DR        REG(0x14110000)
 #define GPIOC_DDR       REG(0x14110004)
+// gpio_set() / gpio_reset() without their critical section: the caller holds irq_save() (the soft SPI's bits)
+#define GPIO_SET_LOCKED(pin)   (GPIO_DR(pin) |= GPIO_BIT(pin))
+#define GPIO_RESET_LOCKED(pin) (GPIO_DR(pin) &= ~GPIO_BIT(pin))
 
 // Timers, register blocks n * 0x14: block 0 (vector 33) the FreeRTOS tick, block 1 (vector 34) the 1 ms timer
 // ("TIMER1" and "TIMER2" in the main firmware), block 2 (vector 35) the battery ADC

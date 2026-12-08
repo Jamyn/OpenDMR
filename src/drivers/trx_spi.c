@@ -60,19 +60,19 @@ static void __attribute__((noinline)) RAM_CODE spi_delay(uint32_t counts)
 static void RAM_CODE spi_send_byte(uint8_t byte)
 {
     gpio_output(PIN_SDA, true);
-    gpio_reset(PIN_SCL);
+    GPIO_RESET_LOCKED(PIN_SCL);
     for (uint8_t mask = 0x80; mask != 0; mask >>= 1) {
         if (byte & mask) {
-            gpio_set(PIN_SDA);
+            GPIO_SET_LOCKED(PIN_SDA);
         } else {
-            gpio_reset(PIN_SDA);
+            GPIO_RESET_LOCKED(PIN_SDA);
         }
         spi_delay(5);
-        gpio_set(PIN_SCL);
+        GPIO_SET_LOCKED(PIN_SCL);
         spi_delay(5);
-        gpio_reset(PIN_SCL);
+        GPIO_RESET_LOCKED(PIN_SCL);
     }
-    gpio_set(PIN_SDA);
+    GPIO_SET_LOCKED(PIN_SDA);
 }
 
 static uint16_t RAM_CODE spi_read_word(void)
@@ -80,12 +80,12 @@ static uint16_t RAM_CODE spi_read_word(void)
     uint16_t word = 0;
 
     gpio_input(PIN_SDA);
-    gpio_reset(PIN_SCL);
+    GPIO_RESET_LOCKED(PIN_SCL);
     for (int i = 0; i < 16; i++) {
-        gpio_set(PIN_SCL);
+        GPIO_SET_LOCKED(PIN_SCL);
         spi_delay(10);
         word = (uint16_t)((word << 1) | (((GPIO_EXT(PIN_SDA) & GPIO_BIT(PIN_SDA)) != 0) ? 1 : 0));
-        gpio_reset(PIN_SCL);
+        GPIO_RESET_LOCKED(PIN_SCL);
         spi_delay(10);
     }
     return word;
@@ -96,11 +96,11 @@ static uint16_t RAM_CODE spi_read_word(void)
 void RAM_CODE trx_spi_write(uint8_t reg, uint16_t value)
 {
     uint32_t psr = irq_save();
-    gpio_reset(PIN_SCN);
+    GPIO_RESET_LOCKED(PIN_SCN);
     spi_send_byte(reg);
     spi_send_byte((uint8_t)(value >> 8));
     spi_send_byte((uint8_t)value);
-    gpio_set(PIN_SCN);
+    GPIO_SET_LOCKED(PIN_SCN);
     irq_restore(psr);
 }
 
@@ -108,11 +108,11 @@ uint16_t RAM_CODE trx_spi_read(uint8_t reg)
 {
     uint16_t value;
     uint32_t psr = irq_save();
-    gpio_reset(PIN_SCN);
+    GPIO_RESET_LOCKED(PIN_SCN);
     spi_send_byte(reg | 0x80);
     spi_delay(10);
     value = spi_read_word();
-    gpio_set(PIN_SCN);
+    GPIO_SET_LOCKED(PIN_SCN);
     irq_restore(psr);
     return value;
 }

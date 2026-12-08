@@ -35,12 +35,16 @@
 #include <stddef.h>
 #include "hw.h"
 #include "hal.h"
+#include "flash.h"
 #include "power.h"
 
 #define POWER_OFF_DEBOUNCE_MS 50
 #define POWER_OFF_FORCE_MS    2000 // after the debounce: the tasks didn't do it
+#define POWER_OFF_SAVE_MS     4000 // the saves begun: a write is not cut; below the watchdog's stall (systime.c)
 
 static volatile bool pending = false;
+static volatile bool requested = false; // not cleared by the knob's check: it stays on
+static volatile bool saving = false;
 static void (*savers[POWER_OFF_SAVERS])(void);
 
 void power_off_save_register(void (*save)(void))
@@ -62,13 +66,24 @@ void power_off_save_all(void)
 
 bool power_off_pending(void)
 {
-    return pending;
+    return pending || requested;
+}
+
+void power_off_request(void)
+{
+    requested = true;
+}
+
+void power_off_begin(void)
+{
+    saving = true;
 }
 
 void RAM_CODE power_off(void)
 {
     watchdog_stop(); // the radio no longer fed it; the power stays on while the knob is on (auto power off)
     gpio_output(PIN_LCD_BKLIGHT, false);
+    flash_hold(); // not cut in an erase: another task's write ends first
     gpio_output(PIN_PWR_SW, false);
     for (;;) {
     }
@@ -88,7 +103,7 @@ void RAM_CODE power_check_1ms(void)
     if (off_ms == POWER_OFF_DEBOUNCE_MS) {
         gpio_output(PIN_LCD_BKLIGHT, false); // looks off at once
         pending = true;
-    } else if (off_ms == (POWER_OFF_DEBOUNCE_MS + POWER_OFF_FORCE_MS)) {
+    } else if (off_ms >= (POWER_OFF_DEBOUNCE_MS + (saving ? POWER_OFF_SAVE_MS : POWER_OFF_FORCE_MS))) {
         gpio_output(PIN_PWR_SW, false);
     }
 }

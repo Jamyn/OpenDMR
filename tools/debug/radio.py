@@ -152,6 +152,13 @@ class Radio:
             self.key('red', long=True)
         return self.wait(lambda s: s['screen'] in HOME_SCREENS)
 
+    def mode(self, which):
+        """The home screen in 'channel' or 'vfo' mode, as the short red key switches it (saved with the settings)"""
+        self.home()
+        if self.state('ui')['home'] != which:
+            self.key('red')
+        return self.wait(lambda s: s['home'] == which)
+
     def row(self, name, timeout=3.0):
         """In the list on top, the selection moved to the row of that name (as shown, its language)"""
         s = self.state('ui')

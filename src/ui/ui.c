@@ -62,6 +62,7 @@ typedef struct {
 
 static level_t stack[STACK_DEPTH];
 static int depth = 0;
+static bool removing = false; // in leave(): the level is taken off (ui_removing()), not covered
 static bool redraw = false;
 static bool redraw_now = false; // a key or the knob changed the screen: drawn without waiting
 static uint32_t frame_ms;         // the last frame's start (systime_get_ms())
@@ -162,6 +163,18 @@ static void leave_top(void)
     timer_running = false;
 }
 
+static void remove_top(void)
+{
+    removing = true;
+    leave_top();
+    removing = false;
+}
+
+bool ui_removing(void)
+{
+    return removing;
+}
+
 static void enter_top(void *arg)
 {
     if (top() && top()->enter) {
@@ -194,14 +207,14 @@ void ui_pop(void)
     if (depth <= 1) {
         return; // the home screen stays
     }
-    leave_top();
+    remove_top();
     depth--;
     enter_top(NULL);
 }
 
 void ui_replace(const ui_screen_t *screen, void *arg)
 {
-    leave_top();
+    remove_top();
     if (depth == 0) {
         depth = 1;
     }
@@ -216,8 +229,10 @@ void ui_home(void)
     if (depth <= 1) {
         return;
     }
-    leave_top();
-    depth = 1;
+    while (depth > 1) { // each level left as it is taken off, a covered one again (list.c: changes not confirmed go)
+        remove_top();
+        depth--;
+    }
     enter_top(NULL);
 }
 

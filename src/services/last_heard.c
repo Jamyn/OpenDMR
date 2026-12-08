@@ -229,6 +229,14 @@ int last_heard_count(void)
     return count;
 }
 
+int last_heard_find(uint32_t id, uint8_t mode, const char *callsign)
+{
+    taskENTER_CRITICAL();
+    int at = find(id, mode, callsign);
+    taskEXIT_CRITICAL();
+    return at;
+}
+
 bool last_heard_get(int position, last_heard_entry_t *entry)
 {
     bool found;

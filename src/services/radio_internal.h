@@ -132,6 +132,7 @@ bool is_wide(void);
 void post_signal(void);
 void lna(bool on, uint32_t frequency);
 void squelch_close(void);
+void standby_led_pass(void); // receiving: the standby LED's flash (#415)
 void receive_on(void);
 void apply_channel(void);
 void tune_channel(const codeplug_channel_t *next, bool valid);

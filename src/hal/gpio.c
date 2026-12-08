@@ -34,8 +34,12 @@
 #include "hw.h"
 #include "hal.h"
 
-void RAM_CODE gpio_output(uint32_t pin, bool level)
+// Each write reads the whole 32-pin port and stores it back: with interrupts off, so an interrupt or a task it wakes
+// cannot change another pin of the port in between and have it put back (the PA and LNA switches, the LEDs)
+// (noinline: pins_init() calls it 13 times)
+void __attribute__((noinline)) RAM_CODE gpio_output(uint32_t pin, bool level)
 {
+    uint32_t psr = irq_save();
     GPIO_INTEN(pin) &= ~GPIO_BIT(pin);
     GPIO_DDR(pin) |= GPIO_BIT(pin);
     if (level) {
@@ -43,22 +47,29 @@ void RAM_CODE gpio_output(uint32_t pin, bool level)
     } else {
         GPIO_DR(pin) &= ~GPIO_BIT(pin);
     }
+    irq_restore(psr);
 }
 
 void RAM_CODE gpio_input(uint32_t pin)
 {
+    uint32_t psr = irq_save();
     GPIO_INTEN(pin) &= ~GPIO_BIT(pin);
     GPIO_DDR(pin) &= ~GPIO_BIT(pin);
+    irq_restore(psr);
 }
 
 void RAM_CODE gpio_set(uint32_t pin)
 {
+    uint32_t psr = irq_save();
     GPIO_DR(pin) |= GPIO_BIT(pin);
+    irq_restore(psr);
 }
 
 void RAM_CODE gpio_reset(uint32_t pin)
 {
+    uint32_t psr = irq_save();
     GPIO_DR(pin) &= ~GPIO_BIT(pin);
+    irq_restore(psr);
 }
 
 // Pin mux and directions as GPIO_Init(); the power switch is held on, the RF switches off

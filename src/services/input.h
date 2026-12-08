@@ -29,8 +29,12 @@
 #ifndef DM32_INPUT_H
 #define DM32_INPUT_H
 
+#include <stdint.h>
+
 // The input service: the input task scans the keys every 10 ms (the keypad rows are LCD lines: no interrupt), reads
 // the rotary count, checks the battery and the minute, and posts the UI events (ui.h) for what changed.
 void input_start(void);
+// Keys held over the cable (the command line's "ptt press"): bits 1 << UI_KEY_x, scanned with the keypad's
+extern volatile uint32_t input_cable_keys;
 
 #endif

@@ -51,6 +51,7 @@ static bool vox_on = false;
 static bool vox_keyed = false;         // the VOX posted a PTT press, its release is due
 static volatile bool vox_key = false;  // the input task saw a key (radio_vox_key())
 static volatile bool vox_ptt = false;  // ... and the PTT was held
+static bool vox_release_due = false;   // the UI queue refused its release: posted again by vox_pass()
 static uint32_t vox_next_ms;
 static volatile bool vox_heard = false; // a received signal was heard: start again
 static uint16_t vox_window_max = 0;    // the loudest ADC reading of this VOX_SAMPLE_MS window
@@ -66,7 +67,7 @@ static void vox_post(bool press)
     ui_event_t ev = {.type = press ? UI_EVENT_KEY_PRESS : UI_EVENT_KEY_RELEASE, .key = UI_KEY_PTT,
                      .what = UI_KEY_FROM_VOX};
 
-    ui_post(&ev);
+    vox_release_due = !ui_post(&ev) && !press;
 }
 
 // After the channel is set, or the VOX level changed: on or off
@@ -153,6 +154,13 @@ void radio_vox_key(bool ptt_held)
 // off as the channel and the menu say, and its check
 void vox_pass(void)
 {
+    // a refused release ends the transmission late rather than never; the PTT held: its own release ends it
+    if (vox_release_due) {
+        vox_release_due = false;
+        if (!vox_ptt) {
+            vox_post(false);
+        }
+    }
     if (!rs.is_transmitting && (rs.speaker_open || rs.audio_needs_amp)) {
         vox_heard = vox_on; // flash code waits: the quiet wait while heard (vox_check() starts it again)
     } else {

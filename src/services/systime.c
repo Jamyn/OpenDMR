@@ -30,7 +30,7 @@
  * OpenDMR: the 1 ms timer (timer block 1, vector 34, "TIMER2" of the main firmware), the power switch check
  * (power.c), the rotary encoder (rotary.c), the battery sample each second (battery.c) and the monitor.
  *
- * The monitor: when the FreeRTOS tick or the main task stops for 2 s, this interrupt answers the cable requests
+ * The monitor: when the FreeRTOS tick or the main task stops for 2 s, this interrupt answers the cable's "mem" requests
  * itself (cable_link_handle_pending()) and records what it interrupted, so a stalled radio can still be read with dm32dbg.py.
  *
  * The watchdog (from systime_watchdog_start(), at the end of the start): fed here while the tick and the main task run.
@@ -57,6 +57,8 @@
 #define SYSTIME_WATCHDOG_STALL_MS 5000  // a stall this long: the watchdog no longer fed
 #define SYSTIME_WATCHDOG_MS       3000  // the watchdog's timeout: the reset 8 s into a stall
 #define SYSTIME_RESET_MAGIC       0x57444F47u // "WDOG"
+#define SYSTIME_RESTART_MAGIC     0x52535452u // "RSTR"
+#define SYSTIME_COUNT_MAGIC       0x434E5452u // "CNTR"
 
 volatile uint32_t systime_ms = 0;
 volatile uint32_t systime_app_passes = 0;
@@ -73,10 +75,12 @@ volatile uint32_t systime_monitor_last[5];
 // systime_watchdog_resets: the resets of ours since the power on (kept through them as well)
 #define SYSTIME_RECORD_WORDS 7
 static volatile uint32_t reset_record[SYSTIME_RECORD_WORDS] __attribute__((section(".noinit")));
-static volatile uint32_t reset_count[2] __attribute__((section(".noinit"))); // the count, ~the count
+static volatile uint32_t reset_count[3] __attribute__((section(".noinit"))); // magic, the count, ~the count
 volatile uint32_t systime_last_reset[SYSTIME_RECORD_WORDS];
 volatile uint32_t systime_watchdog_resets = 0;
 volatile uint32_t systime_watchdog_hold = 0; // not 0: the watchdog fed whatever stalls
+static volatile uint32_t restart_mark __attribute__((section(".noinit"))); // systime_mark_restart()
+volatile uint8_t systime_start;
 static volatile bool watchdog_on = false;
 
 uint32_t RAM_CODE systime_get_ms(void)
@@ -167,6 +171,12 @@ void systime_record_exception(uint32_t number, uint32_t epc, uint32_t epsr, uint
     reset_record[0] = SYSTIME_RESET_MAGIC;
 }
 
+// Before a restart asked for (the cable's reboot, the CPS's restart): systime_start says so after it
+void systime_mark_restart(void)
+{
+    restart_mark = SYSTIME_RESTART_MAGIC;
+}
+
 // From now on a stall resets the radio (main(), the start done)
 void systime_watchdog_start(void)
 {
@@ -224,20 +234,27 @@ uint32_t RAM_CODE systime_get_us(void)
 void systime_init(void)
 {
     // The reset record: found when the last reset was the watchdog's after a stall or an exception (garbage after a
-    // power on, so both checked; a firmware with the record elsewhere finds garbage as well)
-    bool counted = (reset_count[1] == ~reset_count[0]);
+    // power on, so both checked). .noinit moves with .bss and an update restarts with the RAM kept: another image's
+    // words (a 0 next to ~0, a copy of systime_last_reset) are not taken without this image's count magic
+    bool counted = (reset_count[0] == SYSTIME_COUNT_MAGIC) && (reset_count[2] == ~reset_count[1]);
 
-    if ((reset_record[0] == SYSTIME_RESET_MAGIC) && (reset_record[6] == ~SYSTIME_RESET_MAGIC)) {
+    systime_start = !counted                                  ? SYSTIME_START_POWER_ON
+                    : (restart_mark == SYSTIME_RESTART_MAGIC) ? SYSTIME_START_SOFTWARE
+                                                              : SYSTIME_START_OTHER;
+    if (counted && (reset_record[0] == SYSTIME_RESET_MAGIC) && (reset_record[6] == ~SYSTIME_RESET_MAGIC)) {
         for (int i = 0; i < SYSTIME_RECORD_WORDS; i++) {
             systime_last_reset[i] = reset_record[i];
         }
-        systime_watchdog_resets = (counted ? reset_count[0] : 0) + 1;
+        systime_watchdog_resets = reset_count[1] + 1;
+        systime_start = (reset_record[1] & 0x100) ? SYSTIME_START_EXCEPTION : SYSTIME_START_STALL;
     } else {
-        systime_watchdog_resets = (counted ? reset_count[0] : 0);
+        systime_watchdog_resets = (counted ? reset_count[1] : 0);
     }
     reset_record[0] = 0;
-    reset_count[0] = systime_watchdog_resets;
-    reset_count[1] = ~systime_watchdog_resets;
+    restart_mark = 0;
+    reset_count[0] = SYSTIME_COUNT_MAGIC;
+    reset_count[1] = systime_watchdog_resets;
+    reset_count[2] = ~systime_watchdog_resets;
 
     irq_register(2, systime_isr); // vector 34
     TIMER_CONTROL(1) = 0x02;      // reload mode

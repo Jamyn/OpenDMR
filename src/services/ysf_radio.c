@@ -552,6 +552,11 @@ bool ysf_radio_send_dtmf(const uint8_t *code)
     if ((length == 0) || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
         return false;
     }
+    char name[9];
+    codeplug_get_radio_name(name);
+    if (!codeplug_name_is_callsign(name)) {
+        return false; // sent from the radio name: none to send from
+    }
     for (uint8_t i = 0; i < length; i++) {
         dtmf_seq[i] = (uint8_t)(code[i] & 0x0F);
     }

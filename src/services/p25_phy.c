@@ -459,6 +459,7 @@ void RAM_CODE p25_phy_rx_slot_isr(void)
 #define TX_BLOCK_DIBITS   (P25_PHY_BLOCK_BYTES * 4)
 #define TX_UNDERRUN_STOP  10
 #define TX_RF_SETUP_MS    30   // radio_phy_tx(): the set up and the PA ramp, then the modem
+#define TX_AT_MAX_US      200000 // p25_phy_tx_begin_at(): the furthest ahead (dmr_soft.c rmo_plan(): under 100 ms)
 #define LAYER2_STATUS_REG (volatile uint32_t *)(MODEM_REG_BASE + 0x041C)
 
 volatile uint32_t p25_phy_tx_state;
@@ -588,6 +589,9 @@ int p25_phy_tx_begin(bool low_power)
 int p25_phy_tx_begin_at(bool low_power, uint32_t at)
 {
     if (active || tx_active) {
+        return -1;
+    }
+    if (at && ((int32_t)(at - systime_get_us()) > TX_AT_MAX_US)) { // a clock gone wrong: not keyed to wait for it
         return -1;
     }
     p25_phy_txlog_n = 0;

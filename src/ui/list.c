@@ -403,7 +403,12 @@ static void leave(void)
 {
     ui_list_remember(list_id(list()), *ui_state());
     if (editing == list()) {
-        return; // covered (the PTT ...) with changes not confirmed: saved by OK only
+        if (!ui_removing()) {
+            return; // covered (the PTT ...) with changes not confirmed: saved by OK only
+        }
+        ui_list_settings_restore(); // taken off without OK (home from a screen over it): Cancel
+        editing = NULL;
+        changed_count = 0;
     }
     settings_save_if_changed();
     if (list()->leave) {

@@ -243,6 +243,19 @@ void codeplug_name_to_string(const char *name, char *out, int length); // 0xFF f
 uint32_t codeplug_bcd_to_int(uint32_t bcd);
 
 void codeplug_get_radio_name(char *out); // 9 chars
+
+// M17, YSF, D-STAR and APRS send the radio name as the station's callsign: one with no letter or digit (erased,
+// blank) is none, and they do not transmit
+static inline bool codeplug_name_is_callsign(const char *name)
+{
+    for (; *name; name++) {
+        char c = (char)(*name | 0x20);
+        if (((*name >= '0') && (*name <= '9')) || ((c >= 'a') && (c <= 'z'))) {
+            return true;
+        }
+    }
+    return false;
+}
 uint32_t codeplug_get_dmr_id(void);
 bool codeplug_set_dmr_id(uint32_t id);
 

@@ -46,6 +46,8 @@
 #include "menus.h"
 #include "key_settings.h"
 #include "dual_watch.h"
+#include "power.h"
+#include "input.h"
 #include "cli.h"
 
 /* ---- The state ---- */
@@ -333,11 +335,33 @@ static void run_knob(cli_args_t *args, cli_out_t *out)
 
 static void run_ptt(cli_args_t *args, cli_out_t *out)
 {
+    const char *word = (args->count == 1) ? args->word[0] : "";
+
+    // the input task's scan, as the PTT itself; "off" ends a "press" there too (its release then comes from the scan)
+    if ((strcmp(word, "press") == 0) || (strcmp(word, "release") == 0) ||
+        ((strcmp(word, "off") == 0) && input_cable_keys)) {
+        input_cable_keys = (word[0] == 'p') ? (1UL << UI_KEY_PTT) : 0;
+        cli_ok(out);
+        return;
+    }
     if ((args->count != 1) || ((strcmp(args->word[0], "on") != 0) && (strcmp(args->word[0], "off") != 0))) {
         cli_error(out, "args");
         return;
     }
     reply_posted(out, key_event(UI_KEY_PTT, (strcmp(args->word[0], "on") == 0) ? KIND_PRESS : KIND_RELEASE, 0));
+}
+
+// power off: the input task saves as at power off and goes dark (the knob is on: the power stays on). Refused while
+// transmitting; one that starts before the input task gets to it is ended there
+static void run_power_off(cli_args_t *args, cli_out_t *out)
+{
+    (void)args;
+    if (radio_is_transmitting()) {
+        cli_error(out, "refused");
+        return;
+    }
+    power_off_request();
+    cli_ok(out);
 }
 
 // The screen drawn again: a screenshot asks for a strip (framebuffer.h fb_capture_strip()), then this
@@ -762,8 +786,10 @@ const cli_command_t cli_ui_commands[] = {
     {"key", "", run_key},
     // knob STEPS: the knob turned (+ clockwise)
     {"knob", "", run_knob},
-    // ptt on|off: the PTT pressed or released
+    // ptt on|off: the PTT pressed or released; press|release: held, scanned by the input task (long, repeats)
     {"ptt", "", run_ptt},
+    // power off: saved as at power off, then dark as after the auto power off (the knob on: the power stays on)
+    {"power off", "", run_power_off},
     // set [vfo=A|B] KEY=VALUE ...: the VFO or the channel shown (vfo=: that VFO, whatever is shown), as the keys would (a VFO saved at power off, a channel's until
     // it is loaded again): rx= tx= (10 Hz) mode=FM|DMR|AM|USB|LSB|P25|NXDN|M17|YSF|D-STAR ts=1|2 power=0-10 (0: the master's) sql=0-21
     // bw=12.5|25 rx_tone= tx_tone=none|88.5|D023N|D023I; the mode's value: cc= (DMR) nac= (P25, hex) ran= (NXDN)

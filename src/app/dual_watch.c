@@ -80,6 +80,7 @@
 #include "tx_target.h"
 #include "dual_watch.h"
 #include "p25_radio.h"
+#include "nxdn_id.h"
 
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH (BIT_UNUSED_1)
 #define BIT_DW_TX_1       (1UL << 25) // the selected path: the first (neither, older settings: the first too)
@@ -129,6 +130,7 @@ typedef struct {
 } path_t;
 
 static path_t paths[2];
+static uint16_t nxdn_src; // our NXDN ID, read with the paths (nxdn_id_get() reads the flash; path_target(): each event)
 static int current = 0;
 static state_t state = STATE_WATCHING;
 static uint32_t state_ms;  // when the path was tuned, or the state started
@@ -272,7 +274,10 @@ static void load_path(int i)
         snprintf(p->name, sizeof(p->name), "VFO %c", (n == 1) ? 'B' : 'A');
     }
     p->talk_group = 9; // as the VFO screen when nothing is set
-    if ((p->channel.mode != CODEPLUG_MODE_DMR) && (p->channel.mode != CODEPLUG_MODE_P25)) {
+    if (p->channel.mode == CODEPLUG_MODE_NXDN) {
+        p->talk_group = 1; // NXDN: TG 1 when nothing is set (tx_target_apply())
+        nxdn_src = nxdn_id_get();
+    } else if ((p->channel.mode != CODEPLUG_MODE_DMR) && (p->channel.mode != CODEPLUG_MODE_P25)) {
         return;
     }
     if (home) {
@@ -310,7 +315,8 @@ static void load_paths(void)
     }
 }
 
-// A path's target for the radio: DMR its TX ID, P25 its NAC and talk group (trunk following's too); the selected one
+// A path's target for the radio: DMR its TX ID, P25 its NAC and talk group (trunk following's too), NXDN its RAN and
+// group or unit (16 bits, else TG 1), M17 its CAN, YSF its DG-ID, D-STAR its route; the selected one
 // the home screen's, set when its channel is asked (tx_target_apply(): also when the other path is on the radio, so
 // it is set again after each event, radio_channel())
 static void path_target(int i)
@@ -322,6 +328,18 @@ static void path_target(int i)
         dmr_set_tx_id(paths[i].talk_group);
     } else if (paths[i].channel.mode == CODEPLUG_MODE_P25) {
         p25_radio_set_target(codeplug_p25_nac(&paths[i].channel), (uint16_t)paths[i].talk_group);
+    } else if (paths[i].channel.mode == CODEPLUG_MODE_NXDN) {
+        uint32_t id = paths[i].talk_group & CODEPLUG_CONTACT_ID_MAX;
+        bool fits = (id != 0) && (id <= 0xFFFF);
+
+        nxdn_radio_set_target(codeplug_nxdn_ran(&paths[i].channel), nxdn_src, fits ? (uint16_t)id : 1,
+                              fits && ((paths[i].talk_group >> 24) == TX_TARGET_PC_FLAG));
+    } else if (paths[i].channel.mode == CODEPLUG_MODE_M17) {
+        m17_radio_set_can(codeplug_m17_can(&paths[i].channel));
+    } else if (paths[i].channel.mode == CODEPLUG_MODE_YSF) {
+        ysf_radio_set_dgid(codeplug_ysf_dgid(&paths[i].channel));
+    } else if (paths[i].channel.mode == CODEPLUG_MODE_DSTAR) {
+        dstar_radio_set_channel(codeplug_dstar_via_repeater(&paths[i].channel));
     }
 }
 

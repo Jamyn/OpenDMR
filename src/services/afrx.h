@@ -71,8 +71,10 @@ void afrx_ptt(bool on);
 bool afrx_ptt_held(void);        // for transmit(): go on while true
 bool afrx_transmitting(void);    // the PTT held or the transmission still ending
 void afrx_data(void);            // the receiver's data() to run in the task (as a transmission: the recording off)
-// For the receiver (its task): the time (systime_get_us()) a sample ended, at: its index since rx_init(), Q4; false:
-// not known yet (a few halves needed). Within some us with precise_clock, else late by up to 4 ms (afrx.c)
+// For the receiver (its task): the time (systime_get_us()) a sample ended, at: its index since rx_init(), Q4, its low
+// 32 bits (they wrap every 9.32 h), within 4.6 h either side of the newest sample; false: not known yet (a few halves
+// needed).
+// Within some us with precise_clock, else late by up to 4 ms (afrx.c)
 bool afrx_sample_us(uint32_t at, uint32_t *us);
 
 // For the transmit() of the receivers that send 4FSK through the physical layer's FIFO (NXDN, M17): the mic on, the

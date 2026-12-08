@@ -508,7 +508,7 @@ static void embeddedDataBuffersInt(void)
 
 static bool embeddedDataAddData(const uint8_t *data, uint8_t lcss)
 {
-	bool rawData[36];
+	bool rawData[40]; // the 5 octets' bits (the signalling's 32 from rawData[4])
 
 	for (int i = 0; i < 5; i++)
 	{
@@ -748,7 +748,7 @@ static void BPTCdecode(const uint8_t *inputData, uint8_t *outputData)
 	BPTCRaw[98] = tmpArray[6];
 	BPTCRaw[99] = tmpArray[7];
 
-	for (int i = 0; i < 13; i++)
+	for (int i = 0; i < 12; i++) // bits 100-195: octets 21-32, the burst's last
 	{
 		byteToBooleanBitsArray(inputData[i + 21], BPTCRaw + (100 + (i << 3)));
 	}

@@ -14,6 +14,7 @@ CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 OBJDUMP := $(CROSS)objdump
 READELF := $(CROSS)readelf
+NM      := $(CROSS)nm
 SIZE    := $(CROSS)size
 
 BUILD   := build
@@ -128,13 +129,19 @@ check-formats:
 	@if grep -nE '$(FLOAT_FORMAT)' $(foreach d,$(SRCDIRS) $(VOCODER) $(P25CORE)/p25 $(P25CORE)/imbe,$(wildcard $(d)/*.c $(d)/*.h)); then \
 	  echo "  ERROR: a float conversion above: the firmware's printf has none (LDFLAGS, sniprintf)"; exit 1; fi
 
+# No heap: hal/newlib.c's allocator always fails, so a firmware object that calls one gets NULL on the radio
+HEAP_CALLS := malloc|calloc|realloc|free|strdup|strndup|_sbrk|_sbrk_r|_malloc_r|_calloc_r|_realloc_r|_free_r
+check-alloc: $(OBJS)
+	@if $(NM) -A -u $(OBJS) | grep -E ' U ($(HEAP_CALLS))$$'; then \
+	  echo "  ERROR: a heap call above: the firmware has no heap (hal/newlib.c), use a static buffer"; exit 1; fi
+
 $(BUILD)/services/timezone_data.o: services/timezone-data/tzdb.bin
 
 $(TARGET).elf: $(OBJS) ckcpu.ld
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
 
 # Nothing to flash is made before the check passes
-$(TARGET).bin: $(TARGET).elf check-cpu check-formats
+$(TARGET).bin: $(TARGET).elf check-cpu check-formats check-alloc
 	$(OBJCOPY) -O binary $< $@
 
 # 256-byte header as the OpenDM32 releases: "BFUV32-V2", 0xFF padding, "END" at 0xFD (the loader skips it)
@@ -199,5 +206,5 @@ clean:
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all clean check-cpu check-formats check-configs FORCE
+.PHONY: all clean check-cpu check-formats check-alloc check-configs FORCE
 FORCE:

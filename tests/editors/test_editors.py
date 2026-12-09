@@ -59,6 +59,9 @@ CHANNEL_DETAILS_BUGS = (
     fault('cd_deleted_contact', 'channel_details.c format_item(): a channel contact whose slot was deleted shows an '
                                 'empty value, not its number (codeplug_get_contact() reads a free slot as a contact)',
           'a deleted contact: its number: is "", expected "3"'),
+    fault('cd_ssb_step', 'channel_details.c: in USB / LSB the Step row shows and changes the VFO step, but those modes '
+                         'tune 100 Hz a click whatever it is (vfo_screen.c step_of(), #471)',
+          'USB: the step shown', 'USB: RIGHT keeps the step', 'LSB: the step shown', 'LSB: RIGHT keeps the step', 'FM: the step again', 'FM: RIGHT steps'),
 )
 
 

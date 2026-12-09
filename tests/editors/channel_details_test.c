@@ -2,12 +2,14 @@
 // screen edited row by row; the menu key saves into the codeplug and goes home, the back key leaves without saving.
 // The fixture's channel 2 is DMR (439.1 / 430.1 MHz, CC 1, power 3, TOT 4), channel 1 FM simplex, channel 3 FM.
 #include <stddef.h>
+#include <stdio.h>
 
 #include "harness.h"
 #include "channel_details.h"
 #include "tones.h"
 #include "widgets.h"
 #include "list_screen.h"
+#include "vfo_screen.h"
 
 // The rows, in the screen's order (channel_details.c ITEM_x). go() counts key taps by them, so when upstream adds,
 // removes or moves a row, update this: open_channel() says so if the count differs, cd_row_order names the row
@@ -352,6 +354,38 @@ static void step_limits(void)
     check_str("step stops at 50 kHz", value(text(TEXT_STEPFREQ)), "50.00kHz");
     save_only("step", 1, OFF(vfo_flag5), 1);
     check_int("step 7 in the high nibble", stored(1).vfo_flag5 >> 4, 7);
+}
+
+// USB and LSB tune 100 Hz a click whatever the step (vfo_screen.c step_of()): the row shows that, and LEFT / RIGHT
+// leave the step the other modes use (#471)
+static void ssb_step(void)
+{
+    int saved = stored(1).vfo_flag5 >> 4;
+    char saved_text[16];
+
+    snprintf(saved_text, sizeof(saved_text), "%u.%02ukHz", vfo_screen_steps[saved] / 100, vfo_screen_steps[saved] % 100);
+    open_channel(1);
+    go(MODE);
+    right(2); // FM, AM, USB
+    check_str("mode USB", value(text(TEXT_MODE)), "USB");
+    go(STEP);
+    check_str("USB: the step shown", value(text(TEXT_STEPFREQ)), "0.10kHz");
+    right(2);
+    check_int("USB: RIGHT keeps the step", home_channel_edit()->vfo_flag5 >> 4, saved);
+    go(MODE);
+    right(1);
+    check_str("mode LSB", value(text(TEXT_MODE)), "LSB");
+    go(STEP);
+    check_str("LSB: the step shown", value(text(TEXT_STEPFREQ)), "0.10kHz");
+    right(2);
+    check_int("LSB: RIGHT keeps the step", home_channel_edit()->vfo_flag5 >> 4, saved);
+    go(MODE);
+    left(3); // LSB, USB, AM, FM
+    check_str("mode FM", value(text(TEXT_MODE)), "FM");
+    go(STEP);
+    check_str("FM: the step again", value(text(TEXT_STEPFREQ)), saved_text);
+    right(1);
+    check_int("FM: RIGHT steps", home_channel_edit()->vfo_flag5 >> 4, saved + 1);
 }
 
 /* ---- the channel DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval, encrypt (codeplug.h) ---- */
@@ -847,6 +881,7 @@ const scenario_t channel_details_scenarios[] = {
     {"cd_power", power_limits},
     {"cd_tot", tot_limits},
     {"cd_step", step_limits},
+    {"cd_ssb_step", ssb_step},
     {"cd_dmr_id", dmr_id_round_trip},
     {"cd_dmr_id_limits", dmr_id_limits},
     {"cd_frequencies", frequencies},

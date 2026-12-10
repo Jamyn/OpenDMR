@@ -19,6 +19,7 @@
 #include "list_screen.h"
 #include "security.h"
 #include "sound.h"
+#include "ssb_tx.h"
 
 #define SETTINGS_SECTOR  0x6000U
 #define SETTINGS_ADDRESS (SETTINGS_SECTOR + 0x4B) // settings.c's

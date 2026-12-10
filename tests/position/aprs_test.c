@@ -1835,6 +1835,194 @@ static void smart(void)
     CHECK(sounds == 0, "smart: %d sounds", sounds);
 }
 
+/* Smart beaconing with values outside the APRS options' ranges (va3bpf/OpenDMR#497, fixed by #500): a new radio's
+   settings are all 0, and with only the mode set to Smart the slow rate of 0 beaconed one transmission after another,
+   kept over a power cycle. Since #500 aprs.c uses each value within the options' ranges, a value of 0 as the range's
+   minimum. The ranges: the PR gives slow rate at least 1 min and fast rate at least 10 s; the others are the limits
+   the options screen offered before #500 (no document gives them; now in aprs.h): slow rate 1 - 100 min, fast rate 10 - 180 s, low speed 2 - 30 km/h,
+   high speed 2 - 90 km/h, turn angle 5 - 90 degrees, turn slope 1 - 255 (x 10 degrees / mph), turn time 5 - 180 s. */
+
+// The PR's own test: Smart, every other field 0, the configuration's position: one beacon at once, the next at 60 s
+// (#500: "one at 0 s, the next at 60 s"; 0.12.3 sent them back to back)
+static void smart_zero(void)
+{
+    codeplug_aprs_config_t c = new_config("ZERO");
+    uint32_t last;
+    uint32_t first_gap = 0;
+    uint32_t shortest = UINT32_MAX;
+    int sent = 0;
+
+    setup();
+    config_position(&c, LAT, LON);
+    put_config(1, &c);
+    beaconing(MODE_SMART, 0x02, 0); // the position: the channel's configuration
+    tick();
+    CHECK(frames == 1, "smart all 0, at once: %d beacons, expected 1", frames);
+    last = frame_time;
+    finish(RADIO_SENT, RADIO_SENT);
+    for (int t = 0; t < 1250; t++) { // 125 s
+        int before = frames;
+
+        advance(100);
+        tick();
+        if (frames != before) {
+            uint32_t gap = frame_time - last;
+
+            if (sent++ == 0) {
+                first_gap = gap;
+            }
+            shortest = (gap < shortest) ? gap : shortest;
+            last = frame_time;
+            advance(100);
+            finish(RADIO_SENT, RADIO_SENT);
+        }
+    }
+    CHECK(first_gap >= 60000 && first_gap <= 61500, "smart all 0, the next beacon: %u ms after the first, expected "
+          "60 s (the slow rate at its 1 min)", (unsigned)first_gap);
+    CHECK(shortest >= 60000, "smart all 0, beacons apart: %u ms the shortest gap, expected at least 60 s",
+          (unsigned)shortest);
+    CHECK(sent == 2, "smart all 0, in 125 s: %d more beacons, expected 2 (60 s and 120 s)", sent);
+}
+
+// The GPS at (lat_u, lon_u) in 1E-4 degrees, moved (dlat, dlon) each every_s seconds (0: not moved) at kmh: one check
+// a second, ticks of 100 ms, until a beacon (at most max_s seconds). The time since the last beacon; 0: none.
+static int32_t lat_u = 455000;
+static int32_t lon_u = -735000;
+static uint32_t last_beacon;
+
+static uint32_t walk(int dlat, int dlon, int every_s, double kmh, int max_s)
+{
+    gps.speed_ckn = (uint32_t)llround(kmh / 1.852 * 100);
+    for (int s = 0; s < max_s; s++) {
+        if (every_s && ((s % every_s) == 0)) {
+            lat_u += dlat;
+            lon_u += dlon;
+        }
+        gps.latitude = lat_u;
+        gps.longitude = lon_u;
+        for (int t = 0; t < 10; t++) {
+            int before = frames;
+
+            advance(100);
+            tick();
+            if (frames != before) {
+                uint32_t gap = frame_time - last_beacon;
+
+                last_beacon = frame_time;
+                advance(100);
+                finish(RADIO_SENT, RADIO_SENT);
+                return gap;
+            }
+        }
+    }
+    return 0;
+}
+
+// Smart beaconing from the start (the mode off, then Smart): the GPS still at kmh, the first beacon at once
+static void smart_begin(int low_kmh, int high_kmh, int slow_min, int fast_s, int angle, int slope, int turn_s,
+                        double kmh)
+{
+    beaconing(MODE_OFF, ST_GPS, 0);
+    tick();
+    smart_settings(low_kmh, high_kmh, slow_min, fast_s, angle, slope, turn_s);
+    beaconing(MODE_SMART, ST_GPS, 0);
+    CHECK(walk(0, 0, 0, kmh, 3) != 0, "smart begin: no beacon at the first fix");
+}
+
+static void smart_gps(void)
+{
+    codeplug_aprs_config_t c = new_config("SMART");
+
+    setup();
+    put_config(1, &c);
+    settings.gps = GPS_MODE_ON;
+    memset(&gps, 0, sizeof(gps));
+    gps.fix = gps.has_position = gps.has_speed = true;
+}
+
+static void expect_gap(const char *what, uint32_t gap, uint32_t from_ms, uint32_t to_ms)
+{
+    CHECK(gap >= from_ms && gap <= to_ms, "%s: beacon %u ms after the last, expected %u - %u ms", what, (unsigned)gap,
+          (unsigned)from_ms, (unsigned)to_ms);
+}
+
+// The rates and speeds: the GPS still (no distance, no turn), its speed alone. The other fields within their ranges:
+// low 5 km/h, high 60 km/h, slow 10 min, fast 60 s, turn 20 degrees + 240 / mph, 10 s.
+// A high speed of 0 is left out: used as 2 km/h it is under every low speed (2 at least), as 0 was, the fast rate
+// above the low speed either way. A turn slope cannot be past its maximum: 255 is the most its 8 bits hold.
+static void smart_rates_clamped(void)
+{
+    smart_gps();
+
+    smart_begin(5, 60, 0, 60, 20, 24, 10, 0);
+    expect_gap("slow rate 0, stopped", walk(0, 0, 0, 0, 120), 60000, 61500); // 1 min
+
+    smart_begin(5, 60, 127, 60, 20, 24, 10, 0);
+    expect_gap("slow rate 127, stopped", walk(0, 0, 0, 0, 7700), 6000000, 6001500); // 100 min
+
+    smart_begin(5, 60, 10, 0, 20, 24, 10, 100);
+    expect_gap("fast rate 0, at 100 km/h", walk(0, 0, 0, 100, 120), 10000, 11500); // 10 s
+
+    smart_begin(5, 60, 10, 255, 20, 24, 10, 100);
+    expect_gap("fast rate 255, at 100 km/h", walk(0, 0, 0, 100, 400), 180000, 181500); // 180 s
+
+    // Low speed 0 used as 2 km/h: 1.5 km/h is under it, the slow rate (as 0, anything above it was faster)
+    smart_begin(0, 60, 10, 60, 20, 24, 10, 1.5);
+    expect_gap("low speed 0, at 1.5 km/h", walk(0, 0, 0, 1.5, 700), 600000, 601500);
+
+    // Low speed 31 used as 30 km/h: 30.8 km/h is above it and under the high speed (32): between the two rates
+    smart_begin(31, 32, 10, 60, 20, 24, 10, 30.8);
+    uint32_t gap = walk(0, 0, 0, 30.8, 700);
+    CHECK(gap > 61500 && gap < 598000, "low speed 31, at 30.8 km/h: beacon %u ms after the last, expected between the "
+          "fast (60 s) and the slow rate (600 s)", (unsigned)gap);
+
+    // High speed 127 used as 90 km/h: 100 km/h is above it, the fast rate
+    smart_begin(5, 127, 10, 60, 20, 24, 10, 100);
+    expect_gap("high speed 127, at 100 km/h", walk(0, 0, 0, 100, 400), 60000, 61500);
+}
+
+// Heading north from a beacon: east until a beacon, then north until one (a 90 degree turn, or the rate)
+static void head_north(double kmh, int every_s)
+{
+    CHECK(walk(0, 1, every_s, kmh, 800) != 0, "head north: no beacon heading east");
+    CHECK(walk(1, 0, every_s, kmh, 800) != 0, "head north: no beacon heading north");
+}
+
+// The turns: moving, a beacon heading north, then the course turned. Steps of whole 1E-4 degrees, so the course is
+// the same every check. The rates kept long (fast 180 s, slow 10 min) so that only a corner beacons within a minute.
+static void smart_turns_clamped(void)
+{
+    smart_gps();
+
+    // Turn angle 0 used as 5 degrees: a 4 degree turn (10 north, 1 east) at 40 km/h with slope 1 (0.4 degrees more)
+    smart_begin(5, 60, 10, 180, 0, 1, 10, 40);
+    head_north(40, 1);
+    CHECK(walk(10, 1, 3, 40, 60) == 0, "turn angle 0, a 4 degree turn: beaconed within 60 s (threshold 5 degrees)");
+
+    // Turn angle 127 used as 90 degrees: a 110 degree turn (1 south, 4 east) beacons after the turn time (10 s);
+    // 127 would have been capped at 120 degrees, and no corner
+    smart_begin(5, 60, 10, 180, 127, 1, 10, 40);
+    head_north(40, 1);
+    expect_gap("turn angle 127, a 110 degree turn", walk(-1, 4, 1, 40, 60), 10000, 13000);
+
+    // Turn slope 0 used as 1: at 2 km/h (1.24 mph) 1 adds 8 degrees to the turn angle (5): an 8 degree turn (5 north,
+    // 1 east) under it; 0 added nothing
+    smart_begin(5, 60, 10, 180, 5, 0, 10, 2);
+    head_north(2, 1);
+    CHECK(walk(5, 1, 3, 2, 60) == 0, "turn slope 0, an 8 degree turn at 2 km/h: beaconed within 60 s (threshold 13 "
+          "degrees)");
+
+    // Turn time 0 used as 5 s: a 90 degree turn just after a beacon waits 5 s
+    smart_begin(5, 60, 10, 180, 20, 24, 0, 28);
+    head_north(28, 1);
+    expect_gap("turn time 0, a 90 degree turn", walk(0, 1, 1, 28, 60), 5000, 6500);
+
+    // Turn time 255 used as 180 s: a 90 degree turn at 14 km/h, under the low speed (30): the slow rate (10 min) apart
+    smart_begin(30, 60, 10, 180, 20, 24, 255, 14);
+    head_north(14, 2);
+    expect_gap("turn time 255, a 90 degree turn", walk(0, 1, 2, 14, 400), 180000, 181500);
+}
+
 // The satellite screen: the configuration named as the satellite (case blind, trailing spaces), its path, on the
 // channel's frequency; the channel's configuration back afterwards
 static void satellite(void)
@@ -1951,6 +2139,9 @@ static const struct {
     {"auto_retry", auto_retry},
     {"ptt", ptt},
     {"smart", smart},
+    {"smart_zero", smart_zero},
+    {"smart_rates_clamped", smart_rates_clamped},
+    {"smart_turns_clamped", smart_turns_clamped},
     {"satellite", satellite},
 };
 

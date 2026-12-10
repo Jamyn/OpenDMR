@@ -866,6 +866,101 @@ static void aprs_fields(void)
     check_int("send now: a beacon asked for", fake_aprs_sends, 1);
 }
 
+/* The smart beaconing values outside the options' ranges (va3bpf/OpenDMR#497, fixed by #500): a new radio's settings
+   are all 0. Since #500 the options show a value within its range, 0 as the minimum (as aprs.c uses it), and LEFT /
+   RIGHT change it from what is shown. The ranges: the PR gives slow rate at least 1 min and fast rate at least 10 s;
+   the others are the limits the options screen offered before #500 (no document gives them; now in aprs.h): slow 1 - 100 min, fast 10 - 180 s, low speed
+   2 - 30 km/h, high speed 2 - 90 km/h, turn angle 5 - 90 degrees, turn slope 1 - 255 (shown x 10), turn time
+   5 - 180 s. Past the maximum: the largest value each field's bits hold; the turn slope's 8 bits hold no more than 255. */
+static const struct {
+    text_id_t label;
+    int field;         // A_*
+    int part, shift, bits; // where aprs_decode() reads it
+    int min, max;
+    int scale;         // shown as value x scale
+    const char *unit;
+} smart_rows[] = {
+    {TEXT_APRS_SLOW_RATE, A_SLOW, 1, 14, 7, 1, 100, 1, "min"},
+    {TEXT_APRS_FAST_RATE, A_FAST, 0, 16, 8, 10, 180, 1, "s"},
+    {TEXT_APRS_LOW_SPEED, A_LOW, 0, 24, 5, 2, 30, 1, "km/h"},
+    {TEXT_APRS_HIGH_SPEED, A_HIGH, 1, 7, 7, 2, 90, 1, "km/h"},
+    {TEXT_APRS_TURN_ANGLE, A_ANGLE, 1, 0, 7, 5, 90, 1, "\xC2\xB0"},
+    {TEXT_APRS_TURN_SLOPE, A_SLOPE, 0, 8, 8, 1, 255, 10, "\xC2\xB0/v"},
+    {TEXT_APRS_TURN_TIME, A_TURN_TIME, 0, 0, 8, 5, 180, 1, "s"},
+};
+
+static void smart_put(size_t i, unsigned v)
+{
+    uint32_t *word = &settings.aprs_beaconing_settings_part1[smart_rows[i].part];
+    uint32_t mask = ((1u << smart_rows[i].bits) - 1u) << smart_rows[i].shift;
+
+    *word = (*word & ~mask) | ((v << smart_rows[i].shift) & mask);
+}
+
+static long smart_stored(size_t i)
+{
+    long f[A_N];
+
+    aprs_decode(f);
+    return f[smart_rows[i].field];
+}
+
+static const char *smart_shown(size_t i, int v)
+{
+    static char s[24];
+
+    snprintf(s, sizeof(s), "%d%s", v * smart_rows[i].scale, smart_rows[i].unit);
+    return s;
+}
+
+// A row's value after a key: shown and stored as want
+static bool smart_is(size_t i, int want)
+{
+    return (strcmp(value(), smart_shown(i, want)) == 0) && (smart_stored(i) == want);
+}
+
+static void aprs_smart_ranges(void)
+{
+    fixture();
+    settings.aprs_beaconing_settings_part1[0] = 4u << 29; // Smart, every smart beaconing value 0 (a new radio)
+    settings.aprs_beaconing_settings_part1[1] = 0;
+    open_list(&aprs_options);
+    for (size_t i = 0; i < sizeof(smart_rows) / sizeof(smart_rows[0]); i++) {
+        const char *name = text(smart_rows[i].label);
+        int max_stored = (1 << smart_rows[i].bits) - 1;
+        char what[96];
+        bool shown;
+
+        if (!go(smart_rows[i].label)) {
+            continue;
+        }
+        // 0: shown as the minimum; LEFT keeps the minimum, RIGHT the one after it
+        smart_put(i, 0);
+        shown = strcmp(value(), smart_shown(i, smart_rows[i].min)) == 0;
+        tap(UI_KEY_LEFT);
+        snprintf(what, sizeof(what), "%s at 0: shown %s, LEFT keeps it", name, smart_shown(i, smart_rows[i].min));
+        check(what, shown && smart_is(i, smart_rows[i].min));
+        smart_put(i, 0);
+        tap(UI_KEY_RIGHT);
+        snprintf(what, sizeof(what), "%s at 0: RIGHT %s", name, smart_shown(i, smart_rows[i].min + 1));
+        check(what, smart_is(i, smart_rows[i].min + 1));
+        if (max_stored <= smart_rows[i].max) {
+            continue;
+        }
+        // past the maximum: shown as the maximum; RIGHT keeps the maximum, LEFT the one before it
+        smart_put(i, (unsigned)max_stored);
+        shown = strcmp(value(), smart_shown(i, smart_rows[i].max)) == 0;
+        tap(UI_KEY_RIGHT);
+        snprintf(what, sizeof(what), "%s at %d: shown %s, RIGHT keeps it", name, max_stored,
+                 smart_shown(i, smart_rows[i].max));
+        check(what, shown && smart_is(i, smart_rows[i].max));
+        smart_put(i, (unsigned)max_stored);
+        tap(UI_KEY_LEFT);
+        snprintf(what, sizeof(what), "%s at %d: LEFT %s", name, max_stored, smart_shown(i, smart_rows[i].max - 1));
+        check(what, smart_is(i, smart_rows[i].max - 1));
+    }
+}
+
 // LEFT on "Send via" at AFSK, the first choice: stays at AFSK
 static void aprs_via_left(void)
 {
@@ -1065,6 +1160,7 @@ const scenario_t options_scenarios[] = {
     {"op_power_to_all", power_to_all},
     {"op_aprs_fields", aprs_fields},
     {"op_aprs_via_left", aprs_via_left},
+    {"op_aprs_smart_ranges", aprs_smart_ranges},
     {"op_display", display},
     {"op_ranges", ranges},
     {"op_main_menu_keys", main_menu_keys},

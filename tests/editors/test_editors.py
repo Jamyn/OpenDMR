@@ -114,7 +114,8 @@ def test_contacts(check_c, scenario):
 
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_timeout_beep', 'op_rx_agc', 'op_rx_beep', 'op_vox', 'op_prompt',
            'op_tx_tones', 'op_cancel_ok', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps', 'op_radio',
-           'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges', 'op_main_menu_keys', 'op_quick_ids')
+           'op_power_to_all', 'op_aprs_fields', 'op_aprs_smart_ranges', 'op_display', 'op_ranges', 'op_main_menu_keys',
+           'op_quick_ids')
 OPTIONS_BUGS = (
     fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '

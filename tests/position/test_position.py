@@ -22,6 +22,7 @@ APRS_SCENARIOS = (
     'dmr_report', 'ysf_burst', 'ysf_via', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
     'first_course',
     'minutes_round_up',  # 45 00.996' sent as 4500.100N, 9 characters (fixed by #379)
+    'smart_zero', 'smart_rates_clamped', 'smart_turns_clamped',  # smart beaconing values within the ranges (#497, #500)
 )
 APRS_FAULTS = (
     fault('beacon_after_channel_change', "aprs.c: a manual beacon in the tick that reset() the beaconing (channel or "

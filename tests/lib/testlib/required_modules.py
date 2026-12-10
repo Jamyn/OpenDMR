@@ -95,6 +95,8 @@ REQUIRED = {
     'tests/tx_core/test_dmr_l2_more.py':
         'DMR EMB, slot type and TACT error limits, burst layout, embedded LC, CRC masks, BPTC/RS limits',
     'tests/tx_core/test_mdc1200.py': 'the MDC1200 PTT ID packet a receiver can decode: sync, interleave, code, CRC',
+    'tests/trx/test_trx_fd68xx.py':
+        'the FD68xx drivers: the AFC off in FM, AM and SSB, on at 550 Hz in the digital modes (#491)',
     'tests/radio_rx/test_radio_rx.py':
         "the radio task's receive side: squelch and hysteresis, CTCSS/DCS, channel set up per mode, "
         "PTT through the task",

@@ -90,7 +90,9 @@ Also: SK2 + menu key opens the channel details directly; SK2 + a digit is a quic
 
 - **Status bar** (top, on the theme's band): the time and unread messages (an envelope and how many) on the left;
   the scan icon, the keypad lock, the GPS pin (when the GPS is on: dim while it searches, lit with a fix) and the
-  battery with its percentage on the right. The whole bar turns green while receiving and red while transmitting, nothing else moves.
+  battery with its percentage on the right (the percentage left out only when that alone makes room for a screen's own
+  status, e.g. the GPS screen's "No fix"). The whole bar turns green while receiving and red while transmitting,
+  nothing else moves.
   The signal is on each screen's own S meter.
 - **Main area**: frequencies and channels on cards. On the channel screen the zone and position, the channel name
   (large, on a card), the receive and transmit frequencies (cards with a green / red edge on the left, larger when

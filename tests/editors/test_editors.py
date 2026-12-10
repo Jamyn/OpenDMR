@@ -48,7 +48,9 @@ EDITORS = CProgram(
     # unused parameters: channel_details.c change() and quick_menu.c row_empty() keep theirs;
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
     # aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned macros
-    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-Wno-sign-compare', '-Wno-type-limits'),
+    # aprs_options.c (#500): the fields without a range (FIELD_MODE, FIELD_STATE ...) leave min and max out
+    flags=('-Wno-unused-parameter', '-Wno-asm-operand-widths', '-Wno-sign-compare', '-Wno-type-limits',
+           '-Wno-missing-field-initializers'),
 )
 
 CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_ok_unchanged', 'cd_colour_code', 'cd_squelch',

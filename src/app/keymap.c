@@ -85,6 +85,7 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     // no keys: older stored keymaps have none in its slot already (keymap_defaults()), so no new version
     [KEYMAP_MONITOR] = {TEXT_KEY_MONITOR, BOTH, false, NO_KEY},
     [KEYMAP_MONITOR_HOLD] = {TEXT_KEY_MONITOR_HOLD, BOTH, false, NO_KEY},
+    [KEYMAP_P25_HOLD] = {TEXT_KEY_P25_HOLD, BOTH, false, NO_KEY}, // no keys either: no new version (as the monitor)
 };
 
 static struct {

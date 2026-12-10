@@ -52,8 +52,15 @@ bool dstar_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 uint8_t radio_scan_peak(uint16_t *count) { *count = 0; return 0; }
 
 // The P25 talk group followed (p25_radio.c) and the beep a key chose (ui.c): recorded
-static uint16_t followed_tg, dropped_tg;
+static uint16_t followed_tg, dropped_tg, held_tg;
+static int holds; // p25_radio_hold() calls
 uint16_t p25_radio_followed_group(void) { return followed_tg; }
+void p25_radio_hold(uint16_t tg)
+{
+    held_tg = tg;
+    holds++;
+}
+uint16_t p25_radio_held_group(void) { return held_tg; }
 void p25_radio_drop_group(uint16_t tg) { dropped_tg = tg; }
 const int16_t SOUND_KEY[] = {1, 0};
 const int16_t SOUND_ACK[] = {2, 0};

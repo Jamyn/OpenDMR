@@ -61,11 +61,12 @@ volatile bool isReceiving = false; // capturing the mic
 uint8_t *currentWaveBuffer;        // the codec's input or output (codec_interface.c)
 
 // The receive AGC (sound.c soundRefillData()): the gain makes the average peak of the samples the default one, times
-// the setting's factor, at most 32; the average of the peaks over 100 buffers, of the buffers louder than a kerchunk
+// the setting's factor, at most 32; the average of the peaks over AGC_WINDOW buffers, of the buffers louder than a kerchunk
 #define AGC_DEFAULT_PEAK  2000
-#define AGC_WINDOW        100
+#define AGC_WINDOW        30 // 0.3 s (was 100, 1 s: too slow to follow a new talker)
 #define AGC_KERCHUNK      200
-#define AGC_EVERY         16  // buffers between two gain updates
+#define AGC_EVERY         4     // buffers between two gain updates (40 ms, was 16)
+#define AGC_CLIP          30000 // the attack, a buffer whose peak the gain would take past it gets less at once
 #define AGC_GAIN_MAX      32
 #define AGC_GAIN_ONE      256 // the gain in 1 / 256
 #define AGC_SETTINGS      8
@@ -177,6 +178,16 @@ static bool RAM_CODE refill(void)
         }
     }
     buffer = audioAndHotspotDataBuffer.wavbuffer[wavbuffer_read_idx];
+    if (agc != 0) { // the attack, before the buffer is played
+        int32_t top = 0;
+        for (int i = 0; i < WAV_BUFFER_SIZE; i += 2) {
+            int32_t s = (int16_t)(buffer[i] | (buffer[i + 1] << 8));
+            top = (s < 0) ? ((-s > top) ? -s : top) : ((s > top) ? s : top);
+        }
+        if ((top > 0) && (((top * agc_gain) / AGC_GAIN_ONE) > AGC_CLIP)) {
+            agc_gain = (AGC_CLIP * AGC_GAIN_ONE) / top;
+        }
+    }
     for (int i = 0; i < WAV_BUFFER_SIZE; i += 2) {
         int32_t sample = (int16_t)(buffer[i] | (buffer[i + 1] << 8));
         int32_t magnitude = (sample < 0) ? -sample : sample;
@@ -255,7 +266,8 @@ void RAM_CODE soundStopMicCapture(void)
 }
 
 // P25 (p25_radio.c): the mic capture on its own, without the DMR engine: the playback off, the buffers emptied, the
-// PCM write interrupt filling them; sound_mic_take() takes them out (80 samples each, 10 ms)
+// PCM write interrupt filling them; sound_mic_take() takes them out (80 samples each, 10 ms; in RAM: SSB takes them
+// from its interrupt, ssb_tx.c)
 void sound_mic_start(void)
 {
     terminate();
@@ -265,7 +277,7 @@ void sound_mic_start(void)
     *AUDIO_CONTROL |= BITSET(4);
 }
 
-bool sound_mic_take(int16_t out[WAV_BUFFER_SIZE / 2])
+bool RAM_CODE sound_mic_take(int16_t out[WAV_BUFFER_SIZE / 2])
 {
     CPU_SR_ALLOC();
     bool have = false;

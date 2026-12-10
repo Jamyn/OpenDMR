@@ -460,7 +460,7 @@ const char *radio_state_name(void)
     return rfsm_state_name(fsm.state);
 }
 
-bool radio_is_transmitting(void)
+bool RAM_CODE radio_is_transmitting(void) // also from the systick interrupt (battery.c)
 {
     return rs.is_transmitting;
 }

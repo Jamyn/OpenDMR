@@ -89,8 +89,8 @@
 #include "sms.h"
 
 #define PCM_FRAMES    16  // 320 ms of decoded voice
-#define PLAY_START    3   // frames queued before the playback starts (they come 3 at a time every 60 ms, with a
-#define PLAY_START_MS 25  // jitter of the recording's 16 ms quarters): the first burst's frames, kept this long
+#define PLAY_START    3   // frames queued before the playback starts (they come 3 at a time every 60 ms, the
+#define PLAY_START_MS 10  // recording read every 1 ms): the first burst's frames, kept this long (the bursts' jitter)
 #define CALL_TIMEOUT  400 // ms without a voice burst on the call's timeslot: the call over
 #define LOST_TIMEOUT  150 // ... its voice superframe no longer followed (no terminator came)
 #define TAP_SAMPLES   2048 // the last samples recorded, for tools over the cable (256 ms)
@@ -539,11 +539,12 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
 /* ---- the playback (voice_play.c) ---- */
 
 static const voice_play_cfg_t play_cfg = {
-    .frames = pcm,
+    .frames = &pcm[0][0],
     .count = PCM_FRAMES,
     .start = PLAY_START,
     .start_ms = PLAY_START_MS,
     .underruns = &dmr_soft_stats.underruns,
+    .agc = true,
 };
 
 /* ---- receiving (afrx.c runs it) ---- */
@@ -1050,6 +1051,7 @@ void dmr_soft_data_cancel(void)
 
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT, // no band-pass, no de-emphasis (the RRC is ours)
+    .read_parts = true, // read every 1 ms as it comes: the voice out sooner
     .overlay = OVERLAY_AMBE,
     .play = &play_cfg,
     .rx_init = rx_init,

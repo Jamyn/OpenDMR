@@ -163,6 +163,26 @@ bool lockouts_followed_group(bool saved)
     return true;
 }
 
+/* The P25 talk group held (#402) */
+
+bool lockouts_hold_followed_group(void)
+{
+    if (p25_radio_held_group() != 0) {
+        p25_radio_hold(0); // released: all the talk groups followed again
+        ui_key_beep(SOUND_KEY);
+        return true;
+    }
+    uint16_t tg = p25_radio_followed_group();
+
+    if (tg == 0) {
+        ui_key_beep(SOUND_ERROR); // no call followed: nothing to hold
+        return false;
+    }
+    p25_radio_hold(tg);
+    ui_key_beep(SOUND_ACK);
+    return true;
+}
+
 /* The list (the main menu) */
 
 typedef enum {

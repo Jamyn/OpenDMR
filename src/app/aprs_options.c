@@ -362,27 +362,51 @@ static const ui_custom_t turn_time = {
     .change = turn_time_change,
 };
 
-/* Send via: AFSK, DMR or both, like RadioFoundry. In our own flash block, not in the CPS settings */
+/* Send via: AFSK, DMR, both (AFSK + DMR), YSF or all, like RadioFoundry. In our own flash block, not in the CPS settings */
 static void via_format(char *buffer, size_t size)
 {
     uint8_t via = extra_options_aprs_via();
 
-    if (via == APRS_VIA_BOTH) {
-        snprintf(buffer, size, "%s", text(TEXT_BOTH));
+    if (via == APRS_VIA_ALL) {
+        snprintf(buffer, size, "%s", text(TEXT_ALL)); // AFSK, DMR and YSF: each the channel can take
+    } else if (via == APRS_VIA_BOTH) {
+        snprintf(buffer, size, "%s", text(TEXT_BOTH)); // AFSK and DMR
+    } else if (via == APRS_VIA_DMR) {
+        snprintf(buffer, size, "DMR");
+    } else if (via == APRS_VIA_YSF) {
+        snprintf(buffer, size, "YSF");
     } else {
-        snprintf(buffer, size, "%s", (via == APRS_VIA_DMR) ? "DMR" : "AFSK");
+        snprintf(buffer, size, "AFSK");
     }
 }
 
 static void via_change(int direction, uint8_t modifiers)
 {
     (void)modifiers;
-    extra_options_set_aprs_via((uint8_t)CLAMP((int)extra_options_aprs_via() + direction, APRS_VIA_AFSK, APRS_VIA_BOTH));
+    extra_options_set_aprs_via((uint8_t)CLAMP((int)extra_options_aprs_via() + direction, APRS_VIA_AFSK, APRS_VIA_ALL));
 }
 
 static const ui_custom_t via = {
     .format = via_format,
     .change = via_change,
+};
+
+/* YSF: our position in the DN calls, when the APRS beaconing is on too. No icon: it is an item of the APRS submenu. */
+
+static void ysf_gps_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_YSF_GPS) ? TEXT_ON : TEXT_OFF));
+}
+
+static void ysf_gps_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_YSF_GPS, direction > 0);
+}
+
+static const ui_custom_t ysf_gps = {
+    .format = ysf_gps_format,
+    .change = ysf_gps_change,
 };
 
 /* Gateway: the DMR ID of the APRS gateway the LRRP report goes to. Entered with the keypad (the number entry
@@ -423,6 +447,7 @@ static const ui_item_t aprs_options_items[] = {
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
     {TEXT_APRS_SEND_VIA, ICONS_COUNT, UI_ITEM_CUSTOM, &via, NULL},
+    {TEXT_YSF_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &ysf_gps, NULL},
     {TEXT_APRS_GATEWAY, ICONS_COUNT, UI_ITEM_CUSTOM, &gateway, NULL},
     {TEXT_APRS_INTERVAL, ICONS_COUNT, UI_ITEM_CUSTOM, &interval, NULL},
     {TEXT_APRS_DECAY, ICONS_COUNT, UI_ITEM_CUSTOM, &decay, NULL},

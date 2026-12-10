@@ -53,7 +53,23 @@ int fake_tone_scan;
 int fake_zone_changed;
 int fake_zone_list_channel;
 
-const uint16_t vfo_screen_steps[VFO_SCREEN_STEPS] = {250, 500, 625, 1000, 1250, 2500, 3000, 5000};
+// vfo_screen.c's steps (not linked here): the step index means another step in USB and LSB (#471)
+static const uint16_t fake_steps[VFO_SCREEN_STEPS] = {250, 500, 625, 1000, 1250, 2500, 3000, 5000};
+static const uint16_t fake_ssb_steps[VFO_SCREEN_STEPS] = {10, 50, 100, 250, 500, 625, 900, 1000};
+
+unsigned vfo_screen_step_of(const codeplug_channel_t *v)
+{
+    unsigned index = (v->vfo_flag5 >> 4) % VFO_SCREEN_STEPS;
+
+    return codeplug_mode_is_ssb(v->mode) ? fake_ssb_steps[index] : fake_steps[index];
+}
+
+void vfo_screen_step_mode_changed(codeplug_channel_t *v, uint8_t old_mode)
+{
+    if (codeplug_mode_is_ssb(v->mode) != codeplug_mode_is_ssb(old_mode)) {
+        v->vfo_flag5 &= (uint8_t)~0xF0;
+    }
+}
 
 void home_channel(int number)
 {

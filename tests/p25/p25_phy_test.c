@@ -723,7 +723,7 @@ static void rx_stream(void)
     p25_phy_stop();
     check("the capture's stop leaves the stream", p25_phy_active());
     check_int("no capture meanwhile", p25_phy_capture(1, 1), -1);
-    check("no FM recording meanwhile", !afrec_start(AFREC_BW_NXDN));
+    check("no FM recording meanwhile", !afrec_start(AFREC_BW_NXDN, false));
     afrec_stop();
     check("afrec_stop() leaves the stream", p25_phy_active() && (R(REG_WORK_MODE) == 0x02));
     check_int("no transmission meanwhile", p25_phy_tx_begin(true), -1);
@@ -1126,7 +1126,7 @@ static void refused(void)
     check_int("begun", p25_phy_tx_begin(true), 0);
     check_int("a second begin refused", p25_phy_tx_begin(true), -1);
     check_int("no capture", p25_phy_capture(1, 1), -1);
-    check("no FM recording", !afrec_start(AFREC_BW_FLAT));
+    check("no FM recording", !afrec_start(AFREC_BW_FLAT, false));
     check_int("no NXDN capture", nxdn_af_capture(1, 0x1F, 0x80), -1);
     p25_phy_rx_start(on_block);
     check("no receive stream", sending());
@@ -1256,10 +1256,10 @@ static void afrec_run(const char *what, uint32_t bw, int poll, int ms, bool medd
     regs_dmr();
     afrec_reset_reader();
     p25_phy_work_mode = 0x02;
-    check(what, afrec_start(bw));
+    check(what, afrec_start(bw, false));
     check_afrec_regs(what, bw);
     snprintf(line, sizeof(line), "%s: a second start refused", what);
-    check(line, !afrec_start(bw));
+    check(line, !afrec_start(bw, false));
     for (int t = 0; t < ms; t += poll) {
         vTaskDelay(pdMS_TO_TICKS(poll));
         if (meddle && (t == 500)) { // the playback (dmr_sound.c) set them back
@@ -1314,7 +1314,7 @@ static void afrec(void)
 
     // afrec_half_switched(): a half finished that afrec_read() has not given yet
     regs_dmr();
-    check("started", afrec_start(AFREC_BW_NXDN));
+    check("started", afrec_start(AFREC_BW_NXDN, false));
     vTaskDelay(pdMS_TO_TICKS(70));
     int16_t out[256];
     bool end;
@@ -1337,7 +1337,7 @@ static void afrec_late(void)
     regs_dmr();
     afrec_reset_reader();
     uint32_t late = afrec_early_late;
-    check("started", afrec_start(AFREC_BW_NXDN));
+    check("started", afrec_start(AFREC_BW_NXDN, false));
     for (int t = 0; t < 3000; t++) {
         vTaskDelay(pdMS_TO_TICKS(1));
         if (afrec_poll() != -1) {
@@ -1372,7 +1372,7 @@ static void afrec_late_early(void)
 
     regs_dmr();
     afrec_reset_reader();
-    check("started", afrec_start(AFREC_BW_NXDN));
+    check("started", afrec_start(AFREC_BW_NXDN, false));
     for (int t = 0; t < 1500; t++) {
         vTaskDelay(pdMS_TO_TICKS(1));
         int n = afrec_poll();
@@ -1419,7 +1419,7 @@ static void afrec_changed(void)
     afrec_reset_reader();
     af_rewrite_quarter = true;
     uint32_t mismatch = afrec_early_mismatch;
-    check("started", afrec_start(AFREC_BW_NXDN));
+    check("started", afrec_start(AFREC_BW_NXDN, false));
     for (int t = 0; t < 1000; t += 4) {
         vTaskDelay(pdMS_TO_TICKS(4));
         afrec_poll();

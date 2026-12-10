@@ -17,7 +17,7 @@ void vTaskDelay(const TickType_t t) { (void)t; }
 TickType_t xTaskGetTickCount(void) { return 0; }
 uint32_t systime_get_us(void) { return 0; }
 int afrec_read(int16_t out[256], bool *half_end) { (void)out; (void)half_end; return 0; }
-bool afrec_start(uint32_t bw) { (void)bw; return true; }
+bool afrec_start(uint32_t bw, bool parts) { (void)bw; (void)parts; return true; }
 void afrec_stop(void) {}
 bool afrec_half_switched(void) { return false; }
 volatile uint32_t afrec_half_us;

@@ -47,7 +47,10 @@ void dmr_leave(void);                                // to FM
 void dmr_modem_calibration(void);                    // the modem's DMR calibration (transmitting)
 
 void dmr_transmit(bool on);     // the PTT: the engine wakes the repeater if needed and transmits; off: it ends
-void dmr_set_tx_id(uint32_t id); // the TG, or TX_TARGET_PC_FLAG << 24 | the called ID (tx_target.c)
+#define DMR_DEFAULT_TG 9 // a DMR channel or VFO without a contact or RX group transmits to it
+// the TG, or TX_TARGET_PC_FLAG << 24 | the called ID (tx_target.c); 0: none (no contact, no RX group): transmits to
+// DMR_DEFAULT_TG and the TG and RX group filters let all calls through (#455)
+void dmr_set_tx_id(uint32_t id);
 void dmr_set_own_id(uint32_t id); // the DMR ID changed (number entry)
 bool dmr_is_transmitting(void); // asked or still ending
 bool dmr_has_sync(void);        // a DMR signal's timeslots found (scan; kept after the signal)

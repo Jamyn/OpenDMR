@@ -544,19 +544,27 @@ static int position_of(int number)
     return -1;
 }
 
-bool channel_screen_select(int number)
+bool channel_screen_select(int number, int own_zone)
 {
     int at;
 
     if ((number < CODEPLUG_CHANNELS_MIN) || !codeplug_channel_in_use(number)) {
         return false;
     }
-    // In the zone shown (or the settings' one, the screen not shown yet), else in all channels. The last used channel
-    // of the zone is written by load(): the screen's enter, which may read the zone again, finds it there
-    at = position_of(number);
-    if ((at < 0) && (settings.current_zone >= 0)) {
-        select_zone(settings.current_zone);
+    // In its own zone (the dual watch path's: where it was picked, #457); without one in the zone shown (or the
+    // settings' one, the screen not shown yet); else in all channels. The last used channel of the zone is written by
+    // load(): the screen's enter, which may read the zone again, finds it there
+    if ((own_zone >= 0) && (own_zone < codeplug_zone_count())) {
+        if (own_zone != zone_number) {
+            select_zone(own_zone);
+        }
         at = position_of(number);
+    } else {
+        at = position_of(number);
+        if ((at < 0) && (settings.current_zone >= 0)) {
+            select_zone(settings.current_zone);
+            at = position_of(number);
+        }
     }
     if (at < 0) {
         select_zone(codeplug_zone_count() - 1);
@@ -746,6 +754,9 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_LOCK:
             lock_screen_lock(true, lock_screen_is_ptt_locked());
             return true;
+        case KEYMAP_P25_HOLD:
+            (void)lockouts_hold_followed_group();
+            return true;
         case KEYMAP_MONITOR:
         case KEYMAP_MONITOR_HOLD: {
             bool on = (action == KEYMAP_MONITOR) ? !radio_monitoring() : keymap_held();
@@ -836,6 +847,7 @@ static bool handle_key(const ui_event_t *ev)
         case SCAN_KEY_AGAIN:
             (void)keymap_action(ev, KEYMAP_SCREEN_CHANNEL);
             scan_begin(scan.direction);
+            scan.move_now = true; // off the channel it stopped on: its call may still be on
             return true;
         default:
             break;
@@ -933,6 +945,7 @@ static bool handle(const ui_event_t *ev)
                     return true;
                 case SCAN_KEY_AGAIN:
                     scan_begin(scan.direction);
+                    scan.move_now = true; // off the channel it stopped on: its call may still be on
                     return true;
                 default:
                     break;
@@ -1005,7 +1018,7 @@ static void draw(void)
     char freq[24];
     char tx_freq[24];
     char line[24];
-    char cc_text[16];
+    char cc_text[20];
     char detail[24];
     char squelch[24];
     scan_card_t scan_card;
@@ -1115,8 +1128,9 @@ static void draw(void)
         char nac[12];
 
         codeplug_text_nac(codeplug_p25_nac(&channel), nac, sizeof(nac));
-        // "CC": trunk following, the control channel heard (p25_radio_control_heard())
-        snprintf(cc_text, sizeof(cc_text), "%s%s", p25_radio_control_heard() ? "CC  " : "", nac);
+        // "CC": trunk following, the control channel heard (p25_radio_control_heard()); "HOLD": a talk group held
+        snprintf(cc_text, sizeof(cc_text), "%s%s",
+                 (p25_radio_held_group() != 0) ? "HOLD  " : (p25_radio_control_heard() ? "CC  " : ""), nac);
         panel.line_icon = ICONS_TALKGROUP;
         panel.line_right = cc_text;
         if (target.id != 0) {

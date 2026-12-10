@@ -42,6 +42,7 @@ extern const int16_t SOUND_SMS[]; // a text message came
 extern const int16_t SOUND_NACK[];
 extern const int16_t SOUND_ERROR[];
 extern const int16_t SOUND_TX_TIMEOUT[];
+extern const int16_t SOUND_TOT_WARN[];
 extern const int16_t SOUND_LOW_BATTERY[];
 extern const int16_t SOUND_APO_TRIGGERED[];
 extern const int16_t SOUND_RX_BEGIN[];

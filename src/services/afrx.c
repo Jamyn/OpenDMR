@@ -132,7 +132,7 @@ static void transmit(const afrx_ops_t *o, void (*send)(void))
     debug_state();
     send();
     stack_check();
-    if (!afrec_start(o->bw)) {
+    if (!afrec_start(o->bw, o->read_parts)) {
         afrx_debug[1]++;
     }
     receive_again(o);
@@ -146,7 +146,7 @@ static void task_main(void *arg)
     (void)arg;
     for (;;) {
         const afrx_ops_t *p = current;
-        vTaskDelay(pdMS_TO_TICKS((p && p->precise_clock) ? 1 : POLL_MS));
+        vTaskDelay(pdMS_TO_TICKS((p && (p->precise_clock || p->read_parts)) ? 1 : POLL_MS));
         debug_state();
         busy = true;
         const afrx_ops_t *o = current;
@@ -222,7 +222,7 @@ bool afrx_start(const afrx_ops_t *ops)
         task = xTaskCreateStatic(task_main, "afrx", STACK_WORDS, NULL, tskIDLE_PRIORITY + 3, task_stack, &task_tcb);
     }
     // the modem to FM recording first: the DMR engine stands aside from then on, then the state into the overlay
-    if (!afrec_start(ops->bw)) {
+    if (!afrec_start(ops->bw, ops->read_parts)) {
         return false;
     }
     vTaskDelay(pdMS_TO_TICKS(5));

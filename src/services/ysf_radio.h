@@ -43,6 +43,9 @@ typedef struct {
     char src[11];  // the caller ("" not known yet: late entry before its FN 1 frame)
     char dst[11];
     uint8_t dgid;  // its DG-ID (the FICH's squelch code)
+    bool has_location;      // its GPS position, from the DT fields (ysf_gps.c)
+    int32_t latitude_e5;    // 1/100000 degree, + north (position.h)
+    int32_t longitude_e5;   // ... + east
 } ysf_call_t;
 
 void ysf_radio_start(void);
@@ -51,12 +54,23 @@ bool ysf_radio_call(ysf_call_t *out);     // the call now (false: none)
 bool ysf_radio_heard_within(uint32_t ms); // a frame decoded in the last ms (the scan)
 // The channel's DG-ID (tx_target_apply()): transmitted; any received (the call's shown)
 void ysf_radio_set_dgid(uint8_t dgid);
+// Our position in the DN calls (the DT1/DT2 fields): on when the option and APRS are on (radio_tx.c). The
+// position itself is read at each transmission from position_own().
+void ysf_radio_set_gps(bool on);
 void ysf_radio_transmit(bool on);
 bool ysf_radio_transmitting(void);
 // Send a Wires-X room command as DTMF in V/D mode 2 frames (a one-shot transmission, the PTT held by the receiver's
 // task). code: 0 - 15 ("0123456789ABCD*#"), 0xFF after the last one; e.g. {15, 1, 2, 3, 4, 5, 0xFF} for "#12345".
 // The DG-ID of the call is not changed. false: no YSF receiver running, nothing pending, or an empty code.
 bool ysf_radio_send_dtmf(const uint8_t *code);
+
+// A standalone position beacon (no voice): two DN cycles with DT1/DT2, sent by the receiver's task.
+// false: no usable position, the radio name has no callsign, a DTMF/GPS transmission is already pending,
+// or the YSF receiver is busy. The result: gps_busy() while it is on the air, then gps_ok().
+// A PTT pressed while it goes out cuts the beacon short (gps_ok() false).
+bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5);
+bool ysf_radio_gps_busy(void);
+bool ysf_radio_gps_ok(void);
 
 // counters, read over the cable
 typedef struct {

@@ -1076,6 +1076,15 @@ static void scenario_aprs(void)
     reply_is("beacon_frame_channel", "aprs beacon 0 frame", "ok\n");
     expect((fake.aprs_sends == 5) && (fake.aprs_bit_count == 24) && (fake.aprs_frequency == 0), "beacon_frame_channel",
            "the test frame on the channel");
+    expect(fake.aprs_test_flags == 32, "beacon_frame_flags", "32 flags before the frame when none are given");
+    reply_is("beacon_frame_flags_given", "aprs beacon 14439000 frame 8", "ok\n");
+    expect((fake.aprs_sends == 6) && (fake.aprs_test_flags == 8), "beacon_frame_flags_given", "8 flags asked for");
+    reply_is("beacon_frame_flags_max", "aprs beacon 0 frame 64", "ok\n");
+    expect(fake.aprs_test_flags == 64, "beacon_frame_flags_max", "64 flags, the most");
+    refused("beacon_frame_flags_0", "aprs beacon 0 frame 0", "error: 0\n");
+    refused("beacon_frame_flags_65", "aprs beacon 0 frame 65", "error: 65\n");
+    refused("beacon_frame_flags_extra", "aprs beacon 0 frame 8 9", "error: args\n");
+    expect(fake.aprs_sends == 7, "beacon_frame_flags_refused", "no frame sent for a refused line");
     refused("beacon_frame_alone", "aprs beacon frame", "error: frame\n");
     refused("beacon_frame_word", "aprs beacon 14439000 flags", "error: args\n");
     refused("beacon_frame_three", "aprs beacon 14439000 frame 1", "error: args\n");

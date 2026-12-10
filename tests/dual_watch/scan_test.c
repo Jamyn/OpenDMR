@@ -106,7 +106,7 @@ bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void))
 void bars_draw_keys(const char *l, const char *r) { (void)l, (void)r; }
 void bars_draw_status(const bars_status_t *d) { (void)d; }
 const char *bars_power_label(int level) { (void)level; return ""; }
-bool channel_screen_select(int n) { (void)n; return true; }
+bool channel_screen_select(int n, int own_zone) { (void)n; (void)own_zone; return true; }
 void channel_screen_set_squelch(uint8_t s) { (void)s; }
 int channel_screen_typed(void) { return 0; }
 bool codeplug_get_contact(int i, codeplug_contact_t *c) { (void)i, (void)c; return false; }

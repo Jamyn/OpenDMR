@@ -67,7 +67,7 @@
 
 #define PCM_FRAMES     20 // 400 ms of decoded voice
 #define PLAY_START     3  // frames queued before the playback starts: they come as their parts of the LDU are in, a
-#define PLAY_START_MS  25 // frame about every 20 ms with the LDU's header between (the first of an LDU: kept this long)
+#define PLAY_START_MS  10 // frame about every 20 ms with the LDU's header between (the first of an LDU: kept this long)
 #define CALL_TIMEOUT   400 // ms without an LDU: the call ended
 #define P25_SERVICE_ENCRYPTED 0x40 // a grant's service options: an encrypted call
 #define P25_GRANT_UPDATE      0x02 // GRP_V_CH_GRANT_UPDT: no service options
@@ -106,6 +106,9 @@ static p25_group_grant followed; // the grant followed: the call starts with its
 static uint32_t followed_freq;
 static TickType_t followed_at;
 static volatile uint16_t drop_group; // p25_radio_drop_group(): the call followed ended by poll()
+// p25_radio_hold() (#402): only this talk group's grants followed (0: none); kept while the receiver restarts on the
+// same control channel (after a transmission), dropped on another one or without trunk following
+static volatile uint16_t hold_group;
 static uint16_t encrypted_groups[ENCRYPTED_GROUPS]; // talk groups last heard encrypted (note_encrypted())
 static int encrypted_next;
 static uint16_t rx_group[CODEPLUG_RX_GROUP_CONTACTS]; // followed too, with the selected talk group (load_rx_group())
@@ -333,13 +336,21 @@ static bool group_encrypted(uint16_t group_id)
     return false;
 }
 
-// A grant followed, unless its talk group is locked out (p25_lockouts.h), by the DMR filter of the quick menu (as
+// A grant followed: with a talk group held (p25_radio_hold()) only its own; else unless its talk group is locked out (p25_lockouts.h), by the DMR filter of the quick menu (as
 // dmr_tg_filter()): None every group call in clear (an encrypted one would take the radio away from the others, with
 // nothing played; note_encrypted()); TGL the selected talk group or one of the channel's RX group list; TG and Ct the
 // selected talk group
 static bool grant_wanted(const p25_group_grant *grant)
 {
-    if ((grant->group_id == 0) || p25_lockouts_has(grant->group_id)) {
+    if (grant->group_id == 0) {
+        return false;
+    }
+    uint16_t held = hold_group;
+
+    if (held != 0) { // the talk group held: it alone, whatever the filter
+        return grant->group_id == held;
+    }
+    if (p25_lockouts_has(grant->group_id)) {
         return false;
     }
     switch (settings.dmr_destination_filter) {
@@ -545,11 +556,12 @@ static void on_dibit(void *ctx, int dibit)
 /* ---- receiving (afrx.c runs it) ---- */
 
 static const voice_play_cfg_t play_cfg = {
-    .frames = pcm,
+    .frames = &pcm[0][0],
     .count = PCM_FRAMES,
     .start = PLAY_START,
     .start_ms = PLAY_START_MS,
     .underruns = &p25_radio_stats.underruns,
+    .agc = true,
 };
 
 // the receiver from scratch: starting, and after transmitting
@@ -729,6 +741,7 @@ static void transmit(void)
 
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT, // no band-pass, no de-emphasis
+    .read_parts = true,
     .overlay = OVERLAY_P25,
     .play = &play_cfg,
     .rx_init = rx_init,
@@ -755,9 +768,14 @@ bool p25_radio_heard_within(uint32_t ms)
 
 void p25_radio_start(void)
 {
+    uint32_t control_before = control_frequency;
+
     p25_band_plan_reset(&band_plan);
     control_frequency = radio_rx_frequency();
     trunk_follow_enabled = radio_p25_follow_allowed();
+    if (!trunk_follow_enabled || (control_frequency != control_before)) {
+        hold_group = 0; // left the trunking channel: the hold ends
+    }
     rx_group_count = 0;
     memset(encrypted_groups, 0, sizeof(encrypted_groups));
     if (trunk_follow_enabled) {
@@ -787,6 +805,16 @@ uint16_t p25_radio_followed_group(void)
 void p25_radio_drop_group(uint16_t tg)
 {
     drop_group = tg;
+}
+
+void p25_radio_hold(uint16_t tg)
+{
+    hold_group = tg;
+}
+
+uint16_t p25_radio_held_group(void)
+{
+    return trunk_follow_enabled ? hold_group : 0;
 }
 
 void p25_radio_stop(void)

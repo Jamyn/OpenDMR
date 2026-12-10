@@ -337,8 +337,10 @@ uint8_t factory_cal_fm_deviation(uint32_t frequency)
     const uint8_t *b = cal.deviation[band];
     uint32_t f = CLAMP(frequency, p[0], p[4]);
 
-    if ((b[0] == 0xFF) || (b[0] == 0x00)) { // never written
-        return 0;
+    for (int i = 0; i < FACTORY_CAL_DEVIATION_POINTS; i++) {
+        if ((b[i] == 0xFF) || (b[i] == 0x00)) { // never written
+            return 0;
+        }
     }
     return (f <= p[2]) ? deviation_between(f, p[0], b[0], p[2], b[1]) : deviation_between(f, p[2], b[1], p[4], b[2]);
 }

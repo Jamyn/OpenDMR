@@ -93,6 +93,7 @@ typedef struct {
     bool ysf_running;              // the YSF receiver runs (ysf_radio.c)
     bool dstar_running;            // the D-STAR receiver runs (dstar_radio.c)
     bool dmrs_running;             // the DMR receiver in software runs (dmr_soft.c)
+    bool ssbs_running;             // USB / LSB received through the CPU (ssb_radio.c)
     volatile bool is_transmitting;
     // The backend of each kind of transmission: the PTT's is the channel's (apply_channel(), never while
     // transmitting), the beacon's and the data burst's set once (radio_init())

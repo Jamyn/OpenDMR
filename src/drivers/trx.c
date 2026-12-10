@@ -276,6 +276,21 @@ void trx_tx_fsk(const uint8_t *data, uint32_t length, bool wide)
     drv->tx_fsk(data, length, wide);
 }
 
+void trx_tx_baseband(bool on)
+{
+    drv->tx_baseband(on);
+}
+
+void trx_ssb_baseband(void)
+{
+    drv->ssb_baseband();
+}
+
+void trx_rf_gain(uint16_t gains)
+{
+    drv->rf_gain(gains);
+}
+
 /* Receive */
 
 void trx_af_out(bool on)

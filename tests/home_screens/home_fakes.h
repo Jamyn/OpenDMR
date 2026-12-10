@@ -67,6 +67,8 @@ extern m17_call_t m17_call_now;
 extern bool ysf_call_on;
 extern bool dstar_call_on;
 extern bool p25_control;
+extern uint16_t p25_held_tg; // p25_radio_held_group()
+extern int hold_key_calls;  // lockouts_hold_followed_group() calls (the key action)
 extern uint8_t frame_heard_mode; // the mode whose receiver heard a frame: its *_radio_heard_within() true
 extern char qso_name[48];
 extern int qso_draws;

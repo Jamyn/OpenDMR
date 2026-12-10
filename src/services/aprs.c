@@ -51,6 +51,7 @@
 #include "aprs_dmr.h"
 #include "p25_radio.h"
 #include "nxdn_radio.h"
+#include "ysf_radio.h"
 #include "hotspot.h"
 #include "tones.h"
 #include "aprs.h"
@@ -133,6 +134,8 @@ static struct {
     bool dmr_waiting;   // an LRRP report is with the radio task (the DMR engine)
     radio_request_t dmr_request; // ... its request (radio_result())
     bool dmr_ok;        // ... it went out
+    bool ysf_waiting;   // a YSF position burst is with the YSF receiver's task
+    bool ysf_ok;        // ... it went out
     location_t sending; // the location of that frame
 } aprs = {.fixed_lat = NAN, .fixed_lon = NAN, .decay = DECAY_MULT_MIN};
 
@@ -542,9 +545,10 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     return ax25.bit;
 }
 
-// A frame for the APRS receiver's tests (cli "aprs beacon FREQ frame"): the radio's name as the source, no path, the
-// options' fixed position (0 / 0 without one) uncompressed, a comment. The bits as radio_aprs_send() takes them
-uint16_t aprs_test_frame(const uint8_t **frame)
+// A frame for the APRS receiver's tests (cli "aprs beacon FREQ frame [FLAGS]"): the radio's name as the source, no
+// path, the options' fixed position (0 / 0 without one) uncompressed, a comment, after `flags` flags (the preamble).
+// The bits as radio_aprs_send() takes them
+uint16_t aprs_test_frame(int flags, const uint8_t **frame)
 {
     char call[16];
     char text[64];
@@ -566,7 +570,7 @@ uint16_t aprs_test_frame(const uint8_t **frame)
     snprintf(text, sizeof(text), "!%02ld%02ld.%02ld%c/%03ld%02ld.%02ld%c>OpenDMR RX test", lat_h / 6000,
              (lat_h / 100) % 60, lat_h % 100, (lat >= 0) ? 'N' : 'S', lon_h / 6000, (lon_h / 100) % 60, lon_h % 100,
              (lon >= 0) ? 'E' : 'W');
-    put_flags(32);
+    put_flags(flags);
     ax25.crc = CRC16_AX25.start;
     for (size_t i = 0; i < strlen(DESTINATION); i++) {
         put_char((uint8_t)(DESTINATION[i] << 1), true);
@@ -672,6 +676,11 @@ static bool digital_call_active(void)
     if (channel.mode == CODEPLUG_MODE_NXDN) {
         return nxdn_radio_call(&nxdn) && nxdn.active;
     }
+    if (channel.mode == CODEPLUG_MODE_YSF) {
+        ysf_call_t ysf;
+
+        return ysf_radio_call(&ysf) && ysf.active;
+    }
     return false;
 }
 
@@ -716,17 +725,19 @@ static bool send_beacon(bool forced)
 {
     bool manual = forced || (aprs.s.mode == MODE_PTT) || (aprs.s.mode == MODE_MANUAL);
     uint8_t via = extra_options_aprs_via();
-    bool want_afsk = (via != APRS_VIA_DMR);
-    bool want_dmr = (via != APRS_VIA_AFSK);
+    bool want_afsk = (via == APRS_VIA_AFSK) || (via == APRS_VIA_BOTH) || (via == APRS_VIA_ALL);
+    bool want_dmr = (via == APRS_VIA_DMR) || (via == APRS_VIA_BOTH) || (via == APRS_VIA_ALL);
+    bool want_ysf = (via == APRS_VIA_YSF) || (via == APRS_VIA_ALL);
     bool afsk_sent = false;
     bool dmr_sent = false;
+    bool ysf_sent = false;
     codeplug_channel_t channel;
     uint32_t frequency = 0;
     bool afsk_possible;
     uint16_t bits;
 
     if (radio_is_scanning() || !radio_get_channel(&channel) || radio_is_transmitting() || hotspot_active() ||
-        (aprs.s.mode == MODE_OFF) || !aprs.enabled || aprs.waiting || aprs.dmr_waiting) {
+        (aprs.s.mode == MODE_OFF) || !aprs.enabled || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) {
         return false;
     }
     // A receive-only channel never beacons, and a channel opts in by naming an APRS configuration.
@@ -737,11 +748,19 @@ static bool send_beacon(bool forced)
         ((int32_t)(systime_get_ms() - aprs.next_beacon_ms) < 0)) {
         return false; // not yet
     }
+    // "Send via YSF": the position burst on a YSF channel, through the MMDVM/YSFGateway (which posts it
+    // to APRS-IS when it is configured to). Independent of the "YSF" option, which is for voice calls.
+    bool ysf_path = want_ysf && (channel.mode == CODEPLUG_MODE_YSF);
+
     if (manual && !position_valid()) {
-        if (!forced) {
-            sound_play(SOUND_ERROR); // "APRS?" / "Location?" of the main firmware
+        if (!(ysf_path && location_valid(&aprs.current))) {
+            if (!forced) {
+                sound_play(SOUND_ERROR); // "APRS?" / "Location?" of the main firmware
+            }
+            return false;
         }
-        return false;
+        want_afsk = false; // the last position only for the YSF burst: AFSK and DMR need a valid one
+        want_dmr = false;
     }
     // A DMR or P25 call being received: not now, the beacon goes out on the next round (no call cut)
     if (digital_call_active()) {
@@ -785,12 +804,21 @@ static bool send_beacon(bool forced)
         }
     }
 
-    if (!afsk_sent && !dmr_sent) {
+    if (ysf_path && location_valid(&aprs.current)) {
+        int32_t lat_e5 = (int32_t)llround(aprs.current.latitude * 1E5);
+        int32_t lon_e5 = (int32_t)llround(aprs.current.longitude * 1E5);
+
+        ysf_sent = ysf_radio_send_gps_position(lat_e5, lon_e5);
+    }
+
+    if (!afsk_sent && !dmr_sent && !ysf_sent) {
         return false;
     }
     aprs.waiting = afsk_sent;
     aprs.dmr_waiting = dmr_sent;
+    aprs.ysf_waiting = ysf_sent;
     aprs.dmr_ok = false; // until the radio task reports the outcome
+    aprs.ysf_ok = false;
     aprs.waiting_auto = !manual;
     aprs.sending = aprs.current;
     if (aprs.s.mode == MODE_PTT) {
@@ -1008,6 +1036,7 @@ static void sent(bool ok, bool busy)
 {
     aprs.waiting = false;
     aprs.dmr_waiting = false;
+    aprs.ysf_waiting = false;
     if (ok) {
         notice(TEXT_NOTICE_SENT, UI_NOTICE_OK, NOTICE_RESULT_MS);
     }
@@ -1119,11 +1148,13 @@ void aprs_tick(void)
     if (radio_get_channel(&channel) && (channel.aprs_config_index != aprs.config_index)) {
         reset(channel.aprs_config_index);
     }
-    // The AFSK frame and the LRRP report (each with the radio task when it was taken): done when both are
+    // The AFSK frame, the LRRP report and the YSF burst (each with the radio task when it was taken):
+    // done when all are.
     bool afsk_done = !aprs.waiting || (radio_result(aprs.request) != RADIO_PENDING);
     bool dmr_done = !aprs.dmr_waiting || (radio_result(aprs.dmr_request) != RADIO_PENDING);
+    bool ysf_done = !aprs.ysf_waiting || !ysf_radio_gps_busy();
 
-    if ((aprs.waiting || aprs.dmr_waiting) && afsk_done && dmr_done) {
+    if ((aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) && afsk_done && dmr_done && ysf_done) {
         bool ok = true;
         bool busy = false;
 
@@ -1134,6 +1165,10 @@ void aprs_tick(void)
         if (aprs.dmr_waiting) {
             aprs.dmr_ok = (radio_result(aprs.dmr_request) == RADIO_SENT);
             ok = ok && aprs.dmr_ok;
+        }
+        if (aprs.ysf_waiting) {
+            aprs.ysf_ok = ysf_radio_gps_ok();
+            ok = ok && aprs.ysf_ok;
         }
         sent(ok, busy);
     }
@@ -1186,6 +1221,17 @@ bool aprs_is_active(void)
     return (aprs.s.mode != MODE_OFF) && aprs.enabled;
 }
 
+// The selected channel names an APRS configuration: the same opt-in the beacon uses. Read from the channel, so a
+// voice transmission just after a channel change sees it even before aprs_tick() has reset the configuration.
+bool aprs_channel_has_config(void)
+{
+    codeplug_channel_t channel;
+    codeplug_aprs_config_t config;
+
+    return radio_get_channel(&channel) && (channel.aprs_config_index != 0) &&
+           codeplug_get_aprs_config(channel.aprs_config_index, &config);
+}
+
 void aprs_toggle(void)
 {
     toggle_asked = true;
@@ -1213,7 +1259,7 @@ void aprs_send_satellite(const char *name)
 
 bool aprs_is_sending(void)
 {
-    return aprs.waiting || satellite_asked;
+    return aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || satellite_asked;
 }
 
 void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)
@@ -1224,7 +1270,8 @@ void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)
     fixed_position(&lat, &lon);
     *flags = ((uint32_t)aprs.enabled << 0) | ((uint32_t)aprs.has_config << 1) |
              ((uint32_t)position_valid() << 2) | ((uint32_t)aprs.dmr_waiting << 3) |
-             ((uint32_t)aprs.dmr_ok << 4) | ((uint32_t)aprs.s.mode << 5);
+             ((uint32_t)aprs.dmr_ok << 4) | ((uint32_t)aprs.s.mode << 5) |
+             ((uint32_t)aprs.ysf_waiting << 8) | ((uint32_t)aprs.ysf_ok << 9);
     *lat_e7 = isnan(lat) ? 0 : (int32_t)llround(lat * 1E7);
     *lon_e7 = isnan(lon) ? 0 : (int32_t)llround(lon * 1E7);
 }

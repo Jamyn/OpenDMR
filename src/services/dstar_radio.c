@@ -70,8 +70,8 @@
 
 #define PCM_FRAMES    16  // 320 ms of decoded voice
 #define FRAME_LOG     64  // the last voice frames as received (12 bytes as on air), for tools over the cable
-#define PLAY_START    2   // frames queued before the playback starts (a frame every 20 ms, read in halves of 32 ms),
-#define PLAY_START_MS 40  // and the time after the first
+#define PLAY_START    2   // frames queued before the playback starts (a frame every 20 ms, the recording read every
+#define PLAY_START_MS 20  // 1 ms), and the time after the first
 #define CALL_TIMEOUT  300 // ms without a frame: the call ended
 
 #define OVERLAY_BSS __attribute__((section(".dstar_bss"))) // after the vocoder's RAM (ckcpu.ld), not zeroed
@@ -250,11 +250,12 @@ static void on_bit(void *ctx, int bit)
 /* ---- the playback (voice_play.c) ---- */
 
 static const voice_play_cfg_t play_cfg = {
-    .frames = pcm,
+    .frames = &pcm[0][0],
     .count = PCM_FRAMES,
     .start = PLAY_START,
     .start_ms = PLAY_START_MS,
     .underruns = &dstar_radio_stats.underruns,
+    .agc = true,
 };
 
 /* ---- receiving (afrx.c runs it) ---- */
@@ -489,6 +490,7 @@ bool dstar_radio_transmitting(void)
 
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT, // no band-pass, no de-emphasis
+    .read_parts = true,
     .overlay = OVERLAY_AMBE,
     .play = &play_cfg,
     .rx_init = rx_init,

@@ -74,7 +74,7 @@
 #define WHAT_FREQ_BASELINE 60 // from WHAT_Y
 #define WARNING_S          10 // the last seconds before the timeout: in the warning colour
 #define TOT_UNIT_S    15 // codeplug tot: 15 s units, 0: none
-#define TOT_BEEP_S    5  // the timeout warning: a beep each 5 s of the last tx_timeout_beep_x5_secs x 5 s
+#define TOT_BEEP_S    5  // the timeout warning (Timeout beep on): a beep each second of the last TOT_BEEP_S s
 
 #define FLAG4_WIDE 0x02
 #define TONE_BURST_HZ 1750
@@ -425,9 +425,13 @@ static bool handle(const ui_event_t *ev)
                     }
                     return true;
                 }
-                if ((tot > 0) && ((tot - elapsed_s()) <= (settings.tx_timeout_beep_x5_secs * TOT_BEEP_S)) &&
-                    (((tot - elapsed_s()) % TOT_BEEP_S) == 0)) {
-                    sound_play(SOUND_KEY);
+                if ((tot > 0) && (settings.tx_timeout_beep_x5_secs > 0)) {
+                    uint32_t remain = tot - elapsed_s();
+
+                    /* the last TOT_BEEP_S seconds: one beep a second (several in a row) */
+                    if ((remain >= 1) && (remain <= TOT_BEEP_S)) {
+                        sound_play(SOUND_TOT_WARN);
+                    }
                 }
                 ui_timer_start(1000 - ((systime_get_ms() - tx.start_ms) % 1000));
                 return true;

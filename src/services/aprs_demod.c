@@ -108,6 +108,9 @@ static void hdlc_bit(aprs_demod *d, aprs_slicer *s, bool bit)
         }
     } else {
         if (s->ones == 6) { // a flag
+            if (s->in_frame && (s->bits == 7)) { // right after the last one: its 0 and six 1s only
+                d->flag_runs++;
+            }
             frame_end(d, s);
             s->in_frame = true;
             s->bits = 0;

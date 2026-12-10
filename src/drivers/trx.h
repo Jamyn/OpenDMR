@@ -85,6 +85,10 @@ void trx_tx_tone_hz(uint16_t hz);             // Tone1 to another frequency (the
 void trx_tx_tail(bool dcs, bool phase_shift); // the tail: DCS 134.4 Hz; CTCSS shifted 240 degrees, or 55 Hz
 void trx_tx_tail_end(void);                   // after the transmission
 void trx_tx_fsk(const uint8_t *data, uint32_t length, bool wide); // FFSK 1200 / 1800 Hz (MDC1200), waits till sent
+void trx_tx_baseband(bool on); // modulated by the baseband (DC coupled, SSB) instead of the mic; off: as before
+void trx_ssb_baseband(void);     // with the DMR settings: the SSB demodulator's audio to the baseband (ssb_radio.c)
+// The RF gain fixed: the AGC at index 3, its gains (LNA short 9:8, LNA 7:5, mixer 4:3, PGA 2:0) these
+void trx_rf_gain(uint16_t gains);
 void trx_af_out(bool on);     // the receive audio out (the squelch)
 
 // Signal and noise, raw (RSSI 0x67 / 2, noise 0x65 low byte); in a critical section a register

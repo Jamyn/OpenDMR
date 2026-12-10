@@ -99,6 +99,9 @@ typedef struct {
     void (*tx_tail)(bool dcs, bool phase_shift);
     void (*tx_tail_end)(void);
     void (*tx_fsk)(const uint8_t *data, uint32_t length, bool wide);
+    void (*tx_baseband)(bool on);
+    void (*ssb_baseband)(void);
+    void (*rf_gain)(uint16_t gains);
 
     /* Receive */
     void (*af_out)(bool on);

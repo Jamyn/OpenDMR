@@ -316,8 +316,9 @@ void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)
 
 // aprs.c's test frame (#381): 3 octets told apart from the beacon's flags, 24 bits
 const uint8_t fake_aprs_test_frame[3] = {0x12, 0x34, 0x56};
-uint16_t aprs_test_frame(const uint8_t **frame)
+uint16_t aprs_test_frame(int flags, const uint8_t **frame)
 {
+    fake.aprs_test_flags = flags;
     *frame = fake_aprs_test_frame;
     return 24;
 }
@@ -473,3 +474,21 @@ volatile uint32_t uart_rx_overruns[2];
 volatile uint32_t input_cable_keys;
 volatile uint32_t flash_wait_timeouts;
 void power_off_request(void) {}
+
+/* ---- SSB transmit tests (radio_tx.c) and the last YSF call (ysf_radio.c) ---- */
+
+bool radio_ssb_test(const struct ssb_tx_test *test)
+{
+    fake.ssb_calls++;
+    fake.ssb_off = (test == NULL);
+    if (test != NULL) {
+        fake.ssb = *test;
+    }
+    return !fake.ssb_refuse;
+}
+
+bool ysf_radio_call(ysf_call_t *out)
+{
+    *out = fake.ysf_call;
+    return fake.ysf_active;
+}

@@ -20,7 +20,7 @@ GLUE = CProgram(
              'src/services/nxdn_radio.c', 'src/services/nxdn_core.c', 'src/services/fsk4.c',
              'src/services/last_heard.c',
              'src/services/m17_radio.c', 'src/services/m17_core.c', 'src/services/m17_demod.c', 'src/services/crc.c',
-             'src/services/ysf_radio.c', 'src/services/ysf_core.c', 'src/services/p25_demod.c',
+             'src/services/ysf_radio.c', 'src/services/ysf_core.c', 'src/services/p25_demod.c', 'src/services/ysf_gps.c',
              # ysf_core.c's AMBE+2 and FEC (as tests/ysf)
              'vocoder/c/ambe/ambe_frame.c', 'vocoder/c/ambe/ambe_tables.c', 'p25/c/p25/p25_fec.c',
              'p25/c/imbe/imbe_frame.c',

@@ -38,12 +38,14 @@
 // tsSetManualOverride(), setOverrideTGorPC()). In this order:
 //   a TG / PC entered or picked (# entry, contacts, last heard): a channel's in RAM, the VFOs' settings.override_tg
 //   the RX group's TG          LEFT / RIGHT step through the channel's RX group list (current_index_in_trx_group_list)
-//   the channel's contact
+//   the channel's contact      (its TX contact)
+//   the RX group's first TG    (a channel without a contact)
 // The timeslot: the manual override of settings.ts_manual_override (* toggles it; a contact picked brings its own),
 // else on a VFO the contact's override, else the channel's (VFO's). On a codeplug channel the channel's own contact
 // doesn't override its timeslot, and what is picked there lasts until another channel, the VFO, or power off
 // (tx_target_channel_forget(), from channel_screen.c); a VFO keeps it.
 
+#define TX_TARGET_GROUP_NONE (-1) // current_index_in_trx_group_list: not stepped (the channel's contact)
 #define TX_TARGET_PC_FLAG 0x03 // the top byte of a private call (HR_C7000 PC_CALL_FLAG)
 
 typedef enum {

@@ -42,6 +42,7 @@
 #define MAGIC   0x3154504F // "OPT1"
 // Where the APRS "Send via" was until 0.10.3: bits 1..2, the 2nd one shared with EXTRA_OPTION_HIDE_RECENT_CALLERS
 #define OLD_APRS_VIA_MASK (3UL << 1)
+#define SAT_ELEVATION_DEFAULT 20 // degrees: a pass lower than this is hard to work
 
 typedef extra_options_block_t block_t;
 _Static_assert(sizeof(block_t) == 16, "aprs_via is the padding byte of before: the block keeps its size");
@@ -64,7 +65,7 @@ void extra_options_load(void)
         block.aprs_gateway[1] = (uint8_t)(APRS_DMR_GATEWAY_DEFAULT >> 8);
         block.aprs_gateway[2] = (uint8_t)APRS_DMR_GATEWAY_DEFAULT;
         block.aprs_via = APRS_VIA_AFSK;
-    } else if (block.aprs_via > APRS_VIA_BOTH) {
+    } else if (block.aprs_via > APRS_VIA_ALL) {
         // A block before aprs_via: the value as read until 0.10.3, from bits 1..2. The bits stay as they are, so the
         // recent callers (bit 2) are shown or hidden as before; from now on the two are apart.
         uint8_t via = (uint8_t)((block.bits & OLD_APRS_VIA_MASK) >> 1);
@@ -89,6 +90,22 @@ void extra_option_set(uint32_t bit, bool on)
     }
 }
 
+uint8_t extra_options_sat_elevation(void)
+{
+    uint8_t stored = block.sat_elevation; // degrees + 1
+
+    return ((stored == 0) || (stored > EXTRA_OPTIONS_SAT_ELEVATION_MAX + 1)) ? SAT_ELEVATION_DEFAULT
+                                                                             : (uint8_t)(stored - 1);
+}
+
+void extra_options_set_sat_elevation(uint8_t degrees)
+{
+    if ((degrees <= EXTRA_OPTIONS_SAT_ELEVATION_MAX) && ((degrees + 1) != block.sat_elevation)) {
+        block.sat_elevation = (uint8_t)(degrees + 1);
+        (void)flash_write(ADDRESS, (const uint8_t *)&block, sizeof(block));
+    }
+}
+
 void extra_options_get_block(extra_options_block_t *copy)
 {
     *copy = block;
@@ -104,12 +121,12 @@ void extra_options_set_block(const extra_options_block_t *copy)
 
 uint8_t extra_options_aprs_via(void)
 {
-    return (block.aprs_via <= APRS_VIA_BOTH) ? block.aprs_via : APRS_VIA_AFSK;
+    return (block.aprs_via <= APRS_VIA_ALL) ? block.aprs_via : APRS_VIA_AFSK;
 }
 
 void extra_options_set_aprs_via(uint8_t via)
 {
-    if (via > APRS_VIA_BOTH) {
+    if (via > APRS_VIA_ALL) {
         via = APRS_VIA_AFSK;
     }
     if (via != block.aprs_via) {

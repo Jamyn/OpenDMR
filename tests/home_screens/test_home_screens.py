@@ -63,6 +63,8 @@ SCENARIOS = (
     'channel_scan',
     'channel_keep_over_menus',
     'channel_api',
+    'channel_select_zone',
+    'channel_select_zone_last',
     'channel_scan_limits',
     'channel_monitor',
     'channel_followed_group',
@@ -107,12 +109,6 @@ FAULTS = (
     fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
                                     'says Delete); digit_entry.c ends the whole entry on its release',
           'the back key deleted one digit: still typing', 'the menu key sets the three left: 435.00000'),
-    fault('channel_select_zone', "#457: channel_screen.c channel_screen_select() looks in the zone shown and the "
-                                 "settings' zone, then All channels, which it keeps as the zone: a dual watch channel "
-                                 "path from another zone leaves the channel screen in All channels",
-          'Digital, 2/5', 'Local, 3/5'),
-    fault('channel_select_zone_last', "#457: the same with the channel in two zones: All channels, not the zone it "
-                                      "was used last in", 'Both, where 7 was used last'),
 )
 
 

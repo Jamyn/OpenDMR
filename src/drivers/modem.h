@@ -47,11 +47,22 @@ void modem_set_mod_scale(uint32_t scale);
 void modem_fm_receive(bool wide, uint8_t dac_gain); // dac_gain: GCR_DACL (factory_cal_rx_dac_gain())
 void modem_fm_transmit(bool wide, uint8_t mic_gain); // mic_gain: GCR_ADCL (settings.mic_gain_fm)
 void modem_fm_audio(bool on);                        // the received audio through to the DAC
+void modem_mic_gain(uint8_t gain);                   // GCR_ADCL: the codec's mic gain (DMR's setting, SSB)
 
 #define MODEM_BEEP_BLOCK 32 // bytes: 16 samples
 void modem_beep(bool on);                            // the prompt path to the DAC (the FM audio path off meanwhile)
 bool modem_beep_fifo_full(void);
 void modem_beep_write(const uint8_t data[MODEM_BEEP_BLOCK]);
 void modem_pa_drive(uint16_t value);                 // the PA bias DAC, 0 - 4095 (0: off)
+void modem_pa_drive_now(uint16_t value);             // the same from an interrupt, no lock check (checked before)
+
+// FM transmitted from the TX RAM (SSB, ssb_tx.c): the baseband's FM path modulates (its MOD2, the FD6818 set up for
+// it: trx_tx_baseband()) what the CPU writes there, DC coupled, about 0.70 Hz a unit; on: the registers saved, off:
+// put back. Two halves of MODEM_FM_RAM_HALF samples at 8 kHz; modem_fm_ram_cpu_half(): the one the CPU may write
+// (0, 1; -1: none), the baseband plays the other
+#define MODEM_FM_RAM_HALF 256
+void modem_fm_ram_transmit(bool on);
+int modem_fm_ram_cpu_half(void);
+void modem_fm_ram_put(uint32_t index, int16_t value); // index 0 .. 2 * MODEM_FM_RAM_HALF - 1
 
 #endif

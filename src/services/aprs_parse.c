@@ -119,7 +119,7 @@ static bool degrees(const uint8_t *p, int deg_digits, int32_t *e6)
     int32_t hundredths = (m[0] * 1000) + (m[1] * 100) + (m[2] * 10) + m[3]; // of a minute
 
     *e6 = (deg * 1000000) + ((hundredths * 1000) / 6); // 1/100 minute = 1e6 / 6000 micro degrees
-    return true;
+    return (m[0] < 6) && (*e6 <= ((deg_digits == 3) ? 180000000 : 90000000)); // minutes under 60, not past the ends
 }
 
 static uint32_t base91(const uint8_t *p)
@@ -180,8 +180,14 @@ static bool position(aprs_packet_t *out, const uint8_t *p, int n)
                 return false;
             }
         }
-        out->lat_e6 = 90000000 - (int32_t)(((int64_t)base91(p + 1) * 1000000) / 380926);
-        out->lon_e6 = -180000000 + (int32_t)(((int64_t)base91(p + 5) * 1000000) / 190463);
+        uint32_t lat = base91(p + 1);
+        uint32_t lon = base91(p + 5);
+
+        if ((lat > 68566680) || (lon > 68566680)) { // past 90 S / 180 E
+            return false;
+        }
+        out->lat_e6 = 90000000 - (int32_t)(((int64_t)lat * 1000000) / 380926);
+        out->lon_e6 = -180000000 + (int32_t)(((int64_t)lon * 1000000) / 190463);
         out->symbol[0] = (char)p[0];
         out->symbol[1] = (char)p[9];
         out->has_position = true;
@@ -234,7 +240,7 @@ static bool mic_e(aprs_packet_t *out, const uint8_t *dest, const uint8_t *p, int
     if (m >= 60) {
         m -= 60;
     }
-    if ((d < 0) || (d > 179) || (m < 0) || (m > 59) || (h < 0) || (h > 99)) {
+    if ((digit[2] > 5) || (lat > 90000000) || (d < 0) || (d > 179) || (m < 0) || (m > 59) || (h < 0) || (h > 99)) {
         return false;
     }
     int32_t lon = (d * 1000000) + ((((m * 100) + h) * 1000) / 6);

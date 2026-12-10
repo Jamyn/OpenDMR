@@ -88,6 +88,16 @@ void extra_option_set(uint32_t bit, bool on)
     fake_extra_saves++;
 }
 uint8_t extra_options_aprs_via(void) { return fake_aprs_via; }
+uint8_t fake_sat_elevation = 20;
+uint8_t extra_options_sat_elevation(void) { return fake_sat_elevation; }
+void extra_options_set_sat_elevation(uint8_t degrees)
+{
+    if (degrees <= EXTRA_OPTIONS_SAT_ELEVATION_MAX) {
+        fake_sat_elevation = degrees;
+        fake_extra_saves++;
+    }
+}
+volatile uint8_t ssb_tx_enabled; // ssb_tx.c: the menu's SSB TX, off at every start
 
 // dmr_ids.c's choice of which modes' callers are looked up, as the firmware has it (the P25 one is an extra option)
 bool dmr_ids_lookup_for(uint8_t mode)

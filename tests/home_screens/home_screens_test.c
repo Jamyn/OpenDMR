@@ -1151,30 +1151,40 @@ static void channel_keep_over_menus(void)
                                                         radio_channel.rx_freq == 43912500);
 }
 
-// #457: a channel selected from another screen (the dual watch) that the zone shown doesn't have: the first zone that
-// has it, All channels only for a channel in no zone (it was All channels at once, kept as the zone after)
+// #457: a channel selected from another screen (the dual watch) goes to its own zone, the one its path was picked in;
+// a channel that zone no longer has, or no own zone and a channel the zone shown doesn't have: All channels
 static void channel_select_zone(void)
 {
     codeplug_channel_t c;
 
     start_channel(); // Local
-    CHECK("channel 7, not in Local: Digital", channel_screen_select(7));
+    CHECK("channel 7, its own zone Digital", channel_screen_select(7, 1));
     data_event(UI_DATA_SIGNAL);
     CHECK("Digital, 2/5", tuned_to(7) && shown_contains("Digital  2/5") && (settings.current_zone == 1));
-    CHECK("channel 3, not in Digital: Local", channel_screen_select(3));
+    CHECK("channel 3, its own zone Local", channel_screen_select(3, 0));
     data_event(UI_DATA_SIGNAL);
     CHECK("Local, 3/5", tuned_to(3) && shown_contains("Local  3/5") && (settings.current_zone == 0));
+    CHECK("channel 7, no own zone, not in Local", channel_screen_select(7, -1));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("no own zone: All channels, 7/10", tuned_to(7) && shown_contains("7/10") && (settings.current_zone == 2));
+    CHECK("channel 3, its own zone Digital no longer has it", channel_screen_select(3, 1));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("not in its own zone: All channels, 3/10", tuned_to(3) && shown_contains("3/10") &&
+                                                         (settings.current_zone == 2));
+    CHECK("channel 2, an own zone past the last", channel_screen_select(2, 9));
+    data_event(UI_DATA_SIGNAL);
+    CHECK("a zone past the last taken as none: the zone shown", tuned_to(2) && shown_contains("2/10"));
     memset(&c, 0, sizeof(c));
     strcpy(c.name, "New");
     c.rx_freq = c.tx_freq = 14600000;
     c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
     CHECK("a channel in no zone written", codeplug_write_new_channel(&c) == 11);
-    CHECK("channel 11, in no zone: selected", channel_screen_select(11));
+    CHECK("channel 11, in no zone, its own zone Local", channel_screen_select(11, 0));
     data_event(UI_DATA_SIGNAL);
     CHECK("All channels, 11/11", tuned_to(11) && shown_contains("11/11") && (settings.current_zone == 2));
 }
 
-// #457: a channel in two zones goes to the one it was used last in, not the first that has it
+// #457: a channel in two zones goes to its own zone, whichever zone is shown or has it first
 static void channel_select_zone_last(void)
 {
     static const uint8_t three[32] = {0x07};
@@ -1184,20 +1194,16 @@ static void channel_select_zone_last(void)
     fw_put(ADDR_ZONE_IN_USE, three, sizeof(three));
     codeplug_init();
     channel_screen_zone_changed();
-    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
-    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
-    tap(UI_KEY_UP);
-    tap(UI_KEY_UP);
-    tap(UI_KEY_UP);
+    CHECK("channel 7 from Local, its own zone Both", channel_screen_select(7, 2));
     data_event(UI_DATA_SIGNAL);
-    CHECK("Both, channel 7 used there", tuned_to(7) && shown_contains("Both  4/4"));
-    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
-    tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
+    CHECK("Both, 4/4", tuned_to(7) && shown_contains("Both  4/4") && (settings.current_zone == 2));
+    CHECK("channel 7 from Both, its own zone Digital", channel_screen_select(7, 1));
     data_event(UI_DATA_SIGNAL);
-    CHECK("back in Local", shown_contains("Local") && (settings.current_zone == 0));
-    CHECK("channel 7, in Digital and Both: selected", channel_screen_select(7));
+    CHECK("Digital, 2/5", tuned_to(7) && shown_contains("Digital  2/5") && (settings.current_zone == 1));
+    CHECK("channel 5 from Digital, its own zone Both", channel_screen_select(5, 2));
     data_event(UI_DATA_SIGNAL);
-    CHECK("Both, where 7 was used last", tuned_to(7) && shown_contains("Both  4/4") && (settings.current_zone == 2));
+    CHECK("Both, 2/4, not Local where it comes first", tuned_to(5) && shown_contains("Both  2/4") &&
+                                                           (settings.current_zone == 2));
 }
 
 // The calls the other screens make (zone list, quick menu, dual watch, lockouts)
@@ -1206,12 +1212,12 @@ static void channel_api(void)
     codeplug_channel_t c;
 
     start_channel();
-    CHECK("a channel not in use: false", !channel_screen_select(99) && !channel_screen_select(0));
+    CHECK("a channel not in use: false", !channel_screen_select(99, -1) && !channel_screen_select(0, -1));
     tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2); // All channels shown (the other zone that has 7: channel_select_zone)
-    CHECK("channel 7 in All channels, the zone shown", channel_screen_select(7));
+    CHECK("channel 7 in All channels, the zone shown", channel_screen_select(7, -1));
     data_event(UI_DATA_SIGNAL);
     CHECK("shown and tuned", tuned_to(7) && shown_contains("7/10") && settings.current_zone == 2);
-    CHECK("channel 3 in the zone shown", channel_screen_select(3));
+    CHECK("channel 3 in the zone shown", channel_screen_select(3, -1));
     data_event(UI_DATA_SIGNAL);
     CHECK("All channels, 3/10", tuned_to(3) && shown_contains("3/10"));
     channel_screen_set_squelch(30);
@@ -1223,13 +1229,13 @@ static void channel_api(void)
     tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
     tap_with(UI_KEY_DOWN, UI_MODIFIER_SK2);
     CHECK("All channels again: on channel 3", tuned_to(3));
-    CHECK("channel 2 in the zone shown", channel_screen_select(2));
+    CHECK("channel 2 in the zone shown", channel_screen_select(2, -1));
     data_event(UI_DATA_SIGNAL);
     CHECK("All channels, 2/10", tuned_to(2) && shown_contains("2/10"));
     tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
     tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // Digital
     settings.current_zone = 0;            // the zone list picked Local, the screen not shown since
-    CHECK("channel 2 from the settings' zone", channel_screen_select(2));
+    CHECK("channel 2 from the settings' zone", channel_screen_select(2, -1));
     data_event(UI_DATA_SIGNAL);
     CHECK("Local, 2/5", tuned_to(2) && shown_contains("Local  2/5"));
     CHECK("channel 6 is added to Local", codeplug_add_channel_to_zone(0, 6));

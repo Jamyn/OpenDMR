@@ -46,8 +46,6 @@
 #include "dstar_radio.h"
 #include "nxdn_id.h"
 
-#define DMR_DEFAULT_TG 9 // a DMR channel or VFO without a contact transmits to it
-
 #define TS_MASK           0x03
 #define TS_CONTACT_SHIFT  6    // tsSetContactHasBeenOverriden(): a bit for each source after the 3 x 2 bits
 #define FLAG2_TIMESLOT_2  0x40
@@ -83,22 +81,26 @@ static void set_contact_overridden(bool on)
     settings.ts_manual_override = on ? (settings.ts_manual_override | bit) : (settings.ts_manual_override & ~bit);
 }
 
-// The RX group's TG at current_index_in_trx_group_list, else the channel's contact; false: none
+// The TG stepped to in the RX group list (current_index_in_trx_group_list, LEFT / RIGHT), else the channel's own
+// contact (its TX contact: TX_TARGET_GROUP_NONE until stepped, so a channel transmits where its codeplug says), else
+// the RX group's first TG; false: none
 static bool channel_contact(const codeplug_channel_t *channel, codeplug_contact_t *contact)
 {
     codeplug_rx_group_t group;
     int16_t *index = &settings.current_index_in_trx_group_list[(tx_target_source() + 1) % 3];
+    bool has_group = (channel->rx_group_list != 0) && codeplug_get_rx_group(channel->rx_group_list, &group) &&
+                     (group.contact_count > 0);
 
-    if ((channel->rx_group_list != 0) && codeplug_get_rx_group(channel->rx_group_list, &group) &&
-        (group.contact_count > 0)) {
-        if ((*index < 0) || (*index >= group.contact_count)) {
-            *index = 0;
-        }
-        if (codeplug_get_contact(group.contacts[*index], contact)) {
-            return true;
-        }
+    if (has_group && (*index >= group.contact_count)) {
+        *index = TX_TARGET_GROUP_NONE;
     }
-    return (channel->contact != 0) && codeplug_get_contact(channel->contact, contact);
+    if (has_group && (*index >= 0) && codeplug_get_contact(group.contacts[*index], contact)) {
+        return true;
+    }
+    if ((channel->contact != 0) && codeplug_get_contact(channel->contact, contact)) {
+        return true;
+    }
+    return has_group && codeplug_get_contact(group.contacts[0], contact);
 }
 
 void tx_target_get(const codeplug_channel_t *channel, tx_target_t *target)
@@ -199,6 +201,7 @@ void tx_target_apply(codeplug_channel_t *channel, tx_target_t *target)
         return;
     }
     tx_target_get(channel, target);
+    uint32_t tx_id = target->id; // 0: none, TG 9 for the radio (dmr_set_tx_id())
     if ((target->id & CODEPLUG_CONTACT_ID_MAX) == 0) {
         // No contact (an FM channel switched to DMR with the keys, a DMR channel without one): TG 9, the local group,
         // shown on the channel. TG 0 isn't a call: receivers don't show it, repeaters and BrandMeister drop it
@@ -207,7 +210,7 @@ void tx_target_apply(codeplug_channel_t *channel, tx_target_t *target)
     }
     channel->flag2 = (uint8_t)((target->timeslot == 2) ? (channel->flag2 | FLAG2_TIMESLOT_2)
                                                        : (channel->flag2 & ~FLAG2_TIMESLOT_2));
-    dmr_set_tx_id(target->id);
+    dmr_set_tx_id(tx_id);
 }
 
 void tx_target_set(uint32_t id, bool private_call)
@@ -255,7 +258,20 @@ int tx_target_step_group(const codeplug_channel_t *channel, int step)
 
     if ((channel->rx_group_list != 0) && codeplug_get_rx_group(channel->rx_group_list, &group) &&
         (group.contact_count > 1) && (*override_tg() == 0)) {
-        *index = (int16_t)((((*index + step) % group.contact_count) + group.contact_count) % group.contact_count);
+        int from = *index;
+
+        if ((from < 0) || (from >= group.contact_count)) {
+            // not stepped yet: from what is shown. No contact: the first TG; the contact: its place in the group, else
+            // (not in it) from before the first TG, so + gives the first and - the last
+            from = ((channel->contact == 0) || (step < 0)) ? 0 : -1;
+            for (int k = 0; (channel->contact != 0) && (k < group.contact_count); k++) {
+                if (group.contacts[k] == channel->contact) {
+                    from = k;
+                    break;
+                }
+            }
+        }
+        *index = (int16_t)((((from + step) % group.contact_count) + group.contact_count) % group.contact_count);
         stepped = *index;
         if ((tx_target_source() == TX_TARGET_CHANNEL) && codeplug_get_contact(group.contacts[*index], &contact)) {
             tx_target_set_timeslot(codeplug_contact_timeslot(&contact)); // 0: the channel's
@@ -276,9 +292,9 @@ void tx_target_channel_forget(void)
     int16_t *index = &settings.current_index_in_trx_group_list[(TX_TARGET_CHANNEL + 1) % 3];
 
     channel_override_tg = 0;
-    if (((settings.ts_manual_override & channel_bits) != 0) || (*index != 0)) {
+    if (((settings.ts_manual_override & channel_bits) != 0) || (*index != TX_TARGET_GROUP_NONE)) {
         settings.ts_manual_override = (uint16_t)(settings.ts_manual_override & ~channel_bits);
-        *index = 0;
+        *index = TX_TARGET_GROUP_NONE;
         settings_changed();
     }
 }

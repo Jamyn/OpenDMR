@@ -9,6 +9,8 @@
 #include "ui.h"
 #include "radio.h"
 #include "dual_watch.h"
+#include "ssb_tx.h"
+#include "ysf_radio.h"
 
 #define FAKE_POSTS_MAX 32
 
@@ -57,6 +59,7 @@ typedef struct {
     int aprs_sends;
     uint8_t aprs_bits[64];
     uint16_t aprs_bit_count;
+    int aprs_test_flags; // aprs_test_frame(): the flags asked for before the frame
     bool aprs_baud300;
     uint32_t aprs_frequency;
     radio_request_t aprs_result;
@@ -86,6 +89,14 @@ typedef struct {
     uint16_t fm_reg[256];
     bool fm_ok;
     int fm_reads, fm_writes;
+    // radio_ssb_test(): the last test asked for (ssb_off: NULL, back to FM), what it answers
+    int ssb_calls;
+    bool ssb_off;
+    ssb_tx_test_t ssb;
+    bool ssb_refuse;
+    // ysf_radio_call(): the last YSF call and whether it is on now
+    ysf_call_t ysf_call;
+    bool ysf_active;
 } fake_t;
 
 extern fake_t fake;

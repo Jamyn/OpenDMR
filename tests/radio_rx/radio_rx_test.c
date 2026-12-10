@@ -221,6 +221,25 @@ bool aprs_radio_start(void)
     return aprs_start_ok;
 }
 void aprs_radio_stop(void) { ev("aprs_radio_stop"); }
+// The APRS receiver's counts the carrier gate reads (#475): HDLC flag runs found, loud halves (voice)
+static uint32_t flag_runs, loud_halves;
+uint32_t aprs_radio_flag_runs(void) { return flag_runs; }
+uint32_t aprs_radio_loud_halves(void) { return loud_halves; }
+
+// USB / LSB received through the CPU (ssb_radio.c): wanted for USB / LSB when ssb_rx_on, the calls logged
+static bool ssb_rx_on;
+bool ssb_radio_wanted(uint8_t mode) { return ssb_rx_on && codeplug_mode_is_ssb(mode); }
+void ssb_radio_start(uint32_t rx_freq, bool lsb)
+{
+    (void)rx_freq;
+    ev(lsb ? "ssb_radio_start lsb" : "ssb_radio_start usb");
+}
+void ssb_radio_stop(void) { ev("ssb_radio_stop"); }
+void ssb_radio_retune(uint32_t rx_freq)
+{
+    (void)rx_freq;
+    ev("ssb_radio_retune");
+}
 bool data_take_request(uint16_t *id)
 {
     *id = data_request;

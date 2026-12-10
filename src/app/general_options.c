@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include "util.h"
 #include "settings.h"
+#include "extra_options.h"
 #include "codeplug.h"
 #include "text.h"
 #include "options.h"
@@ -256,6 +257,23 @@ static const ui_custom_t satellite = {
     .change = satellite_change,
 };
 
+static void sat_elevation_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%u°", (unsigned)extra_options_sat_elevation());
+}
+
+static void sat_elevation_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_options_set_sat_elevation(
+        (uint8_t)CLAMP(extra_options_sat_elevation() + direction, 0, EXTRA_OPTIONS_SAT_ELEVATION_MAX));
+}
+
+static const ui_custom_t sat_elevation = {
+    .format = sat_elevation_format,
+    .change = sat_elevation_change,
+};
+
 /* GPS: none (not detected, can't be changed), off, on, NMEA (sentences out of the cable) */
 
 static void gps_format(char *buffer, size_t size)
@@ -429,6 +447,7 @@ static const ui_item_t general_options_items[] = {
     {TEXT_AUTO_POWER_OFF, ICONS_COUNT, UI_ITEM_CUSTOM, &apo, NULL},
     {TEXT_APO_WITH_RF, ICONS_COUNT, UI_ITEM_CUSTOM, &apo_with_rf, NULL},
     {TEXT_SATELLITE_SHORT, ICONS_COUNT, UI_ITEM_CUSTOM, &satellite, NULL},
+    {TEXT_SAT_FILTER_ELEVATION, ICONS_COUNT, UI_ITEM_CUSTOM, &sat_elevation, NULL},
     {TEXT_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &gps, NULL},
     {TEXT_MENU_PLACES, ICONS_COUNT, UI_ITEM_CUSTOM, &menu_places, NULL},
     {TEXT_USER_DMR_ID, ICONS_COUNT, UI_ITEM_CUSTOM, &own_id, NULL},

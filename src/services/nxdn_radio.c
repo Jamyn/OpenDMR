@@ -66,7 +66,7 @@
 
 #define PCM_FRAMES     16   // 320 ms of decoded voice
 #define PLAY_START     4    // frames queued before the playback starts: they come 4 at a time every 80 ms (an NXDN
-#define PLAY_START_MS  10   // frame, decoded once its last quarter, 16 ms, is read): one frame's, kept this long
+#define PLAY_START_MS  5    // frame, the recording read every 1 ms): one frame's, kept this long (the frames' jitter)
 #define CALL_TIMEOUT   320  // ms without a voice frame: the call ended (a frame is 80 ms)
 #define TAP_SAMPLES    2048 // the last samples as recorded, for tools over the cable (256 ms)
 #define VCH_LOG        256  // the last voice frames received, for tools over the cable (5 s)
@@ -335,13 +335,14 @@ static void play_tap(const int16_t *x, int n)
 }
 
 static const voice_play_cfg_t play_cfg = {
-    .frames = pcm,
+    .frames = &pcm[0][0],
     .count = PCM_FRAMES,
     .start = PLAY_START,
     .start_ms = PLAY_START_MS,
     .underruns = &nxdn_radio_stats.underruns,
     .writes = &nxdn_radio_stats.feed_writes,
     .tap = play_tap,
+    .agc = true,
 };
 
 /* ---- transmit ---- */
@@ -521,6 +522,7 @@ static void end_call(void)
 
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT,
+    .read_parts = true,
     .overlay = OVERLAY_AMBE,
     .play = &play_cfg,
     .rx_init = rx_init,

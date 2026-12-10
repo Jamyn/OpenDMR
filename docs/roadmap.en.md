@@ -58,7 +58,8 @@ Suggestions are welcome in the [issues](https://github.com/va3bpf/OpenDMR/issues
 
 - Playing VW (full rate IMBE): the IMBE decoder is in the P25 overlay, needed next to the AMBE one
 - YSF channels in the CPS (mode, DG-ID); YSF calls in Last heard
-- Over the air tests with Yaesu radios; GPS (DT1/DT2), Wires-X
+- Over the air tests with Yaesu radios; GPS (DT1/DT2) done (display and DN calls carry the position), waiting for an
+  over the air test; Wires-X
 
 **D-STAR** (simplex voice receive and transmit done, works with an MMDVM hotspot, see [dstar/README.md](../dstar/README.md))
 

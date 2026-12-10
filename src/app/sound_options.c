@@ -40,8 +40,7 @@
 #include "options.h"
 #include "sound.h"
 
-#define TIMEOUT_BEEP_MAX     4 // 5 s units
-#define TIMEOUT_BEEP_UNIT_S  5
+#define TIMEOUT_BEEP_ON 2 // the value kept for on (settings.c default)
 #define BEEP_VOLUME_ZERO     2 // divider: (2 - divider) x 3 dB, from +6 dB (0) to -24 dB (10)
 #define BEEP_VOLUME_MAX      10
 #define BEEP_VOLUME_DB_STEP  3
@@ -57,8 +56,8 @@
 #define VOX_THRESHOLD_MAX    VOX_LEVELS
 #define VOX_TAIL_MIN         1 // 500 ms units: 0.5 s .. 5 s
 #define VOX_TAIL_MAX         10
-#define DMR_RX_AGC_MAX       8 // 0: off, then (value - 1) x 3 dB
-#define DMR_RX_AGC_DB_STEP   3
+#define DMR_RX_AGC_MAX       5 // 0: off, then the level by name; each step doubles the gain (dmr_sound.c agc_factors),
+                               // and above 5 the voice clips, so 6 - 8 (an older setting) show and change as 5
 
 // Audio prompt modes (audio_prompt_mode). The voice prompt levels need the voice prompt data, which this firmware
 // doesn't load (yet): only silent, beep and "no keys" are offered, as the main firmware does without the data.
@@ -83,29 +82,30 @@ static void format_text(text_id_t id, char *buffer, size_t size)
     snprintf(buffer, size, "%s", text(id));
 }
 
-/* Timeout beep: 5 s units before the end of the transmit timeout; 0: none */
+/* Timeout beep: on / off (the last seconds of the transmit timeout beep); the byte is kept, 0: off */
 
 static void timeout_beep_format(char *buffer, size_t size)
 {
-    if (silent() || (settings.tx_timeout_beep_x5_secs == 0)) {
+    if (silent()) {
         format_text(TEXT_N_A, buffer, size);
     } else {
-        snprintf(buffer, size, "%ds", settings.tx_timeout_beep_x5_secs * TIMEOUT_BEEP_UNIT_S);
+        format_text((settings.tx_timeout_beep_x5_secs != 0) ? TEXT_ON : TEXT_OFF, buffer, size);
     }
 }
 
 static void timeout_beep_change(int direction, uint8_t modifiers)
 {
+    (void)direction;
     (void)modifiers;
     if (!silent()) {
-        settings.tx_timeout_beep_x5_secs =
-            (uint8_t)CLAMP(settings.tx_timeout_beep_x5_secs + direction, 0, TIMEOUT_BEEP_MAX);
+        settings.tx_timeout_beep_x5_secs = (settings.tx_timeout_beep_x5_secs != 0) ? 0 : TIMEOUT_BEEP_ON;
     }
 }
 
 static const ui_custom_t timeout_beep = {
     .format = timeout_beep_format,
     .change = timeout_beep_change,
+    .is_bool = true,
 };
 
 /* Beep volume: a divider, so up is a smaller one */
@@ -305,22 +305,27 @@ static const ui_custom_t prompt = {
     .change = prompt_change,
 };
 
-/* DMR receive AGC: off, then 0 dB .. 21 dB */
+/* Receive AGC: off, then how loud it levels the voice: very soft (peaks at about 6 % of full scale) .. max (about
+   full scale) */
+
+static const text_id_t dmr_rx_agc_names[DMR_RX_AGC_MAX + 1] = {
+    TEXT_OFF, TEXT_AGC_VERY_SOFT, TEXT_AGC_SOFT, TEXT_AGC_MEDIUM, TEXT_AGC_LOUD, TEXT_AGC_MAX,
+};
 
 static void dmr_rx_agc_format(char *buffer, size_t size)
 {
-    if (settings.dmr_rx_agc == 0) {
-        format_text(TEXT_OFF, buffer, size);
-    } else {
-        snprintf(buffer, size, "%ddB", (settings.dmr_rx_agc - 1) * DMR_RX_AGC_DB_STEP);
-    }
+    uint8_t v = settings.dmr_rx_agc;
+
+    format_text(dmr_rx_agc_names[(v > DMR_RX_AGC_MAX) ? DMR_RX_AGC_MAX : v], buffer, size);
 }
 
 // Read by the DMR playback at each buffer (dmr_sound.c): 0 plays the audio as decoded
 static void dmr_rx_agc_change(int direction, uint8_t modifiers)
 {
     (void)modifiers;
-    settings.dmr_rx_agc = (uint8_t)CLAMP(settings.dmr_rx_agc + direction, 0, DMR_RX_AGC_MAX);
+    int v = (settings.dmr_rx_agc > DMR_RX_AGC_MAX) ? DMR_RX_AGC_MAX : settings.dmr_rx_agc;
+
+    settings.dmr_rx_agc = (uint8_t)CLAMP(v + direction, 0, DMR_RX_AGC_MAX);
 }
 
 static const ui_custom_t dmr_rx_agc = {

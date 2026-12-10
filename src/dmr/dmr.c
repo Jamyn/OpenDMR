@@ -243,10 +243,13 @@ void dmr_transmit(bool on)
     }
 }
 
+static bool tx_id_none; // no contact or RX group: nothing for the TG and RX group filters (#455)
+
 // The talk group or private call (tx_target.c): the engine sends it and filters the private calls with it
 void dmr_set_tx_id(uint32_t id)
 {
-    trxTalkGroupOrPcId = id;
+    tx_id_none = (id & 0x00FFFFFF) == 0;
+    trxTalkGroupOrPcId = tx_id_none ? DMR_DEFAULT_TG : id;
 }
 
 void dmr_set_own_id(uint32_t id)
@@ -292,7 +295,7 @@ bool dmr_tg_filter(uint32_t tg_or_pc, uint32_t source)
     }
     switch (nonVolatileSettings.dmrDestinationFilter) {
     case DMR_DESTINATION_FILTER_TG:
-        return (trxTalkGroupOrPcId & 0x00FFFFFF) == tg_or_pc;
+        return tx_id_none || ((trxTalkGroupOrPcId & 0x00FFFFFF) == tg_or_pc);
     case DMR_DESTINATION_FILTER_DC:
         return codeplugContactsContainsPC(source);
     case DMR_DESTINATION_FILTER_RXG:
@@ -301,8 +304,8 @@ bool dmr_tg_filter(uint32_t tg_or_pc, uint32_t source)
                 return true;
             }
         }
-        // the talk group selected too, even if not in the RX group
-        return (trxTalkGroupOrPcId & 0x00FFFFFF) == tg_or_pc;
+        // the talk group selected too, even if not in the RX group; nothing selected: all calls
+        return tx_id_none || ((trxTalkGroupOrPcId & 0x00FFFFFF) == tg_or_pc);
     default:
         break;
     }

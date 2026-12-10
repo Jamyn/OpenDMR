@@ -48,11 +48,17 @@
 #define EXTRA_OPTION_STYLE_CLASSIC       (1UL << 8) // the display style (#368): classic, the controls as up to 0.11 (the
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
+#define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
 
-// APRS "Send via" (aprs_via in the block)
+#define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
+
+// APRS "Send via" (aprs_via in the block). BOTH: AFSK and DMR (as before YSF came); ALL: AFSK, DMR and YSF, each
+// where the selected channel can take it (DMR LRRP on a DMR channel, the YSF position burst on a YSF channel).
 #define APRS_VIA_AFSK 0u
 #define APRS_VIA_DMR  1u
 #define APRS_VIA_BOTH 2u
+#define APRS_VIA_YSF  3u
+#define APRS_VIA_ALL  4u
 
 // Destination for APRS positions sent over DMR (LRRP to the APRS gateway). Stored in our own flash block, not in
 // settings_t, so the OpenGD77 CPS layout stays untouched. 222999 (the Italian gateway) is the default; the APRS
@@ -67,6 +73,8 @@ typedef struct {
     uint8_t aprs_gateway[3]; // 24 bit DMR ID, big endian; 0 / 0xFFFFFF: use the default
     uint8_t sms_format;      // the DMR text messages' format (dmr_sms.h); another value (a block before it): Motorola
     uint8_t aprs_via;        // APRS_VIA_x; 0xFF (a block before it): taken once from bits 1..2 (extra_options_load())
+    uint8_t sat_elevation;   // the satellite list's filter (#438): degrees + 1; 0 / above 90 (a block before it): 20
+    uint8_t spare;
 } extra_options_block_t;
 
 void extra_options_load(void); // after flash_init()
@@ -78,10 +86,12 @@ uint8_t extra_options_theme(void);          // the theme chosen (display.c); 0xF
 void extra_options_set_theme(uint8_t theme); // saved at once
 uint8_t extra_options_sms_format(void);                    // DMR text messages sent: dmr_sms.h DMR_SMS_xxx
 void extra_options_set_sms_format(uint8_t format);        // saved at once
-uint8_t extra_options_aprs_via(void);                     // APRS_VIA_AFSK / DMR / BOTH
+uint8_t extra_options_aprs_via(void);                     // APRS_VIA_AFSK / DMR / BOTH / YSF / ALL
 void extra_options_set_aprs_via(uint8_t via);             // saved at once
 uint32_t extra_options_aprs_dmr_gateway(void);            // 24 bit DMR ID, default when unset
 void extra_options_set_aprs_dmr_gateway(uint32_t id);     // saved at once
+uint8_t extra_options_sat_elevation(void);                // degrees: the satellite list's # filter, passes above it
+void extra_options_set_sat_elevation(uint8_t degrees);    // saved at once; at most EXTRA_OPTIONS_SAT_ELEVATION_MAX
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector); // a CPS sector write keeps the block
 
 #endif

@@ -38,6 +38,8 @@ extern int fake_fifo_keys, fake_fifo_finishes;
 extern bool fake_fifo_finish_keyed;
 extern uint32_t fake_fifo_underruns;    // what afrx_fifo_finish() returns
 extern uint32_t fake_mod_scale;         // afrx_fifo_prepare()'s
+extern bool fake_own_position;         // position_own(): the radio's own position known (fake_own_lat / fake_own_lon)
+extern int32_t fake_own_lat, fake_own_lon; // degrees x 100000
 extern bool fake_low_power;             // afrx_fifo_key()'s
 void glue_transmit(int mic_halves);     // the PTT held for so many mic halves: the task's transmit, as afrx.c does it
 bool glue_data(void);                   // afrx_data() asked: the task's data(), as afrx.c does it (false: not asked)

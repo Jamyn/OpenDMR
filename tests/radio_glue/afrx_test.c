@@ -81,12 +81,14 @@ static int rec_next;      // the next half to give (1: the first)
 static bool rec_quarter;  // its first quarter given already
 static bool quarters;     // the first quarter given while the modem writes the second
 static int lost_halves;
+static bool rec_parts;    // afrec_start(): the half being written read as it comes (afrx_ops_t.read_parts)
 volatile uint32_t afrec_half_us;
 static uint32_t half_end_at(int k) { return rec_start_us + 32000u * (uint32_t)k; }
 
-bool afrec_start(uint32_t bw)
+bool afrec_start(uint32_t bw, bool parts)
 {
     note("afrec_start");
+    rec_parts = parts;
     if (rec_start_fails) {
         return false;
     }
@@ -208,7 +210,7 @@ static void data(void)
 }
 
 static int16_t play_frames[4][VOICE_PLAY_SAMPLES];
-static const voice_play_cfg_t play = {play_frames, 4, 2, 0, NULL, NULL, NULL};
+static const voice_play_cfg_t play = {.frames = &play_frames[0][0], .count = 4, .start = 2};
 
 static afrx_ops_t ops = {
     .bw = AFREC_BW_NXDN,

@@ -20,5 +20,10 @@ extern codeplug_channel_t fake_tx_channel;
 extern char fake_tx_label[32];
 extern char fake_tx_title[32];
 extern int fake_tx_opens;
+// the receive meter of a pass (satellite_screen.c): the radio's frequency, signal and transmitting, the frame's carrier
+extern uint32_t fake_sat_rx_frequency;
+extern uint8_t fake_sat_signal;
+extern bool fake_sat_transmitting;
+extern bool fake_sat_receiving;
 
 #endif

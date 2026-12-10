@@ -35,16 +35,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define VOICE_PLAY_SAMPLES 160 // a frame: 20 ms
+#define VOICE_PLAY_SAMPLES 160 // a frame: 20 ms (the decoders' voice frame; frame_samples 0)
 
 typedef struct {
-    int16_t (*frames)[VOICE_PLAY_SAMPLES]; // the queue
+    int16_t *frames;                        // the queue: count frames of frame_samples, one after the other
     uint32_t count;                         // its frames
+    uint32_t frame_samples;                 // samples a frame, a multiple of 16; 0: VOICE_PLAY_SAMPLES (the decoders')
     uint32_t start;                         // frames queued before the playback starts (the decoder's bursts)
     uint32_t start_ms;                      //   and this long since the call's first frame (the bursts' jitter)
     volatile uint32_t *underruns;           // counters (or NULL): out of voice while playing (silence played)
     volatile uint32_t *writes;              //   voice blocks written
     void (*tap)(const int16_t *x, int n);   // the voice written (debug taps), or NULL
+    bool agc;                               // the receive AGC (settings.dmr_rx_agc) on this voice (not on SSB)
 } voice_play_cfg_t;
 
 // The queue empty, the playback allowed (a receiver starting, or back from transmitting)
@@ -57,6 +59,8 @@ void voice_play_stop(void);
 void voice_play_prepare(void);
 // The next frame to fill, NULL: the queue full (the frame to be dropped)
 int16_t *voice_play_frame(void);
+// The samples queued, not played yet (the frames filled, less what of the first is in the FIFO already)
+uint32_t voice_play_queued_samples(void);
 // That frame filled: queued (the playback starts once cfg.start frames are, cfg.start_ms after the call's first)
 void voice_play_put(void);
 // The call over: what is queued played out, then the speaker off

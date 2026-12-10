@@ -785,12 +785,12 @@ int satellite_max_elevation(int sat, int n)
 {
     satellite_t *s = &satellites[sat];
     satellite_pass_t *pass = &s->passes[n];
-    uint32_t t = pass->aos + ((pass->los - pass->aos) / 2);
-    float best = elevation(s, t);
-
     if (pass->max_elevation >= 0) {
         return pass->max_elevation;
     }
+    uint32_t t = pass->aos + ((pass->los - pass->aos) / 2);
+    float best = elevation(s, t);
+
     for (int direction = -1; direction <= 1; direction += 2) {
         uint32_t at = t;
         float last = best;

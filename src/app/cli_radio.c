@@ -39,7 +39,9 @@
 #include "aprs_dmr.h"
 #include "sms.h"
 #include "dmr.h"
+#include "ysf_radio.h"
 #include "systime.h"
+#include "ssb_tx.h"
 #include "cli.h"
 
 /* ---- The state ---- */
@@ -86,10 +88,26 @@ static void state_sms(cli_out_t *out)
     cli_put(out, "sms_format", "%u", (unsigned)sms_dmr_format());
 }
 
+// "ysf": the last YSF call (the fields stay after it ends), its position from the DT fields
+static void state_ysf(cli_out_t *out)
+{
+    ysf_call_t call;
+    bool active = ysf_radio_call(&call);
+
+    cli_put(out, "ysf_active", "%d", active ? 1 : 0);
+    cli_put(out, "ysf_src", "%s", call.src);
+    cli_put(out, "ysf_dst", "%s", call.dst);
+    cli_put(out, "ysf_dgid", "%u", (unsigned)call.dgid);
+    cli_put(out, "ysf_has_location", "%d", call.has_location ? 1 : 0);
+    cli_put(out, "ysf_lat", "%ld", (long)call.latitude_e5);
+    cli_put(out, "ysf_lon", "%ld", (long)call.longitude_e5);
+}
+
 const cli_state_t cli_radio_states[] = {
     {"radio", state_radio},
     {"aprs", state_aprs},
     {"sms", state_sms},
+    {"ysf", state_ysf},
     {NULL, NULL},
 };
 
@@ -152,23 +170,27 @@ static void run_data(cli_args_t *args, cli_out_t *out)
 
 static const uint8_t TEST_FRAME[50] = {[0 ... 49] = 0x7E}; // a test beacon: 400 bits of HDLC flags at 1200 baud
 
-// aprs beacon [FREQ [frame]]: on the channel, or on FREQ (10 Hz), as aprs.c sends one; "frame": a whole APRS frame
-// (aprs_test_frame()) instead of the flags, for the receiver's tests
+// aprs beacon [FREQ [frame [FLAGS]]]: on the channel, or on FREQ (10 Hz), as aprs.c sends one; "frame": a whole APRS
+// frame (aprs_test_frame()) instead of the flags, for the receiver's tests, after FLAGS flags (32, as a beacon)
 static void run_aprs_beacon(cli_args_t *args, cli_out_t *out)
 {
     int32_t frequency = 0;
-    bool frame = (args->count == 2) && (strcmp(args->word[1], "frame") == 0);
+    int32_t flags = 32;
+    bool frame = (args->count >= 2) && (strcmp(args->word[1], "frame") == 0);
 
-    if ((args->count > 2) || ((args->count == 2) && !frame)) {
+    if ((args->count > 3) || ((args->count >= 2) && !frame)) {
         cli_error(out, "args");
         return;
     }
     if ((args->count >= 1) && !cli_number(out, args->word[0], 0, 0x7FFFFFFF, &frequency)) {
         return;
     }
+    if ((args->count == 3) && !cli_number(out, args->word[2], 1, 64, &flags)) {
+        return;
+    }
     if (frame) {
         const uint8_t *bits;
-        uint16_t count = aprs_test_frame(&bits);
+        uint16_t count = aprs_test_frame((int)flags, &bits);
 
         reply_accepted(out, radio_aprs_send(bits, count, false, (uint32_t)frequency) != 0);
         return;
@@ -274,6 +296,115 @@ static void run_sms_send(cli_args_t *args, cli_out_t *out)
     reply_accepted(out, sms_send((uint32_t)id, strcmp(args->word[1], "group") == 0, "", text));
 }
 
+/* ---- SSB (test) ---- */
+
+// ssb tone HZ1 HZ2 usb|lsb PEAK: while transmitting FM (ptt on) it goes on as SSB of one tone (HZ2 0) or two, the
+// envelope's peak PEAK % of the PA curve's top (ssb_tx.c); refused: not transmitting, already on
+static void run_ssb_tone(cli_args_t *args, cli_out_t *out)
+{
+    int32_t hz1;
+    int32_t hz2;
+    int32_t peak;
+
+    if (args->count != 4) {
+        cli_error(out, "args");
+        return;
+    }
+    if (!cli_number(out, args->word[0], 50, 3500, &hz1) || !cli_number(out, args->word[1], 0, 3500, &hz2)) {
+        return;
+    }
+    bool lsb = (strcmp(args->word[2], "lsb") == 0);
+    if (!lsb && (strcmp(args->word[2], "usb") != 0)) {
+        cli_error(out, "%s", args->word[2]);
+        return;
+    }
+    if (!cli_number(out, args->word[3], 1, 100, &peak)) {
+        return;
+    }
+    ssb_tx_test_t test = {(uint16_t)hz1, (uint16_t)hz2, lsb, (uint16_t)((peak * 32767) / 100), 0, 0, 0};
+    reply_accepted(out, radio_ssb_test(&test));
+}
+
+// ssb env LO HI HZ: the PA test, while transmitting FM: the frequency fixed, the PA drive a square wave between LO
+// and HI at HZ (the bias line's step response on a receiver)
+static void run_ssb_env(cli_args_t *args, cli_out_t *out)
+{
+    int32_t lo;
+    int32_t hi;
+    int32_t hz;
+
+    if (args->count != 3) {
+        cli_error(out, "args");
+        return;
+    }
+    if (!cli_number(out, args->word[0], 0, 4095, &lo) || !cli_number(out, args->word[1], 1, 4095, &hi) ||
+        !cli_number(out, args->word[2], 1, 3500, &hz)) {
+        return;
+    }
+    ssb_tx_test_t test = {(uint16_t)hz, 0, false, 0, (uint16_t)lo, (uint16_t)hi, 0};
+    reply_accepted(out, radio_ssb_test(&test));
+}
+
+// ssb wave usb|lsb PEAK: while transmitting FM, two synthetic vowels through the mic's path (FIR, AGC) as SSB, the
+// envelope's peak PEAK % (the distortion measured against their known lines)
+static void run_ssb_wave(cli_args_t *args, cli_out_t *out)
+{
+    int32_t peak;
+
+    if (args->count != 2) {
+        cli_error(out, "args");
+        return;
+    }
+    bool lsb = (strcmp(args->word[0], "lsb") == 0);
+    if (!lsb && (strcmp(args->word[0], "usb") != 0)) {
+        cli_error(out, "%s", args->word[0]);
+        return;
+    }
+    if (!cli_number(out, args->word[1], 1, 100, &peak)) {
+        return;
+    }
+    ssb_tx_test_t test = {0};
+    test.lsb = lsb;
+    test.peak = (uint16_t)((peak * 32767) / 100);
+    test.mic = true;
+    test.wave = true;
+    reply_accepted(out, radio_ssb_test(&test));
+}
+
+// ssb fm HZ AMP DRIVE: the FM path test, while transmitting FM: the TX RAM a sine of AMP units at HZ plus 1000 and
+// 1250 Hz at AMP / 4 (references), the PA drive fixed at DRIVE
+static void run_ssb_fm(cli_args_t *args, cli_out_t *out)
+{
+    int32_t hz;
+    int32_t amp;
+    int32_t drive;
+
+    if (args->count != 3) {
+        cli_error(out, "args");
+        return;
+    }
+    if (!cli_number(out, args->word[0], 1, 3500, &hz) || !cli_number(out, args->word[1], 1, 5000, &amp) ||
+        !cli_number(out, args->word[2], 1, 4095, &drive)) {
+        return;
+    }
+    ssb_tx_test_t test = {0};
+    test.tone1_hz = (uint16_t)hz;
+    test.fm_amp = (uint16_t)amp;
+    test.env_hi = (uint16_t)drive;
+    reply_accepted(out, radio_ssb_test(&test));
+}
+
+// ssb off: back to FM (the PTT released does it too)
+static void run_ssb_off(cli_args_t *args, cli_out_t *out)
+{
+    if (args->count != 0) {
+        cli_error(out, "args");
+        return;
+    }
+    radio_ssb_test(NULL);
+    cli_ok(out);
+}
+
 const cli_command_t cli_radio_commands[] = {
     {"aprs beacon", "", run_aprs_beacon},
     {"aprs position", "", run_aprs_position},
@@ -283,5 +414,10 @@ const cli_command_t cli_radio_commands[] = {
     {"sms format", "", run_sms_format},
     {"sms send", "", run_sms_send},
     {"data", "", run_data},
+    {"ssb tone", "", run_ssb_tone},
+    {"ssb env", "", run_ssb_env},
+    {"ssb wave", "", run_ssb_wave},
+    {"ssb fm", "", run_ssb_fm},
+    {"ssb off", "", run_ssb_off},
     {NULL, NULL, NULL},
 };

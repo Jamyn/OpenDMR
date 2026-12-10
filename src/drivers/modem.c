@@ -215,6 +215,11 @@ void modem_fm_transmit(bool wide, uint8_t mic_gain)
     GCR_ADCL = mic_gain | 0x80;
 }
 
+void modem_mic_gain(uint8_t gain)
+{
+    GCR_ADCL = gain | 0x80;
+}
+
 void modem_fm_audio(bool on)
 {
     if (on) {
@@ -254,4 +259,71 @@ void modem_beep_write(const uint8_t data[MODEM_BEEP_BLOCK])
 void modem_pa_drive(uint16_t value)
 {
     DAC_DATA_B = trx_locked() ? value : 0; // the RF chip's values didn't lock: no power out, whoever asks
+}
+
+void RAM_CODE modem_pa_drive_now(uint16_t value)
+{
+    DAC_DATA_B = value;
+}
+
+// FM from the TX RAM (HR_C7000 manual v2.7, FM mode, "audio source is TX RAM"; measured 2026-12-05 on COM22): the
+// samples are 16 bits big endian; FM_BANDWIDTH 0 (the band pass filter and the pre-emphasis off, 12.5 kHz) leaves it
+// flat from DC (-2.5 dB 125 - 2000 Hz against DC, -6 dB at 3 kHz); FM_DEV_COEF's limiter (bits 23:16) at its top,
+// 0x04 limited at about 1450 Hz
+#define FM_ADDR_SW   REG(MODEM_REG_BASE + 0x056C) // 1: the CPU writes the low half, 2: the high half
+#define FM_TX_RAM    ((volatile uint8_t *)0x16000030)
+#define FM_RAM_BYTES (2 * MODEM_FM_RAM_HALF * 2)
+
+static struct {
+    bool on;
+    uint32_t audio_control;
+    uint32_t work_mode;
+    uint32_t fm_bandwidth;
+    uint32_t fm_dev_coef;
+    uint32_t fm_ptt;
+} fm_ram;
+
+void modem_fm_ram_transmit(bool on)
+{
+    if (on == fm_ram.on) {
+        return;
+    }
+    if (on) {
+        fm_ram.audio_control = AUDIO_CONTROL;
+        fm_ram.work_mode = WORK_MODE;
+        fm_ram.fm_bandwidth = FM_BANDWIDTH;
+        fm_ram.fm_dev_coef = FM_DEV_COEF;
+        fm_ram.fm_ptt = FM_PTT;
+        for (int i = 0; i < FM_RAM_BYTES; i++) {
+            FM_TX_RAM[i] = 0;
+        }
+        FM_BANDWIDTH = 0x00;
+        FM_DEV_COEF = 0x0F0A25;
+        // bit 0: the transmit audio from the TX RAM (bit 1 as the FM transmit has it); bit 4 kept: the mic capture
+        AUDIO_CONTROL = 0x03 | (AUDIO_CONTROL & BITSET(4));
+        WORK_MODE = WORK_MODE_FM;
+        FM_PTT = 0x01;
+    } else {
+        FM_PTT = fm_ram.fm_ptt;
+        WORK_MODE = fm_ram.work_mode;
+        AUDIO_CONTROL = fm_ram.audio_control;
+        FM_DEV_COEF = fm_ram.fm_dev_coef;
+        FM_BANDWIDTH = fm_ram.fm_bandwidth;
+    }
+    fm_ram.on = on;
+}
+
+int RAM_CODE modem_fm_ram_cpu_half(void)
+{
+    switch (FM_ADDR_SW & 0x03) {
+        case 1: return 0;
+        case 2: return 1;
+        default: return -1;
+    }
+}
+
+void RAM_CODE modem_fm_ram_put(uint32_t index, int16_t value)
+{
+    FM_TX_RAM[2 * index] = (uint8_t)((uint16_t)value >> 8);
+    FM_TX_RAM[2 * index + 1] = (uint8_t)value;
 }

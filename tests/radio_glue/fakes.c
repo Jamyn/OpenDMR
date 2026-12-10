@@ -9,6 +9,7 @@
 #include "dmr_ids.h"
 #include "p25_phy.h"
 #include "p25_radio.h"
+#include "position.h"
 #include "ui.h"
 #include "vocoder.h"
 #include "voice_play.h"
@@ -505,3 +506,18 @@ bool flash_read(uint32_t address, uint8_t *data, uint32_t length)
 
 void vPortEnterCritical(void) {}
 void vPortExitCritical(void) {}
+
+/* ---- the radio's own position (position.c): what ysf_radio.c sends in a YSF call's GPS data ---- */
+
+bool fake_own_position;
+int32_t fake_own_lat, fake_own_lon;
+
+bool position_own(int32_t *latitude_e5, int32_t *longitude_e5)
+{
+    if (!fake_own_position) {
+        return false;
+    }
+    *latitude_e5 = fake_own_lat;
+    *longitude_e5 = fake_own_lon;
+    return true;
+}

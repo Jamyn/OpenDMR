@@ -55,7 +55,7 @@ English: [roadmap.en.md](roadmap.en.md)
 
 - VW（全速率 IMBE）放音：IMBE 解码器在 P25 的 overlay 里，要和 AMBE 同时可用
 - CPS 支持 YSF 信道（模式、DG-ID）；最近通话里记录 YSF 呼叫
-- 和八重洲电台空中互通实测；GPS（DT1/DT2）、Wires-X
+- 和八重洲电台空中互通实测；GPS（DT1/DT2）已实现（显示和 DN 呼叫带位置），待空中实测；Wires-X
 
 **D-STAR**（直通语音收发已完成，和 MMDVM 热点互通，见 [dstar/README.md](../dstar/README.md)）
 

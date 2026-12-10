@@ -7,6 +7,7 @@
 
 #include "aprs.h"
 #include "datetime.h"
+#include "frame_values.h"
 #include "gps_screen.h"
 #include "radio.h"
 #include "tx_screen.h"
@@ -73,3 +74,12 @@ void tx_screen_open(const char *label, const char *title, const codeplug_channel
     fake_tx_channel = *channel;
     fake_tx_opens++;
 }
+
+uint32_t fake_sat_rx_frequency;
+uint8_t fake_sat_signal;
+bool fake_sat_transmitting;
+bool fake_sat_receiving;
+uint32_t radio_rx_frequency(void) { return fake_sat_rx_frequency; }
+uint8_t radio_signal(void) { return fake_sat_signal; }
+bool radio_is_transmitting(void) { return fake_sat_transmitting; }
+bool frame_receiving(void) { return fake_sat_receiving; }

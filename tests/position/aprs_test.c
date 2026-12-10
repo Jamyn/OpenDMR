@@ -16,6 +16,7 @@
 #include "gps.h"
 #include "hotspot.h"
 #include "nxdn_radio.h"
+#include "ysf_radio.h"
 #include "p25_radio.h"
 #include "radio.h"
 #include "settings.h"
@@ -194,6 +195,29 @@ bool nxdn_radio_call(nxdn_call_t *out)
     out->active = nxdn_active;
     return nxdn_present;
 }
+
+// YSF (#483): a call on the channel, and the position burst "Send via YSF" hands to the YSF receiver's task
+static bool ysf_active, ysf_present;
+static bool ysf_send_ok = true, ysf_busy, ysf_ok = true;
+static struct {
+    int32_t lat_e5, lon_e5;
+    int calls;
+} ysf_gps;
+bool ysf_radio_call(ysf_call_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->active = ysf_active;
+    return ysf_present;
+}
+bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5)
+{
+    ysf_gps.lat_e5 = latitude_e5;
+    ysf_gps.lon_e5 = longitude_e5;
+    ysf_gps.calls++;
+    return ysf_send_ok;
+}
+bool ysf_radio_gps_busy(void) { return ysf_busy; }
+bool ysf_radio_gps_ok(void) { return ysf_ok; }
 
 void sound_play(const int16_t *melody)
 {

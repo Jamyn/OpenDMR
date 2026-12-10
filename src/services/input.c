@@ -178,6 +178,7 @@ static void input_task(void *arg)
     uint32_t last_minute = datetime_now() / 60;
     uint32_t last_data_check = 0;
     bool auto_off = false;
+    bool low_warned = false;
     TickType_t wake = xTaskGetTickCount();
 
     (void)arg;
@@ -220,6 +221,14 @@ static void input_task(void *arg)
 
             last_data_check = now;
             auto_off = idle_check_1s(); // switched off at the next pass, as with the switch
+            if (battery_is_low()) {
+                if (!low_warned) {
+                    ui_notify(TEXT_LOW_BATTERY, TEXT_COUNT, UI_NOTICE_ERROR, 3000);
+                    low_warned = true;
+                }
+            } else {
+                low_warned = false;
+            }
             ev.what |= (battery != last_battery) ? UI_DATA_BATTERY : 0;
             ev.what |= (minute != last_minute) ? UI_DATA_TIME : 0;
             if (ev.what && ui_post(&ev)) {

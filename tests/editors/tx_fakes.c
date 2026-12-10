@@ -21,6 +21,7 @@ int fake_aprs_after_ptt;
 const int16_t SOUND_TX_TIMEOUT[] = {6, 0};
 const int16_t SOUND_DMR_TX_START[] = {7, 0};
 const int16_t SOUND_1750[] = {8, 0};
+const int16_t SOUND_TOT_WARN[] = {9, 0};
 
 static void log_it(const char *what)
 {

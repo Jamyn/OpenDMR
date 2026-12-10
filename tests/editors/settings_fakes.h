@@ -22,5 +22,6 @@ extern int fake_channel_power_forgets;
 extern uint32_t fake_extra_bits;
 extern uint8_t fake_aprs_via;
 extern int fake_extra_saves;
+extern uint8_t fake_sat_elevation; // extra_options_sat_elevation(): degrees (20 at the start, as an erased block)
 
 #endif

@@ -88,8 +88,9 @@ void bars_draw_status(const bars_status_t *data)
     draw_fill_rect(0, WIDGET_STATUS_BAR_HEIGHT, FB_WIDTH, 2, THEME_COLOUR_BACKGROUND);
 
     // No signal bars: every screen shows its signal itself (the S meters, the dual watch's cards, the FM radio's
-    // dBm, the GPS satellites); transmitting: the bar red. The time on the far left; the battery on the right (its
-    // percentage beside it when there is no clock), then the icons: the items on the left only where they fit
+    // dBm, the GPS satellites); transmitting: the bar red. The time on the far left (once the clock is set); the
+    // battery on the right with its percentage beside it (#414), then the icons: the items on the left only where they
+    // fit
     int32_t right = FB_WIDTH - WIDGET_SAFE; // the bezel may hide the edges (widgets.h)
     int percent = battery_percent();
     bool low = battery_is_low();
@@ -104,11 +105,9 @@ void bars_draw_status(const bars_status_t *data)
                        text);
     right -= 30 + 6;
 
-    if (!has_time) {
-        snprintf(buffer, sizeof(buffer), "%d%%", percent);
-        draw_text(right, text_y, buffer, &font_roboto17, FONT_ALIGN_RIGHT, (low ? THEME_COLOUR_WARNING : label));
-        right -= font_text_width(&font_roboto17, buffer) + 8;
-    }
+    snprintf(buffer, sizeof(buffer), "%d%%", percent);
+    draw_text(right, text_y, buffer, &font_roboto17, FONT_ALIGN_RIGHT, (low ? THEME_COLOUR_WARNING : label));
+    right -= font_text_width(&font_roboto17, buffer) + 8;
 
     // the GPS on: its pin, dim while it searches, lit with a fix
     if (settings_valid() && (settings.gps >= GPS_MODE_ON)) {

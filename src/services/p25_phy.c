@@ -248,6 +248,8 @@ static uint32_t nxdn_saved_wm, nxdn_saved_bw, nxdn_saved_dev, nxdn_saved_phy_wm;
 static uint32_t nxdn_last_sw;
 static uint32_t sw_seen_us;  // when the last change of FM_ADDR_SW was seen (late by up to the reader's poll: safe)
 static bool early_done;      // the first quarter of the half being written already read (afrec_read())
+static bool read_parts;      // afrec_start(): the half being written read as it comes
+static int parts_n;          // samples of the half being written read already (read_parts)
 static bool early_skip;      // that half not read early (the reader came too late)
 static uint32_t sw_changes;  // changes of FM_ADDR_SW seen since the start: early reads from the second on (after the
                              // first, once after the power-on, a quarter read early still changed)
@@ -259,13 +261,15 @@ volatile uint32_t afrec_half_us;   // when the last half was seen finished (afre
 #define EARLY_US 18000             // a quarter (128 samples) is 16 ms: read 2 ms after it should be written ...
 #define LATE_US  30000             // ... but not after 30 ms: a half is 32 ms, a change of FM_ADDR_SW not seen by then
                                    // was missed (the reader held up): which half is written then is not known
+#define PARTS_LATE_US 2000 // read_parts: the samples written this long before (the modem's half switch seen late)
+#define PARTS_MIN     8    // ... at least this many
 #ifdef OPENDMR_DEBUG_MODEM
 // the check: a quarter read early, compared with the same samples once its half is finished (they must not change)
 static int16_t early_copy[128];
 volatile uint32_t afrec_early_checks, afrec_early_mismatch;
 #endif
 
-bool afrec_start(uint32_t bw)
+bool afrec_start(uint32_t bw, bool parts)
 {
     if (active || tx_active) {
         return false;
@@ -282,6 +286,8 @@ bool afrec_start(uint32_t bw)
     NXDN_FM_DEV = 0x40A25;
     nxdn_last_sw = NXDN_FM_ADDR_SW & 3;
     early_done = false;
+    read_parts = parts;
+    parts_n = 0;
     early_skip = false;
     sw_changes = 0; // no early read before changes of FM_ADDR_SW are seen (their time unknown)
     return true;
@@ -328,6 +334,25 @@ int afrec_read(int16_t out[256], bool *half_end)
     uint32_t now = systime_get_us();
     if (sw == nxdn_last_sw) { // the half being written (the other one): its first quarter once it is there
         uint32_t since = now - sw_seen_us;
+        if (read_parts) { // the samples written 2 ms before now (the modem writes in order)
+            if ((sw_changes < 2) || early_skip || (since < PARTS_LATE_US)) {
+                return 0;
+            }
+            if (since >= LATE_US) {
+                early_skip = true;
+                afrec_early_late++;
+                return 0;
+            }
+            int avail = (int)((since - PARTS_LATE_US) / 125);
+            avail = (avail > 256) ? 256 : avail;
+            if ((avail - parts_n) < PARTS_MIN) {
+                return 0;
+            }
+            int got = avail - parts_n;
+            af_copy(out, NXDN_AF_RAM + ((sw == 2) ? 0 : 512) + 2 * parts_n, got);
+            parts_n = avail;
+            return got;
+        }
         if ((sw_changes < 2) || early_done || early_skip || !afrec_early || (since < EARLY_US)) {
             return 0;
         }
@@ -346,7 +371,10 @@ int afrec_read(int16_t out[256], bool *half_end)
     // a half finished: the rest of it
     const volatile uint8_t *src = NXDN_AF_RAM + ((sw == 2) ? 512 : 0);
     int n = 256;
-    if (early_done) {
+    if (parts_n) { // read in parts: the rest of it
+        af_copy(out, src + 2 * parts_n, 256 - parts_n);
+        n = 256 - parts_n;
+    } else if (early_done) {
 #ifdef OPENDMR_DEBUG_MODEM
         int16_t check[128];
         af_copy(check, src, 128);
@@ -368,6 +396,7 @@ int afrec_read(int16_t out[256], bool *half_end)
         sw_changes++;
     }
     early_done = false;
+    parts_n = 0;
     early_skip = false;
     return n;
 }

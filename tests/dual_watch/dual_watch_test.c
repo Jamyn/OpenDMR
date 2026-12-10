@@ -161,6 +161,7 @@ static bool vfo_home;
 static int vfo_current;
 static int typed;
 static bool vfo_entry;
+static int last_select_zone = -2; // channel_screen_select()'s own_zone: the path's zone (-1: none)
 static int selects, last_select, vfo_shows, vfo_leaves, sql_sets, last_sql, step_marks;
 static bool home_scanning;
 static void (*home_key)(const ui_event_t *ev); // what the home screen does with a key given to it
@@ -194,10 +195,11 @@ const ui_screen_t vfo_screen = {.channel = home_channel_of_screen};
 int channel_details_current_ref(void) { return home_ref; }
 int channel_screen_scanning(void) { return home_scanning ? 1 : 0; }
 int vfo_screen_scanning(void) { return 0; }
-bool channel_screen_select(int n)
+bool channel_screen_select(int n, int own_zone)
 {
     selects++;
     last_select = n;
+    last_select_zone = own_zone;
     home_ref = n;
     codeplug_get_channel(n, &home_ch); // the channel screen on it (the VFO screen still on top, if it was)
     return true;

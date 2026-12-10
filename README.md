@@ -187,6 +187,7 @@ OpenDMR 是业余时间做的免费项目，开发和测试要花不少时间和
 
 - **微信赞赏**：扫下面的赞赏码
 - **Ko-fi**（信用卡等，国外用户）：<https://ko-fi.com/opendmr>
+- **PayPal**（可用 PayPal 余额，不需要信用卡）：<https://paypal.me/va3bpf>
 
 <p align="center">
   <img src="docs/donate/wechat.jpg" width="240" alt="微信赞赏码">

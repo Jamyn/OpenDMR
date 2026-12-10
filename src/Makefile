@@ -58,7 +58,7 @@ DEBUG_GROUPS := mic p25 modem vocoder dmr
 DEBUG_CFLAGS_mic     := -DOPENDMR_DEBUG_MIC
 DEBUG_CFLAGS_p25     := -DOPENDMR_DEBUG_P25
 DEBUG_CFLAGS_modem   := -DOPENDMR_DEBUG_MODEM
-DEBUG_CFLAGS_vocoder := -DC2DEC_PROFILE
+DEBUG_CFLAGS_vocoder := -DC2DEC_PROFILE -DAMBE_PROFILE
 DEBUG_CFLAGS_dmr     := -DOPENDMR_DEBUG_DMR
 DEBUG_KEEP_modem     := p25_phy_capture p25_phy_stop p25_phy_tx_test nxdn_af_capture
 DEBUG_KEEP_vocoder   := vocoder_bench imbe_enc_test
@@ -139,7 +139,7 @@ $(BUILD)/%.o: %.c
 
 $(BUILD)/vocoder/%.o: $(VOCODER)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DAMBE_PROFILE '-DAMBE_RAM_DATA=__attribute__((section(".vocoder_rodata")))' -c -o $@ $<
+	$(CC) $(CFLAGS) '-DAMBE_RAM_DATA=__attribute__((section(".vocoder_rodata")))' -c -o $@ $<
 
 # the IMBE tables of the hot loops into the P25 overlay (ckcpu.ld .p25_overlay)
 $(BUILD)/p25/%.o: $(P25CORE)/%.c

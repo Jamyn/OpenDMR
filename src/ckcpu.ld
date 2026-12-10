@@ -194,10 +194,12 @@ SECTIONS
 	.dmrs_rx __vocoder_ram_end (NOLOAD) : { *(.dmrs_bss*) }
 	.ysf_rx __vocoder_ram_end (NOLOAD) : { *(.ysf_bss*) }
 	.dstar_rx __vocoder_ram_end (NOLOAD) : { *(.dstar_bss*) }
+	.ssb_rx __vocoder_ram_end (NOLOAD) : { *(.ssbr_bss*) }
 	ASSERT(ADDR(.nxdn_rx) + SIZEOF(.nxdn_rx) <= 0x00057000, "the NXDN receiver's RAM runs into the start stack")
 	ASSERT(ADDR(.dmrs_rx) + SIZEOF(.dmrs_rx) <= 0x00057000, "the DMR receiver's RAM runs into the start stack")
 	ASSERT(ADDR(.ysf_rx) + SIZEOF(.ysf_rx) <= 0x00057000, "the YSF receiver's RAM runs into the start stack")
 	ASSERT(ADDR(.dstar_rx) + SIZEOF(.dstar_rx) <= 0x00057000, "the D-STAR receiver's RAM runs into the start stack")
+	ASSERT(ADDR(.ssb_rx) + SIZEOF(.ssb_rx) <= 0x00057000, "the SSB receiver's RAM runs into the start stack")
 	__vocoder_flash_start = LOADADDR(.vocoder_overlay);
 	__p25_flash_start = LOADADDR(.p25_overlay);
 	__m17_flash_start = LOADADDR(.m17_overlay);

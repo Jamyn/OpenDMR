@@ -42,9 +42,10 @@ extern const ui_screen_t vfo_screen;
 #define VFO_SCREEN_MENU_VFO     35
 #define VFO_SCREEN_MENU_CHANNEL 36
 
-// The step of a VFO or channel: index (vfo_flag5 >> 4) into the steps, in 10 Hz (VFO_FREQ_STEP_TABLE)
+// The step of a VFO or channel: index (vfo_flag5 >> 4) into the steps (VFO_FREQ_STEP_TABLE); USB and LSB their own
 #define VFO_SCREEN_STEPS 8
-extern const uint16_t vfo_screen_steps[VFO_SCREEN_STEPS];
+unsigned vfo_screen_step_of(const codeplug_channel_t *v); // in 10 Hz: 2.5 - 50 kHz, USB / LSB 0.1 - 10 kHz
+void vfo_screen_step_mode_changed(codeplug_channel_t *v, uint8_t old_mode); // to or from USB / LSB: the first step
 
 bool vfo_screen_is_home(void); // VFO mode (else channel mode)
 void vfo_screen_show(void);    // makes the VFO screen the home screen and shows it

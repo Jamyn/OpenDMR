@@ -68,7 +68,6 @@
 #define REG_AGC_3     0x13
 #define REG_AM_4A     0x4A
 #define AM_4A         0x5450
-#define AGC_3_FM      0x037E // index 3's gains in the FM / DMR tables (back when AM ends)
 #define AM_TARGET     142    // the RSSI register (0x67, 0.5 dB a count) the gain holds a signal at
 #define AM_HOLD_TICKS 12     // about 300 ms (25 ms ticks) after a cut or near the target before the gain goes up
 
@@ -95,14 +94,16 @@ static struct {
 
 // The demodulator (BK4819: 0x47 bits 11:8 the AF output), as RADIO_SetModulation() of the UV-K5 firmware (egzumer):
 // FM 1, AM 7, USB 5 ("baseband 2") with the IF at 0, the chip then a product detector. LSB is the same setting: with
-// the IF at 0 both sidebands come through, the tuning picks one (fagci's firmware does the same). The AFC off in every
-// mode (fd68xx_set_demod()).
+// the IF at 0 both sidebands come through, the tuning picks one (fagci's firmware does the same). The AFC: on in FM, off
+// in AM and SSB (fd68xx_set_demod()).
 #define AF_FM     0x1
 #define AF_AM     0x7
 #define AF_SSB    0x5
 #define REG_IF    0x3D
 #define REG_AFC   0x73
 #define AFC_OFF   0x0010
+#define AFC_RANGE 0x3800 // bits 13:11: 000 2.2 kHz .. 111 188 Hz (FD6818 manual "AFC 设置")
+#define AFC_550   0x2000 // 100
 
 #define CTCSS_SCALE 20649 // register = Hz * 20.64888 (the DCS bit rate 134.4 Hz is 0x0AD7)
 #define DCS_TONE    0x0AD7
@@ -210,13 +211,15 @@ void fd68xx_set_demod(trx_demod_t new_demod)
     af_on = (uint16_t)(AF_MUTED | ((am ? AF_AM : ((new_demod == TRX_DEMOD_SSB) ? AF_SSB : AF_FM)) << 8));
     trx_spi_write(REG_AF, AF_MUTED);
     trx_spi_write(REG_IF, (new_demod == TRX_DEMOD_SSB) ? 0 : if_default);
-    // The AFC off in every mode, as the FD6818 manual says with a TCXO ("AFC 设置"; the radio's is calibrated). On, with
-    // the transmitter a little off frequency, its loop hunted at 15 - 30 Hz (0x0C bit 8 afc_rail stayed 0), heard in FM
-    // as a low "du du du" (the discriminator: that tone and its harmonics 20 - 34 dB over the noise; none with it off).
-    // Its speed can't be set, only its range (bits 13:11, 2.2 kHz here); a weak M17 signal 800 Hz off lost whole
-    // transmissions with it on. Off, DMR, P25, NXDN and M17 at -116 dBm and 0 / +-300 Hz received as well or better
-    // (2026-11-21).
-    trx_spi_write(REG_AFC, (uint16_t)(trx_spi_read(REG_AFC) | AFC_OFF));
+    // The AFC: on, its range (bits 13:11) at 550 Hz, for FM and every digital mode; off in AM and SSB (no carrier to
+    // follow: it would chase the voice). The chip starts at 2.2 kHz (0x4682 here, the stock firmware and RadioFoundry
+    // keep it), whose loop runs away with a strong signal 2 kHz or more off: the discriminator x100, a 100 Hz buzz
+    // heard in FM as "du du du" (#115: that is why it was off). At 550 Hz (the stock FD6818B firmware's 0x6681) it
+    // stays still up to 3.5 kHz off, and DMR / M17 at -114 dBm 1.5 - 2 kHz off decode, where off they don't (#399,
+    // 2026-12-09: a repeater 2.5 kHz off). The bits read act more as the loop's step than as a limit.
+    uint16_t afc = (uint16_t)(trx_spi_read(REG_AFC) & ~(AFC_RANGE | AFC_OFF));
+
+    trx_spi_write(REG_AFC, (uint16_t)(afc | ((new_demod == TRX_DEMOD_FM) ? AFC_550 : AFC_OFF)));
     trx_spi_write(0x31, (uint16_t)(trx_spi_read(0x31) & ~1u));
     trx_spi_write(0x2B, 0xC000);
     trx_spi_write(0x2F, reg_2f_default);
@@ -224,8 +227,7 @@ void fd68xx_set_demod(trx_demod_t new_demod)
         am_4a_before = trx_spi_read(REG_AM_4A);
         trx_spi_write(REG_AM_4A, AM_4A);
         trx_spi_write(REG_BANDWIDTH, BANDWIDTH_AM);
-    } else if (!am && am_on) {
-        trx_spi_write(REG_AGC_3, AGC_3_FM);
+    } else if (!am && am_on) { // the AGC's gains (REG_AGC_3) from the FM / DMR table
         trx_spi_write(REG_AM_4A, am_4a_before);
         trx_spi_write(REG_BANDWIDTH, bandwidth_set);
     }
@@ -367,6 +369,48 @@ void fd68xx_tx_tail(bool dcs, bool phase_shift)
 void fd68xx_tx_tail_end(void)
 {
     trx_spi_write(REG_TAIL, TAIL_NONE);
+}
+
+// SSB received through the baseband (ssb_radio.c, the DMR settings otherwise): no IF, the 3 kHz filter, the SSB
+// demodulator's audio to the baseband (0x47 as DMR's 0x0140 but the SSB audio; measured 2026-12-05: a clean tone in
+// the modem's recording). The RF gain then set by the caller (fd68xx_rf_gain())
+void fd68xx_ssb_baseband(void)
+{
+    trx_spi_write(REG_IF, 0);
+    trx_spi_write(REG_BANDWIDTH, BANDWIDTH_SSB);
+    trx_spi_write(REG_AF, (uint16_t)((AF_SSB << 8) | 0x40));
+}
+
+// The RF gain set by the caller: the AGC fixed at index 3 (0x7E bit 15 fixed, 14:12 the index) and that index's
+// gains (0x13: bits 9:8 LNA short, 7:5 LNA, 4:3 mixer, 2:0 PGA, as the BK4819's 0x10 .. 0x14). The FM / DMR tables
+// write 0x7E and 0x13 back
+#define REG_AGC       0x7E
+#define REG_AGC_3     0x13
+#define AGC_FIX       0x8000
+#define AGC_FIX_INDEX 0x7000
+
+void fd68xx_rf_gain(uint16_t gains)
+{
+    trx_spi_write(REG_AGC_3, gains);
+    uint16_t agc = trx_spi_read(REG_AGC);
+    uint16_t fixed = (uint16_t)((agc & (uint16_t)~AGC_FIX_INDEX) | AGC_FIX | (3u << 12));
+    if (fixed != agc) {
+        trx_spi_write(REG_AGC, fixed);
+    }
+}
+
+// The baseband's modulation (its MOD2) instead of the microphone while transmitting FM: 0x50 as a DMR burst has
+// it, DC coupled (SSB, ssb_tx.c; the caller switches the mic to the baseband, PIN_MIC_MUT); off: 0x50 as it was
+static uint16_t reg_50_before;
+
+void fd68xx_tx_baseband(bool on)
+{
+    if (on) {
+        reg_50_before = trx_spi_read(0x50);
+        trx_spi_write(0x50, DMR_50_TX);
+    } else {
+        trx_spi_write(0x50, reg_50_before);
+    }
 }
 
 /* FFSK (MDC1200): the FSK modem as BK4819_send_MDC1200() of the UV-K5 firmware (OneOfEleven) */

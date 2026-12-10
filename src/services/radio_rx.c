@@ -60,6 +60,7 @@
 #include "ysf_radio.h"
 #include "dstar_radio.h"
 #include "dmr_soft.h"
+#include "ssb_radio.h"
 #include "radio_internal.h"
 
 #define TUNE_SETTLE_MS 20 // after a channel change the FD6818 noise reading is low a moment: no squelch opening
@@ -67,7 +68,12 @@
 
 #define SQUELCH_MAX        70
 #define SQUELCH_STEP       3
+#define SQUELCH_STEEP_TO   13 // 60 %: 3 a step up to it (noise 34), then SQUELCH_TIGHTEST
+#define SQUELCH_TIGHTEST   32 // a strong signal's speech reads up to it: tighter, the speaker breaks up
 #define SQUELCH_HYSTERESIS 3
+#define SQUELCH_OPEN_READS  2  // readings under the level in a row that open it: not one dip of the noise (#473)
+#define SQUELCH_CLOSE_READS 2  // over the level and the hysteresis in a row that close it: not a loud word
+#define SQUELCH_FAST_CLOSE  15 // this far over them: closed at once (the carrier gone), no tail
 #define SQUELCH_OPEN       256 // over any noise reading: always open
 #define RSSI_SQUELCH_MIN_DBM (-128)
 #define RSSI_SQUELCH_STEP    3
@@ -96,6 +102,8 @@ static volatile uint8_t noise_raw = 255;
 static uint8_t samples[SIGNAL_SAMPLES];
 static uint8_t sample_index = 0;
 static bool samples_empty = true; // tuned: the next reading fills them all
+#define DMR_PEAK_SAMPLES 4        // dmr_signal()
+static uint8_t dmr_recent[DMR_PEAK_SAMPLES]; // dmr_signal()'s last readings, cleared with the channel
 static volatile uint8_t signal_shown = 0;
 
 /* Channel facts */
@@ -106,10 +114,11 @@ bool is_fm(void)
     return rs.has_channel && (rs.channel.mode == CODEPLUG_MODE_FM);
 }
 
-// FM, AM, USB, LSB: the FD6818 demodulates, the speaker from its audio output
+// FM, AM, USB, LSB: the FD6818 demodulates, the speaker from its audio output (USB / LSB through the CPU: not, they
+// go as the software receivers do, ssb_radio.c)
 bool is_analog(void)
 {
-    return rs.has_channel && codeplug_mode_is_analog(rs.channel.mode);
+    return rs.has_channel && codeplug_mode_is_analog(rs.channel.mode) && !ssb_radio_wanted(rs.channel.mode);
 }
 
 static trx_demod_t demod_of(uint8_t mode)
@@ -129,11 +138,18 @@ int radio_band_of(uint32_t frequency)
 }
 
 // The noise level a squelch setting opens under (trxCheckAnalogSquelch()); level 1 (0 %): open whatever the noise, as
-// on most radios (the noise reading is 8 bits, so it never reaches the level and the hysteresis over it)
+// on most radios (the noise reading is 8 bits, so it never reaches the level and the hysteresis over it).
+// Measured on the FD6818 (#473, HackRF): no signal 60-70, then about 1 a dB lower as a signal rises; a strong carrier
+// 16, a strong signal with a 1 kHz tone at 2.5 kHz deviation 28-32 (the modulation counts as noise). 3 a step up to
+// 60 % (34; 10 %: 64, a very weak signal opens it); past it 3 a step went under 32 (from 75 %: never open), so 65 to
+// 100 % are the tightest that still holds a strong signal's speech
 static int noise_level(int sql)
 {
     if (sql <= 1) {
         return SQUELCH_OPEN;
+    }
+    if (sql > SQUELCH_STEEP_TO) {
+        return SQUELCH_TIGHTEST;
     }
     return SQUELCH_MAX - ((sql - 1) * SQUELCH_STEP);
 }
@@ -187,6 +203,7 @@ void lna(bool on, uint32_t frequency)
 // digital channel the switch is high for it (radio_broadcast_amp())
 static volatile bool beep_path = false; // the audio switch to the baseband for a beep
 static volatile bool audio_sw_fm = false;
+static volatile bool aprs_low = false; // the APRS receiver has the switch low (aprs_gate())
 static volatile bool audio_sw_broadcast = false;
 
 static void audio_switch(void)
@@ -203,7 +220,9 @@ static void RAM_CODE audio_amp(bool on)
 }
 
 /* The APRS receiver (#366): the FD6818's audio through the baseband (the switch low) into the modem's recording,
-   aprs_radio.c decoding it. On the channels radio.h names: the channel's rule worked out when it is set up */
+   aprs_radio.c decoding it. On the channels radio.h names: the channel's rule worked out when it is set up.
+   The switch stays high (the FM audio straight from the FD6818, the broadcast receiver heard) until a signal is on
+   the channel (aprs_gate()): then low for a look for a packet's preamble; none, back high for the rest of it */
 
 static volatile uint8_t aprs_rx_asked; // RADIO_APRS_RX_* bits
 static bool aprs_rx_channel;           // the channel's APRS configuration beacons on it
@@ -235,12 +254,192 @@ static bool aprs_rx_rule(const codeplug_channel_t *c)
     return (aprs_rx_config_freq == 0) || (aprs_rx_config_freq == c->rx_freq);
 }
 
-// The FD6818's audio out with the squelch closed: muted, but on for the APRS receiver on an FM channel (#393). It
+// The FD6818's audio out with the squelch closed: muted, but on while the APRS receiver has the switch low (#393). It
 // decodes the baseband, so a muted audio out left it deaf until the squelch opened, at a high squelch level not even
 // under a strong packet; the speaker stays quiet, its amplifier off until the squelch opens
 static bool af_out_closed(void)
 {
-    return rs.aprs_running && is_fm();
+    return aprs_low && is_fm();
+}
+
+/* The APRS gate: a signal on the channel by the noise reading, against a level of its own (not the squelch's, nor its
+   tone: a packet is decoded under a closed squelch, #393). The switch moves only with the speaker's amplifier off
+   (switched under it: a click): an amplifier on goes off first, the switch after APRS_GATE_AMP_STOP_MS.
+     IDLE    the switch high, nothing heard
+     SETTLE  heard, the amplifier stopping
+     CHECK   the switch low, the preamble's flags looked for. The amplifier held off while it is quiet (the baseband's
+             whine alone), on from the first loud half as the squelch has it (a voice through the baseband: little
+             of it lost). A transmitter's carrier comes
+             before its audio (ours ~300 ms): the quiet before is waited out (the speaker had nothing to play),
+             APRS_GATE_VOICE_HALVES loud halves without a flag are a voice, APRS_GATE_HINT_HALVES with some
+             (a short preamble, or a voice's chance one); aprs_gate_check_ms at most (a carrier quiet so long: no
+             packet, the switch high unheard). The first
+             APRS_GATE_TRANSIENT_MS after the switch are loud whatever comes (the audio out opened, the carrier
+             rising): not counted
+     PACKET  found: the switch low until the signal is gone APRS_GATE_HANG_MS (a fade in a satellite's pass is no
+             end), the speaker as the squelch has it (through the baseband)
+     UP      none: the amplifier stopping before the switch goes high (a gap of ~40 ms in the voice)
+     VOICE   the switch high until the signal ends
+     LEAVE   the signal ended (a packet's, or in the check), the amplifier stopping before the switch goes high
+   The broadcast receiver playing (its amplifier on) keeps the switch high: a packet heard there is the one that
+   opens the squelch and makes it give way (fm_radio.c) */
+#define APRS_GATE_AMP_STOP_MS 20 // the amplifier off: silent after this (BROADCAST_AMP_STOP_MS)
+#define APRS_GATE_SETTLE_MS   10 // the switch moved: the amplifier on after this (BROADCAST_PATH_SETTLE_MS)
+#define APRS_GATE_FLAG_RUNS   6  // flags after flags (all slicers) that make a preamble (3: a voice now and then)
+#define APRS_GATE_HANG_MS     250
+#define APRS_GATE_VOICE_HALVES 3 // loud halves (32 ms) without a flag after a flag: a voice
+#define APRS_GATE_HINT_HALVES  6 // with one or a few
+#define APRS_GATE_TRANSIENT_MS 128 // the loud halves not counted from the switch low
+
+enum { GATE_IDLE, GATE_SETTLE, GATE_CHECK, GATE_PACKET, GATE_UP, GATE_VOICE, GATE_LEAVE };
+
+// For the cable (dm32dbg): signals looked at, packets and voices found, how long the last / longest find took
+typedef struct {
+    uint32_t checks;
+    uint32_t packets;
+    uint32_t voices;
+    uint32_t found_ms;
+    uint32_t found_ms_max;
+} aprs_gate_stats_t;
+
+volatile uint8_t aprs_gate_level = 61;      // a signal under this noise reading (squelch level 4: 61)
+volatile uint16_t aprs_gate_check_ms = 1000; // the look for a preamble, quiet carrier included
+volatile aprs_gate_stats_t aprs_gate_stats;
+static uint8_t gate = GATE_IDLE;
+static TickType_t gate_at;  // the state's start (CHECK, SETTLE, LEAVE), the switch's last move (the others)
+static uint32_t gate_runs;  // aprs_radio_flag_runs() at the check's start
+static uint32_t gate_loud;  // aprs_radio_loud_halves() at the check's start
+static TickType_t gate_heard_at; // PACKET: the signal last there
+static bool gate_audio;     // CHECK: a loud half came (the amplifier may be on)
+
+static void gate_switch(bool low)
+{
+    if (low) {
+        trx_af_out(true);
+    }
+    taskENTER_CRITICAL();
+    aprs_low = low;
+    audio_sw_fm = is_analog() && !low;
+    audio_switch();
+    taskEXIT_CRITICAL();
+    if (!low && is_fm() && !rs.is_transmitting) {
+        trx_af_out(rs.has_carrier);
+    }
+    gate_at = xTaskGetTickCount();
+}
+
+// The receiver stopped or not started: the switch high
+static void gate_reset(void)
+{
+    gate = GATE_IDLE;
+    gate_switch(false);
+}
+
+// The speaker's amplifier may be on (the squelch open): not while the switch is about to move, has just moved
+static bool gate_amp_ok(void)
+{
+    return ((gate == GATE_IDLE) || ((gate == GATE_CHECK) && gate_audio) || (gate == GATE_PACKET) ||
+            (gate == GATE_VOICE)) &&
+           ((xTaskGetTickCount() - gate_at) >= pdMS_TO_TICKS(APRS_GATE_SETTLE_MS));
+}
+
+static void gate_check(TickType_t now)
+{
+    gate_switch(true);
+    gate_runs = aprs_radio_flag_runs();
+    gate_loud = aprs_radio_loud_halves();
+    gate_audio = false;
+    gate = GATE_CHECK;
+    gate_at = now;
+    aprs_gate_stats.checks++;
+}
+
+// FM, the receiver running: each squelch check, its noise reading
+static void aprs_gate(uint8_t noise)
+{
+    TickType_t now = xTaskGetTickCount();
+    bool broadcast = rs.broadcast_needs_amp;
+    bool heard = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+    bool gone = broadcast || (noise > (aprs_gate_level + SQUELCH_HYSTERESIS));
+    bool stopped = (now - gate_at) >= pdMS_TO_TICKS(APRS_GATE_AMP_STOP_MS);
+
+    if (broadcast && aprs_low) { // its amplifier came on (fm_radio.c after a call): its sound first
+        gate_reset();
+        return;
+    }
+    switch (gate) {
+    case GATE_IDLE:
+        if (heard) {
+            if (rs.audio_needs_amp) {
+                gate = GATE_SETTLE;
+                gate_at = now;
+            } else {
+                gate_check(now);
+            }
+        }
+        break;
+    case GATE_SETTLE:
+        if (gone) {
+            gate = GATE_IDLE;
+        } else if (stopped) {
+            gate_check(now);
+        }
+        break;
+    case GATE_CHECK: {
+        uint32_t ms = (uint32_t)(now - gate_at) * portTICK_PERIOD_MS;
+        uint32_t runs = aprs_radio_flag_runs() - gate_runs;
+
+        if (ms < APRS_GATE_TRANSIENT_MS) {
+            gate_loud = aprs_radio_loud_halves();
+        }
+        uint32_t loud = aprs_radio_loud_halves() - gate_loud;
+
+        gate_audio = gate_audio || (loud > 0);
+
+        if (runs >= APRS_GATE_FLAG_RUNS) {
+            gate = GATE_PACKET;
+            gate_heard_at = now;
+            aprs_gate_stats.packets++;
+            aprs_gate_stats.found_ms = ms;
+            aprs_gate_stats.found_ms_max = (ms > aprs_gate_stats.found_ms_max) ? ms : aprs_gate_stats.found_ms_max;
+        } else if (gone || (ms >= aprs_gate_check_ms) ||
+                   (loud >= ((runs == 0) ? APRS_GATE_VOICE_HALVES : APRS_GATE_HINT_HALVES))) {
+            gate = gone ? GATE_LEAVE : GATE_UP;
+            gate_at = now;
+            aprs_gate_stats.voices += gone ? 0 : 1;
+            if (!rs.audio_needs_amp) { // nothing to wait for
+                gate_switch(false);
+                gate = gone ? GATE_IDLE : GATE_VOICE;
+            }
+        }
+        break;
+    }
+    case GATE_UP:
+        if (!rs.audio_needs_amp || stopped) {
+            gate_switch(false);
+            gate = GATE_VOICE;
+        }
+        break;
+    case GATE_PACKET:
+        if (!gone) {
+            gate_heard_at = now;
+        } else if ((now - gate_heard_at) >= pdMS_TO_TICKS(APRS_GATE_HANG_MS)) {
+            gate = GATE_LEAVE;
+            gate_at = now;
+        }
+        break;
+    case GATE_LEAVE:
+        if (!rs.audio_needs_amp || stopped) {
+            gate_switch(false);
+            gate = GATE_IDLE;
+        }
+        break;
+    default: // GATE_VOICE
+        if (gone) {
+            gate = GATE_IDLE;
+        }
+        break;
+    }
 }
 
 // Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick)
@@ -258,13 +457,7 @@ void aprs_rx_update(void)
         aprs_radio_stop();
         rs.aprs_running = false;
     }
-    if (is_fm() && !rs.is_transmitting) {
-        trx_af_out(rs.has_carrier || af_out_closed());
-    }
-    taskENTER_CRITICAL();
-    audio_sw_fm = is_analog() && !rs.aprs_running;
-    audio_switch();
-    taskEXIT_CRITICAL();
+    gate_reset(); // started: the switch high until a signal comes
 }
 
 void aprs_rx_stop(void)
@@ -272,10 +465,7 @@ void aprs_rx_stop(void)
     if (rs.aprs_running) {
         aprs_radio_stop();
         rs.aprs_running = false;
-        taskENTER_CRITICAL();
-        audio_sw_fm = is_analog();
-        audio_switch();
-        taskEXIT_CRITICAL();
+        gate_reset();
     }
 }
 
@@ -432,6 +622,14 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
     // An analog channel only retuned: the receiver moved as it is, the squelch and the speaker left as they are (the
     // whole set up below closed the squelch at each step: a gap and a click in a satellite's downlink every few
     // seconds, #104)
+    // USB / LSB through the CPU only retuned (the VFO's knob): its oscillator moved, the receiver going on
+    if (valid && rs.has_channel && rs.ssbs_running && only_retuned(next)) {
+        rs.channel.rx_freq = next->rx_freq;
+        rs.channel.tx_freq = next->tx_freq;
+        lna(true, rs.channel.rx_freq);
+        ssb_radio_retune(rs.channel.rx_freq);
+        return;
+    }
     if (valid && rs.has_channel && was_analog && only_retuned(next)) {
         rs.channel.rx_freq = next->rx_freq;
         rs.channel.tx_freq = next->tx_freq;
@@ -469,8 +667,16 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         dmr_soft_stop();
         rs.dmrs_running = false;
     }
+    if (rs.ssbs_running) {
+        ssb_radio_stop();
+        rs.ssbs_running = false;
+    }
 
     if (valid) {
+        if (!rs.has_channel || (next->rx_freq != rs.channel.rx_freq) || (next->mode != rs.channel.mode)) {
+            // not the last channel's peak in the new one's S meter (on the same frequency and mode: still its signal)
+            memset(dmr_recent, 0, sizeof(dmr_recent));
+        }
         memcpy(&rs.channel, next, sizeof(rs.channel));
     }
     rs.has_channel = valid;
@@ -522,13 +728,13 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         aprs_rx_channel = aprs_rx_rule(&rs.channel);
         aprs_rx_update();
     } else {
-        // DMR (trxSetModeAndBandwidth(), trxSetFrequency()): the FD6818 DMR table the first time, the engine stopped
-        // while the frequency changes, then started on the channel
+        // DMR (trxSetModeAndBandwidth(), trxSetFrequency()): the engine stopped while the frequency changes, the
+        // FD6818 DMR table each time (as FM's above: not what the mode before left in it), then the engine started on
+        // the channel
         if (rs.dmr_running) {
             dmr_retune();
-        } else {
-            trx_set_dmr();
         }
+        trx_set_dmr();
         modem_set_frequency_calibration(cal->valid, cal->osc_tune, cal->rx_adjust, factory_cal_mod_bias(rs.channel.tx_freq));
         receive_on();
         if (rs.dmr_running) {
@@ -566,6 +772,11 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         if ((rs.channel.mode == CODEPLUG_MODE_DMR) && dmr_soft_wanted()) {
             dmr_soft_start();
             rs.dmrs_running = true;
+        }
+        // USB / LSB through the CPU: the same recording, the SSB demodulator's audio (ssb_radio.c)
+        if (ssb_radio_wanted(rs.channel.mode)) {
+            ssb_radio_start(rs.channel.rx_freq, rs.channel.mode == CODEPLUG_MODE_LSB);
+            rs.ssbs_running = true;
         }
     }
     vox_setup();
@@ -723,12 +934,6 @@ void broadcast_check(void)
     }
 }
 
-// DMR: the signal and the noise for the S meter and the engine's SNR check (trxGetSNRMargindBm()); the engine does
-// the rest (the green LED, the speaker). The receiver follows the timeslots: a reading in the other slot is the noise
-// floor, even under a steady carrier (measured: 120 and 85 in turn), so the S meter takes the highest of the last
-// DMR_PEAK_SAMPLES readings (100 ms at SAMPLE_MS: always one in the 30 ms slot of every 60 ms), not their average
-#define DMR_PEAK_SAMPLES 4
-
 // The noise floor under the busy check: the lowest peak, followed down at once and up by 1 dB a second.
 // - Not up under a signal: a long call doesn't become the floor. A peak between the two levels still lifts it, or a
 //   floor taken from one low reading would hold the channel busy on noise.
@@ -768,9 +973,12 @@ static uint8_t noise_floor(uint8_t peak)
     return level;
 }
 
+// DMR: the signal and the noise for the S meter and the engine's SNR check (trxGetSNRMargindBm()); the engine does
+// the rest (the green LED, the speaker). The receiver follows the timeslots: a reading in the other slot is the noise
+// floor, even under a steady carrier (measured: 120 and 85 in turn), so the S meter takes the highest of the last
+// DMR_PEAK_SAMPLES readings (100 ms at SAMPLE_MS: always one in the 30 ms slot of every 60 ms), not their average
 void dmr_signal(void)
 {
-    static uint8_t recent[DMR_PEAK_SAMPLES];
     static uint8_t recent_index;
     uint8_t signal;
     uint8_t noise;
@@ -779,10 +987,10 @@ void dmr_signal(void)
     trx_read_signal(&signal, &noise);
     signal_raw = signal;
     noise_raw = noise;
-    recent[recent_index] = signal;
+    dmr_recent[recent_index] = signal;
     recent_index = (uint8_t)((recent_index + 1) % DMR_PEAK_SAMPLES);
     for (int i = 0; i < DMR_PEAK_SAMPLES; i++) {
-        peak = (recent[i] > peak) ? recent[i] : peak;
+        peak = (dmr_recent[i] > peak) ? dmr_recent[i] : peak;
     }
     add_sample(peak);
 
@@ -821,6 +1029,9 @@ bool rx_carrier_busy(void)
     return noise < level;
 }
 
+static uint8_t open_reads;  // squelch_check(): readings under the opening level in a row
+static uint8_t close_reads; // over the closing one
+
 void squelch_check(void)
 {
     uint8_t signal;
@@ -841,10 +1052,19 @@ void squelch_check(void)
     signal_raw = signal;
     noise_raw = noise;
     add_sample(signal);
+    if (fm && rs.aprs_running) {
+        aprs_gate(noise);
+    }
 
     if (by_noise) {
-        open = (noise < level);
-        close = (noise > (level + SQUELCH_HYSTERESIS));
+        // a few readings in a row (interference dips the noise for one, a loud word lifts it), at once when it jumps
+        // far over (the carrier gone); held open (SQUELCH_OPEN) over any noise
+        open_reads = (noise < level) ? (uint8_t)((open_reads < SQUELCH_OPEN_READS) ? (open_reads + 1) : open_reads) : 0;
+        close_reads = (noise > (level + SQUELCH_HYSTERESIS))
+                          ? (uint8_t)((close_reads < SQUELCH_CLOSE_READS) ? (close_reads + 1) : close_reads)
+                          : 0;
+        open = (open_reads >= SQUELCH_OPEN_READS) || (level == SQUELCH_OPEN);
+        close = (close_reads >= SQUELCH_CLOSE_READS) || (noise > (level + SQUELCH_HYSTERESIS + SQUELCH_FAST_CLOSE));
     } else {
         // 3 dB under the opening level, and for the hold time in a row: a moment under it (a dip of the modulation, a
         // pause between words) doesn't close it
@@ -876,12 +1096,16 @@ void squelch_check(void)
     }
 
     bool tone_ok = !tone || trx_rx_tone_detected(rs.channel.rx_tone);
+    bool amp_ok = !rs.aprs_running || gate_amp_ok(); // the APRS gate moving the switch: the amplifier waits
 
+    if (rs.speaker_open && (rs.audio_needs_amp != amp_ok)) {
+        audio_amp(amp_ok);
+    }
     if (!rs.speaker_open && tone_ok) {
         rs.speaker_open = true;
         css_missing = 0;
         modem_fm_audio(true);
-        audio_amp(true);
+        audio_amp(amp_ok);
         rx_beep_begin();
         post_signal();
     } else if (rs.speaker_open && !tone_ok) {

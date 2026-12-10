@@ -209,6 +209,7 @@ to you, a donation helps keep it maintained and growing.
 <a href="https://ko-fi.com/opendmr"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support OpenDMR on Ko-fi"></a>
 
 - **Ko-fi** (cards and more): <https://ko-fi.com/opendmr>
+- **PayPal** (PayPal balance, no card needed): <https://paypal.me/va3bpf>
 - **WeChat** (appreciation code below)
 
 <p align="center">

@@ -103,6 +103,10 @@ void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol,
 // characters, in Rem4), 6 DT1 (as MMDVM_CM's DMR2YSF)
 #define YSF_RADIO_ID "*****" // our Rem4: MMDVM_CM DMR2YSF's default RadioID (Yaesu radios show its calls' callsigns)
 void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id, uint8_t out[10]);
+// The same with the DT1/DT2 bytes of FN6/FN7 (10 each; NULL: the filler / spaces). The GPS position of
+// ysf_gps.c goes there; FT must be 7 for FN7 to be sent.
+void ysf_vd2_dch_data(int fn, const char *dst, const char *src, const char *radio_id, const uint8_t *dt1,
+                      const uint8_t *dt2, uint8_t out[10]);
 // 10 bytes of a callsign field as text: trailing spaces cut, NUL terminated (out 11 bytes)
 void ysf_callsign(const uint8_t in[10], char out[11]);
 

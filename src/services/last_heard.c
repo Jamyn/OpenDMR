@@ -216,6 +216,24 @@ bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude
     return at >= 0;
 }
 
+bool last_heard_set_callsign_location(uint8_t mode, const char *callsign, int32_t latitude_e5, int32_t longitude_e5)
+{
+    taskENTER_CRITICAL();
+
+    int at = find(0, mode, callsign);
+
+    if (at >= 0) {
+        entries[order[at]].has_location = true;
+        entries[order[at]].latitude_e5 = latitude_e5;
+        entries[order[at]].longitude_e5 = longitude_e5;
+    }
+    taskEXIT_CRITICAL();
+    if (at >= 0) {
+        changed();
+    }
+    return at >= 0;
+}
+
 void last_heard_clear(void)
 {
     taskENTER_CRITICAL();

@@ -149,6 +149,9 @@ static struct {
     int16_t ref; // the channel; 0: none
     uint8_t sql;
 } kept[2];
+// The zone each channel path was picked in, to go back to it when the path is selected (#457). In RAM only (the
+// settings keep the paths' channels): after a power off, the zone in use (channel_screen_select())
+static int16_t path_zone[2] = {-1, -1};
 
 bool dual_watch_is_on(void)
 {
@@ -230,13 +233,18 @@ static void paths_from_home(void)
         } else {
             other = (path_ref(1 - sel) != home) ? path_ref(1 - sel) : path_ref(sel);
         }
+        path_zone[1] = path_zone[(other == path_ref(1 - sel)) ? (1 - sel) : sel]; // the other path's own zone
         settings.dual_watch_path[0] = home;
         settings.dual_watch_path[1] = other;
         set_selected(0);
+        sel = 0;
         settings_changed();
     } else if (path_ref(sel) != home) {
         settings.dual_watch_path[sel] = home; // changed there (another channel, the VFO, ...)
         settings_changed();
+    }
+    if (home > 0) {
+        path_zone[sel] = settings.current_zone; // the zone it is shown in (another zone picked there too)
     }
 }
 
@@ -273,7 +281,7 @@ static void load_path(int i)
         p->vfo = true;
         snprintf(p->name, sizeof(p->name), "VFO %c", (n == 1) ? 'B' : 'A');
     }
-    p->talk_group = 9; // as the VFO screen when nothing is set
+    p->talk_group = 0; // DMR: none, shown and sent as TG 9 (DMR_DEFAULT_TG)
     if (p->channel.mode == CODEPLUG_MODE_NXDN) {
         p->talk_group = 1; // NXDN: TG 1 when nothing is set (tx_target_apply())
         nxdn_src = nxdn_id_get();
@@ -536,7 +544,7 @@ static bool go_to_selected(void *arg)
         if (!vfo_screen_is_home()) {
             vfo_screen_show();
         }
-    } else if (channel_screen_select(ref) && vfo_screen_is_home()) {
+    } else if (channel_screen_select(ref, path_zone[selected()]) && vfo_screen_is_home()) {
         vfo_screen_leave();
     }
     return true;
@@ -589,6 +597,16 @@ static bool handle(const ui_event_t *ev)
             return redraw;
         }
         case UI_EVENT_DATA:
+            // The auto lock is the home screen's, as the lock key is (#458): only that bit goes down to it
+            if (ev->what & UI_DATA_AUTOLOCK) {
+                ui_event_t lock = {.type = UI_EVENT_DATA, .what = UI_DATA_AUTOLOCK};
+
+                if (!ui_handle_under(&lock, keep)) {
+                    return false; // the lock PIN's lock screen on top
+                }
+                resume(); // the paths read again there
+                return true;
+            }
             load_paths();
             return true;
         case UI_EVENT_ROTARY:
@@ -827,7 +845,8 @@ static void draw_panel(int i, int tx)
         other_receiving ? THEME_COLOUR_TEXT_DIM
                         : ((receiving || (i == selected())) ? THEME_COLOUR_TEXT : THEME_COLOUR_TEXT_LABEL);
 
-    if (layout_row_drawn(&rows[ROW_NAME], 0)) {
+    // the name's row grown by the hidden frequencies' room (name_height): a strip over any of it draws the name (#439)
+    if (layout_row_drawn(&rows[ROW_NAME], name_height - rows[ROW_NAME].height)) {
         if ((i == selected()) && vfo_screen_is_home() && vfo_screen_draw_entry(x, rows[ROW_NAME].y, &font_roboto24_bold)) {
             // the frequency being typed
         } else if (typing) {
@@ -890,7 +909,8 @@ static void draw_panel(int i, int tx)
             snprintf(detail, sizeof(detail), "TS%d  CC%u  %s %lu", ((ch->flag2 & 0x40) ? 2 : 1),
                      (unsigned)codeplug_colour_code(ch),
                      ((p->talk_group >> 24) == TX_TARGET_PC_FLAG) ? "PC" : "TG", // a private call (## on DMR, #344)
-                     (unsigned long)(p->talk_group & CODEPLUG_CONTACT_ID_MAX));
+                     (unsigned long)((p->talk_group & CODEPLUG_CONTACT_ID_MAX) ? (p->talk_group & CODEPLUG_CONTACT_ID_MAX)
+                                                                                : DMR_DEFAULT_TG));
         } else {
             tone_text(ch, detail, sizeof(detail));
         }

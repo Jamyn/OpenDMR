@@ -9,6 +9,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "modem.h"
+#include "settings.h"
 #include "voice_play.h"
 #include "scenario.h"
 
@@ -215,13 +216,16 @@ static int switched(int kind, bool on, TickType_t from, TickType_t to)
 
 static int16_t frames[FRAMES][VOICE_PLAY_SAMPLES];
 static volatile uint32_t underruns, writes;
+settings_t settings; // dmr_rx_agc: the receive AGC (#448), 0 (off) unless a scenario sets it
+
 static long tapped;
 static void tap(const int16_t *x, int n)
 {
     (void)x;
     tapped += n;
 }
-static voice_play_cfg_t cfg = {frames, FRAMES, 3, 60, &underruns, &writes, tap};
+static voice_play_cfg_t cfg = {.frames = &frames[0][0], .count = FRAMES, .start = 3, .start_ms = 60, .underruns = &underruns,
+                               .writes = &writes, .tap = tap};
 
 static int16_t voice_sample(int seq, int i) { return (int16_t)(seq * 200 + i + 1); } // never 0: not silence
 

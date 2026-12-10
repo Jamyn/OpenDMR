@@ -35,6 +35,11 @@
 #include "flash_window.h"
 #include "radio_internal.h"
 #include "radio_task_fakes.h"
+#include "aprs.h"
+#include "aprs_radio.h"
+#include "dmr_compat.h"
+#include "ssb_radio.h"
+#include "ssb_tx.h"
 
 
 /* The chips */
@@ -208,6 +213,41 @@ void ysf_radio_stop(void) { ev("ysf_stop"); }
 void dstar_radio_start(void) { ev("dstar_start"); }
 void dstar_radio_stop(void) { ev("dstar_stop"); }
 void ysf_radio_transmit(bool on) { dig_transmit(DIG_YSF, on); }
+// YSF's GPS data in a transmission (#483): set before each, from the option, the beaconing and the channel's APRS
+static bool aprs_active, aprs_has_config;
+bool aprs_is_active(void) { return aprs_active; }
+bool aprs_channel_has_config(void) { return aprs_has_config; }
+void ysf_radio_set_gps(bool on) { ev("ysf_gps(%d)", on); }
+
+// The APRS carrier gate's counts (radio_rx.c, #475): none here
+uint32_t aprs_radio_flag_runs(void) { return 0; }
+uint32_t aprs_radio_loud_halves(void) { return 0; }
+
+// SSB (#481): received through the CPU when ssb_rx_wanted; transmitted by ssb_tx.c (the interrupt), the calls logged
+static bool ssb_rx_wanted, ssb_running, ssb_start_ok = true;
+volatile uint8_t ssb_tx_enabled;
+volatile uint16_t ssb_tx_mic_peak;
+bool ssb_radio_wanted(uint8_t mode) { return ssb_rx_wanted && codeplug_mode_is_ssb(mode); }
+void ssb_radio_start(uint32_t rx_freq, bool lsb) { ev("ssb_rx_start(%u,%d)", (unsigned)rx_freq, lsb); }
+void ssb_radio_stop(void) { ev("ssb_rx_stop"); }
+void ssb_radio_retune(uint32_t rx_freq) { ev("ssb_rx_retune(%u)", (unsigned)rx_freq); }
+bool ssb_tx_start(const ssb_tx_test_t *test)
+{
+    ev("ssb_tx_start(%s,%s)", test->lsb ? "lsb" : "usb", test->mic ? "mic" : "test");
+    ssb_running = ssb_start_ok;
+    return ssb_start_ok;
+}
+void ssb_tx_stop(void)
+{
+    ev("ssb_tx_stop");
+    ssb_running = false;
+}
+bool ssb_tx_running(void) { return ssb_running; }
+void trx_tx_baseband(bool on) { ev("trx_tx_baseband(%d)", on); }
+void modem_fm_ram_transmit(bool on) { ev("modem_fm_ram(%d)", on); }
+void modem_mic_gain(uint8_t gain) { ev("modem_mic_gain(%u)", gain); }
+void sound_mic_start(void) { ev("mic_start"); }
+void soundStopMicCapture(void) { ev("mic_stop"); }
 bool ysf_radio_transmitting(void) { return dig_on[DIG_YSF] || dig_tail[DIG_YSF]; }
 void dstar_radio_transmit(bool on) { dig_transmit(DIG_DSTAR, on); }
 bool dstar_radio_transmitting(void) { return dig_on[DIG_DSTAR] || dig_tail[DIG_DSTAR]; }

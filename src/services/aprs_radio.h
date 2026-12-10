@@ -40,6 +40,7 @@
 
 #define APRS_RADIO_TAP 20000 // 2.5 s at 8 kHz
 #define APRS_RADIO_HEARD 4   // the last frames decoded
+#define APRS_RADIO_LEVELS 64 // the last halves' levels kept (tests)
 
 // Over the cable: aprs_radio_tap_arm set to 1, the next halves go into aprs_radio_tap (aprs_radio_tap_n samples in
 // so far) until it is full, then it is 0 again.
@@ -63,5 +64,9 @@ extern volatile aprs_radio_stats_t aprs_radio_stats;
 
 bool aprs_radio_start(void); // the radio task (radio_rx.c aprs_rx_update()); false: the recording is busy
 void aprs_radio_stop(void);
+// Flags heard right after a flag since the start (a preamble; one per slicer that sees it): only while it runs
+uint32_t aprs_radio_flag_runs(void);
+// Halves (32 ms) heard loud since the start: audio on the channel, not a quiet carrier or the switch high
+uint32_t aprs_radio_loud_halves(void);
 
 #endif

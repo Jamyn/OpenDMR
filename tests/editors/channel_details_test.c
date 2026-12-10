@@ -356,36 +356,40 @@ static void step_limits(void)
     check_int("step 7 in the high nibble", stored(1).vfo_flag5 >> 4, 7);
 }
 
-// USB and LSB tune 100 Hz a click whatever the step (vfo_screen.c step_of()): the row shows that, and LEFT / RIGHT
-// leave the step the other modes use (#471)
+// USB and LSB have their own steps, 0.1 - 10 kHz (#471): to or from USB / LSB the step goes to the first of the other
+// list; between USB and LSB the same step stays
 static void ssb_step(void)
 {
-    int saved = stored(1).vfo_flag5 >> 4;
-    char saved_text[16];
-
-    snprintf(saved_text, sizeof(saved_text), "%u.%02ukHz", vfo_screen_steps[saved] / 100, vfo_screen_steps[saved] % 100);
     open_channel(1);
+    go(STEP);
+    left(10);
+    right(3);
+    check_str("FM: step 10 kHz", value(text(TEXT_STEPFREQ)), "10.00kHz");
     go(MODE);
     right(2); // FM, AM, USB
     check_str("mode USB", value(text(TEXT_MODE)), "USB");
     go(STEP);
-    check_str("USB: the step shown", value(text(TEXT_STEPFREQ)), "0.10kHz");
+    check_str("USB: the first SSB step", value(text(TEXT_STEPFREQ)), "0.10kHz");
+    check_int("USB: step index 0", home_channel_edit()->vfo_flag5 >> 4, 0);
+    left(1);
+    check_str("USB: LEFT stops at 0.1 kHz", value(text(TEXT_STEPFREQ)), "0.10kHz");
     right(2);
-    check_int("USB: RIGHT keeps the step", home_channel_edit()->vfo_flag5 >> 4, saved);
+    check_str("USB: RIGHT 2 steps, 1 kHz", value(text(TEXT_STEPFREQ)), "1.00kHz");
+    check_int("USB: step index 2", home_channel_edit()->vfo_flag5 >> 4, 2);
     go(MODE);
     right(1);
     check_str("mode LSB", value(text(TEXT_MODE)), "LSB");
     go(STEP);
-    check_str("LSB: the step shown", value(text(TEXT_STEPFREQ)), "0.10kHz");
-    right(2);
-    check_int("LSB: RIGHT keeps the step", home_channel_edit()->vfo_flag5 >> 4, saved);
+    check_str("LSB: the USB step kept", value(text(TEXT_STEPFREQ)), "1.00kHz");
+    right(10);
+    check_str("LSB: RIGHT stops at 10 kHz", value(text(TEXT_STEPFREQ)), "10.00kHz");
     go(MODE);
     left(3); // LSB, USB, AM, FM
     check_str("mode FM", value(text(TEXT_MODE)), "FM");
     go(STEP);
-    check_str("FM: the step again", value(text(TEXT_STEPFREQ)), saved_text);
-    right(1);
-    check_int("FM: RIGHT steps", home_channel_edit()->vfo_flag5 >> 4, saved + 1);
+    check_str("FM: the first step again", value(text(TEXT_STEPFREQ)), "2.50kHz");
+    save_only("step", 1, OFF(vfo_flag5), 1);
+    check_int("FM: step index 0 saved", stored(1).vfo_flag5 >> 4, 0);
 }
 
 /* ---- the channel DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval, encrypt (codeplug.h) ---- */

@@ -620,7 +620,8 @@ void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol,
 // radio from showing the caller (#319)
 static const uint8_t VD2_DT1[10] = {0x01, 0x22, 0x61, 0x5F, 0x2B, 0x03, 0x11, 0x00, 0x00, 0x00};
 
-void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id, uint8_t out[10])
+void ysf_vd2_dch_data(int fn, const char *dst, const char *src, const char *radio_id, const uint8_t *dt1,
+                      const uint8_t *dt2, uint8_t out[10])
 {
     switch (fn) {
     case 0: pad(out, dst, 10); break;
@@ -629,9 +630,27 @@ void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id,
         pad(out, NULL, 5);
         pad(out + 5, radio_id, 5);
         break;
-    case 6: memcpy(out, VD2_DT1, 10); break;
+    case 6:
+        if (dt1) {
+            memcpy(out, dt1, 10);
+        } else {
+            memcpy(out, VD2_DT1, 10);
+        }
+        break;
+    case 7:
+        if (dt2) {
+            memcpy(out, dt2, 10);
+        } else {
+            pad(out, NULL, 10);
+        }
+        break;
     default: pad(out, NULL, 10); break;
     }
+}
+
+void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id, uint8_t out[10])
+{
+    ysf_vd2_dch_data(fn, dst, src, radio_id, NULL, NULL, out);
 }
 
 void ysf_callsign(const uint8_t in[10], char out[11])

@@ -320,8 +320,11 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
         case ITEM_TX:
             apply_shift(direction);
             break;
-        case ITEM_MODE: // FM, AM, USB, LSB, DMR (DMR is 12.5 kHz)
+        case ITEM_MODE: { // FM, AM, USB, LSB, DMR (DMR is 12.5 kHz)
+            uint8_t old_mode = edit->mode;
+
             edit->mode = codeplug_mode_step(edit->mode, direction);
+            vfo_screen_step_mode_changed(edit, old_mode);
             if ((edit->mode == CODEPLUG_MODE_DMR) || (edit->mode == CODEPLUG_MODE_NXDN) ||
                 (edit->mode == CODEPLUG_MODE_M17) || (edit->mode == CODEPLUG_MODE_YSF) ||
                 (edit->mode == CODEPLUG_MODE_DSTAR)) {
@@ -334,6 +337,7 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
                 codeplug_set_m17_can(edit, codeplug_m17_can(edit)); // another mode's byte: a CAN
             }
             break;
+        }
         case ITEM_COLOUR_CODE:
             if (is_p25()) {
                 step_nac(direction, fast);
@@ -626,7 +630,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
                                                        : ((edit->flag4 & FLAG4_BANDWIDTH_25K) ? "25kHz" : "12.5kHz")));
             break;
         case ITEM_STEP: {
-            unsigned step = vfo_screen_steps[(edit->vfo_flag5 >> VFO_STEP_SHIFT) % VFO_SCREEN_STEPS];
+            unsigned step = vfo_screen_step_of(edit);
 
             snprintf(out, size, "%u.%02ukHz", step / 100, step % 100);
             break;

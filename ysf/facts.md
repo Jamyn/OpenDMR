@@ -330,6 +330,30 @@ Each 104-bit voice block carries one 20 ms AMBE+2 half-rate frame (49 bits). Tha
 
 DT1 content in [CAP] (FTM-400D) was 48 22 61 5F 25 03 52 00 00 00. Through the repeater it was 55 22 61 5F 25 03 5F 00 00 00. The [CM] example config uses DT1 = 01 22 61 5F 2B 03 11 00 00 00 and DT2 = 00 00 00 00 6C 20 1C 20 03 08. The meaning of these bytes (radio-model and GPS data) is not defined in [SPEC].
 
+**The GPS position in DT1/DT2** (reverse-engineered; not in [SPEC]). YSFGateway's `GPS.cpp` (g4klx) and urfd-ng's `YSFGps.cpp` decode it; the layout below is theirs, checked against real radio captures. DN uses FT=7 and FN6/FN7 (10 bytes each, DT1 then DT2); V/D mode 1 uses DT1..DT5 (FN3..FT, 20 bytes each). Both signatures below need at least 14 bytes and are decoded when FN == FT.
+
+| Offset | Content |
+|---|---|
+| 0 | message/type byte (not documented; the gateways ignore it; 0x19 and 0x1D seen) |
+| 1–2 | signature: `22 62` short GPS, `47 64` long GPS |
+| 3 | `5F` in every capture |
+| 4 | radio model: `25` FTM-400D, `29` FTM-100D, `28` FT-2D, `33` FT-5D, ... |
+| 5–6 | latitude degrees, tens and units: `0x50 \| tens`, `0x30 \| units` |
+| 7–8 | latitude minutes: `0x50 \| tens`, (N/S << 4) \| units: `0x50` N, `0x30` S |
+| 9 | (longitude group) \| latitude-minute hundredths tens: group `0x50` for 0–9 / 100–179, `0x30` for 10–99 |
+| 10 | (E/W << 4) \| latitude-minute hundredths units: `0x30` E, `0x50` W |
+| 11 | longitude degrees: 0–9 `0x76+d`; 10–99 `0x26+(d-10)`; 100–109 `0x6C+(d-100)`; 110–179 `0x26+(d-110)` |
+| 12 | longitude minutes: 0–9 `0x58+m`; 10–59 `0x26+(m-10)` |
+| 13 | longitude-minute hundredths: `0x1C + frac` |
+| 14–17 | unknown (speed/course/altitude?); the gateways ignore it; `6C 20 1C 20` seen |
+| 18 | `0x03`, end of data |
+| 19 | 8-bit sum of bytes 0..18 |
+
+- Resolution: 0.01 minute ≈ 18 m. `0,0` is a valid encoding; the radio treats it as no fix.
+- Decoding checks the end marker/sum, the signature, the high nibbles of bytes 5..10 (3 or 5), and the digit ranges (latitude ≤ 89, longitude ≤ 179).
+- Real captures: `1D 22 62 5F 29 54 30 53 52 52 55 71 5F 2F 6C 21 52 20 03 FA` = 40.5375 N, 105.1198 W; `7E 22 62 5F 29 50 30 50 50 50 30 76 58 1C 6C 20 1C 20 03 DF` = 0,0. The first 14 bytes are reproduced by `ysf_gps_encode()` (byte 0 is 0x19; the capture's is 0x1D).
+- The format is not in [SPEC]; only the position is understood. The radio model and the bytes outside 5..13 are not documented, and the long form's extra fields are not decoded here.
+
 **Voice FEC** ([SPEC] 4.5(3), Fig 4-32; [HOST] processVDMode2Audio; [CM] ModeConv; [DSDCC]):
 1. Split the 49 voice bits into the first 27 bits and the last 22 bits.
 2. Triple each of the first 27 bits in place: bit k goes to positions 3k, 3k+1, 3k+2 (positions 0–80).

@@ -21,7 +21,9 @@ CLI = CProgram(
               'src/freertos/portable/CK803'),
     # cli_long32.h: strtol() / strtoul() as the radio's 32-bit long gives them, on every host;
     # cli_debug.c: a 32-bit address cast to a pointer (the radio's); clang: the CK803 port's inline asm, never run here
-    flags=('-include', 'cli_long32.h', '-Wno-int-to-pointer-cast', '-Wno-asm-operand-widths'),
+    # cli_radio.c run_ssb_tone() / run_ssb_env(): ssb_tx_test_t's later fields left 0 by a short initializer
+    flags=('-include', 'cli_long32.h', '-Wno-int-to-pointer-cast', '-Wno-asm-operand-widths',
+           '-Wno-missing-field-initializers'),
 )
 
 SCENARIOS = (

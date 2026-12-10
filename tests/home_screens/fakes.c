@@ -300,6 +300,15 @@ bool dstar_radio_call(dstar_call_t *out)
 }
 
 bool p25_radio_control_heard(void) { return p25_control; }
+// The talk group hold (#402): the talk group held (the chip's HOLD), and the key action's calls to the lockouts
+uint16_t p25_held_tg;
+int hold_key_calls;
+uint16_t p25_radio_held_group(void) { return p25_held_tg; }
+bool lockouts_hold_followed_group(void)
+{
+    hold_key_calls++;
+    return true;
+}
 bool dmr_has_sync(void) { return false; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
 // The scan of NXDN, M17, YSF and D-STAR: a frame heard by the receiver of frame_heard_mode

@@ -14,9 +14,10 @@ TX_ELIGIBILITY = CProgram(
 )
 
 
-SSB_TX_OFF = ("codeplug.h codeplug_mode_can_transmit() (#481) is true for USB / LSB whatever the menu's SSB TX, and "
-              "radio_tx_check() takes it: with SSB TX off (every start) a USB / LSB channel passes the check, so the "
-              "transmit screen shows no refusal and the VOX keys, though radio_tx.c then sends nothing")
+SSB_TX_OFF = ("codeplug.h:81-86 codeplug_mode_can_transmit() (#481) is true for USB / LSB whatever the menu's SSB "
+              "TX, and radio_tx_check() takes it: with SSB TX off (every start) a USB / LSB channel passes the check, "
+              "so the transmit screen shows no refusal and the VOX keys, though radio_tx.c then sends nothing; fixed "
+              "by fix/ssb-tx-off (PR pending)")
 
 
 @pytest.mark.parametrize('scenario, checks', plain(('refusals', 'bands', 'ssb_tx_on')) + [

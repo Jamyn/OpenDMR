@@ -29,9 +29,9 @@ BUGS = (
     fault('vox_late_start', "radio_vox.c vox_setup(): vox_next_ms (0 at start) is not set when the VOX goes on, so "
           "after 24.86 days of uptime (now - vox_next_ms >= 2^31) no sample is ever taken (audit C-08)",
           'not keyed when first on after 24.86 days of uptime'),
-    fault('vox_ssb_off', "codeplug.h codeplug_mode_can_transmit() (#481): USB / LSB can transmit whatever the menu's "
-          "SSB TX, so with it off (every start) the VOX goes on and keys on a USB / LSB channel; radio_tx.c then "
-          "sends nothing", 'USB, SSB TX off: the VOX off, not keyed',
+    fault('vox_ssb_off', "codeplug.h:81-86 codeplug_mode_can_transmit() (#481): USB / LSB can transmit whatever the "
+          "menu's SSB TX, so with it off (every start) the VOX goes on and keys on a USB / LSB channel; radio_tx.c "
+          "then sends nothing; fixed by fix/ssb-tx-off (PR pending)", 'USB, SSB TX off: the VOX off, not keyed',
           'LSB, SSB TX off: the VOX off, not keyed'),
     fault('ssb_test_dmr', "radio_tx.c radio_ssb_test() (#481): only rs.is_transmitting is checked, so the cable's SSB "
           "test (ssb tone / env / wave / fm, docs/cli.md: while transmitting FM) starts during a DMR transmission: the "

@@ -28,6 +28,7 @@
 #include "radio_internal.h"
 #include "radio_task_fakes.h"
 
+volatile uint8_t ssb_tx_enabled; // ssb_tx.c: Radio options' SSB TX (codeplug_mode_can_transmit() reads it)
 
 // The task woken at once (radio_wake()) after ms went by: for timing to the millisecond
 static void pass_after(uint32_t ms)

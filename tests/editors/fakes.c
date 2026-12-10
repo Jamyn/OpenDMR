@@ -262,7 +262,8 @@ uint32_t systime_get_us(void) { return now_ms * 1000; } // ui.c's frame time: re
 void vTaskDelay(TickType_t ticks) { (void)ticks; }      // ui.c's screenshot hold: never asked for here
 void fake_advance_ms(uint32_t ms) { now_ms += ms; }
 uint32_t fake_now_ms(void) { return now_ms; }
-int battery_percent(void) { return 80; }
+int fake_battery_percent = 80; // the status bar's percentage
+int battery_percent(void) { return fake_battery_percent; }
 bool battery_is_low(void) { return false; }
 bool datetime_format_local_time(char *buffer, size_t size)
 {

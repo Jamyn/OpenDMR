@@ -128,6 +128,7 @@ extern int fake_radio_sets;         // radio_set_channel() calls (ui_tune(): the
 extern codeplug_channel_t fake_radio_set; // the last channel given (zeroed for NULL)
 extern int fake_custom_writes;      // custom_data_write() (kept in RAM, read back by custom_data_read())
 void fake_advance_ms(uint32_t ms);  // the clock (systime_get_ms() also moves 10 ms a call, not while drawing)
+extern int fake_battery_percent;    // battery_percent(): 80 unless a scenario sets it
 extern int fake_aprs_unread;        // aprs_heard_unread(): new APRS stations for the status bar
 extern int fake_aprs_seen;          // aprs_heard_seen() calls (the last heard list shown)
 extern bool fake_clock_held;        // set while ui_unit_draw() draws: systime_get_ms() moves no clock

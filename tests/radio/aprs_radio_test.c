@@ -16,6 +16,7 @@
 
 settings_t settings;
 radio_shared_t rs;
+volatile uint8_t ssb_tx_enabled; // ssb_tx.c: Radio options' SSB TX (codeplug_mode_can_transmit() reads it)
 static int failures;
 
 #define CHECK(what, ok)                                                                                               \

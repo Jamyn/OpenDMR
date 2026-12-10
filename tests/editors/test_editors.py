@@ -121,6 +121,10 @@ OPTIONS_BUGS = (
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
                               'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
+    fault('op_ssb_tx_cancel', "config_snapshot.c:63-108 takes and puts back neither ssb_tx_enabled, which Radio "
+                              "options' SSB TX row changes (radio_options.c:318-322): Cancel leaves it on, so a PTT "
+                              "on USB / LSB transmits; fixed by fix/ssb-tx-cancel (PR pending)",
+          'Cancel: off again, a PTT refused', 'SSB TX shown'),
 )
 
 
@@ -261,10 +265,17 @@ GPS_SCREEN = CProgram(
 )
 GPS = ('gps_locator', 'gps_shown_position', 'gps_switch', 'gps_sky')
 GPS_BUGS = (
-    fault('gps_status', "bars.c (#487) draws the battery percentage always: the GPS screen's status bar then has no "
-                        "room, with the clock set, for gps_screen.c's \"No fix\" (its second item, dropped when it "
-                        "does not fit); only the dim GPS pin and the empty fields are left to show there is no fix",
-          'no fix'),
+    fault('gps_status', "bars.c:104-110 (#487) draws the battery percentage always: the GPS screen's status bar then "
+                        "has no room, with the clock set, for gps_screen.c's \"No fix\" (its second item, dropped "
+                        "when it does not fit, bars.c:153); only the dim GPS pin and the empty fields are left to show "
+                        "there is no fix; fixed by fix/gps-no-fix (PR pending)",
+          'no fix', 'no fix at 100%', 'no fix at 100%, the keypad locked'),
+    fault('bar_second_item', "bars.c:104-110 (#487): the percentage drawn always leaves no room, with the clock set, "
+                             "the GPS pin and 100%, for any screen's second item (bars.c:153 drops it): the GPS "
+                             "screen's fix, the satellite mode, the hotspot's and DMR transmit screen's colour code; "
+                             "fixed by fix/gps-no-fix (PR pending)",
+          'GPS No fix', 'SAT Voice', 'SAT CW Rx', 'DMR CC15', 'TS2 CC15', 'GPS No fix, locked', 'SAT Voice, locked',
+          'SAT CW Rx, locked', 'DMR CC15, locked', 'TS2 CC15, locked', 'GPS 3D, locked'),
 )
 
 

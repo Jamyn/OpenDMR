@@ -581,6 +581,27 @@ static void ssb_tx(void)
     check_int("not in the extra options", fake_extra_saves, extra_saves);
 }
 
+// SSB TX through Cancel and OK, as every other row: Cancel puts it back off (radio_tx.c ssb_can_start() reads
+// ssb_tx_enabled, so a PTT on USB / LSB is refused again), OK keeps it on
+static void ssb_tx_cancel(void)
+{
+    fixture();
+    open_list(&radio_options);
+    check_value(TEXT_SSB_TX, text(TEXT_OFF));
+    tap(UI_KEY_RIGHT);
+    check_int("RIGHT: on", ssb_tx_enabled, 1);
+    tap(UI_KEY_RED); // Cancel
+    check_int("Cancel: off again, a PTT refused", ssb_tx_enabled, 0);
+    open_list(&radio_options);
+    check_value(TEXT_SSB_TX, text(TEXT_OFF));
+
+    tap(UI_KEY_RIGHT);
+    tap(UI_KEY_GREEN); // OK
+    check_int("OK: on kept", ssb_tx_enabled, 1);
+    open_list(&radio_options);
+    check_value(TEXT_SSB_TX, text(TEXT_ON));
+}
+
 // Auto power off: 0, 30, 60, 90, 120, 180 min (150 skipped both ways); with RF only when on
 static void apo(void)
 {
@@ -1154,6 +1175,7 @@ const scenario_t options_scenarios[] = {
     {"op_general", general_values},
     {"op_sat_elevation", sat_elevation},
     {"op_ssb_tx", ssb_tx},
+    {"op_ssb_tx_cancel", ssb_tx_cancel},
     {"op_apo", apo},
     {"op_gps", gps_modes},
     {"op_radio", radio_values},

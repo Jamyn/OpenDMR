@@ -35,6 +35,7 @@ settings_t settings;
 volatile int channel_screen_channel;
 scan_skipped_t scan_skipped_channels, scan_skipped_frequencies;
 radio_shared_t rs; // the radio task's state radio_tx_check.c reads beside tx_frequency_ok(): never used here
+volatile uint8_t ssb_tx_enabled; // ssb_tx.c: Radio options' SSB TX (codeplug_mode_can_transmit() reads it)
 
 const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen, gps_screen,
     rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen, hotspot_screen,

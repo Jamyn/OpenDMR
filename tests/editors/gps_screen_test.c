@@ -204,6 +204,13 @@ static void gps_status(void)
     fake_gps.fix = false;
     screen();
     check("no fix", screen_has(text(TEXT_UI_NO_FIX)));
+    fake_battery_percent = 100; // the widest percentage, the clock set (#487)
+    screen();
+    check("no fix at 100%", screen_has(text(TEXT_UI_NO_FIX)));
+    bars_set_locked(true); // the padlock too
+    screen();
+    check("no fix at 100%, the keypad locked", screen_has(text(TEXT_UI_NO_FIX)));
+    bars_set_locked(false);
     check_str("no fix: no height", value_of(text(TEXT_ALTITUDE)), "--");
     fake_utc = DATETIME_VALID_MIN - 1;
     screen();
@@ -367,11 +374,58 @@ static void gps_sky(void)
     tap(UI_KEY_RED);
 }
 
+// The status bar's second item (#487 drew the battery percentage always): with the clock set, the GPS pin, 100% and
+// the padlock or not, each screen's own items shown (the percentage giving its room), the percentage kept where they fit
+static bars_status_t bar_case;
+static void bar_case_draw(void) { bars_draw_status(&bar_case); }
+static bool bar_case_handle(const ui_event_t *ev)
+{
+    (void)ev;
+    return false;
+}
+static const ui_screen_t bar_case_screen = {.handle = bar_case_handle, .draw = bar_case_draw};
+
+static void bar_second_item(void)
+{
+    static const struct {
+        const char *item1;
+        const char *item2;
+        bool percent[2]; // the percentage still shown, without and with the padlock
+    } cases[] = {
+        {"GPS", "No fix", {false, false}}, // gps_screen.c
+        {"SAT", "Voice", {false, false}},  // satellite_screen.c
+        {"SAT", "CW Rx", {false, false}},
+        {"DMR", "CC15", {false, false}}, // hotspot_screen.c
+        {"TS2", "CC15", {false, false}}, // tx_screen.c, DMR
+        {"GPS", "3D", {true, false}},    // room for all without the padlock
+        {NULL, NULL, {true, true}},      // the home screens: no items
+    };
+    char what[64];
+
+    settings.gps = GPS_MODE_ON;
+    fake_battery_percent = 100;
+    ui_push(&bar_case_screen, NULL);
+    for (int locked = 0; locked < 2; locked++) {
+        bars_set_locked(locked != 0);
+        for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            bar_case = (bars_status_t){.item1 = cases[i].item1, .item1_bold = true, .item2 = cases[i].item2};
+            screen();
+            snprintf(what, sizeof(what), "%s %s%s", cases[i].item1 ? cases[i].item1 : "no items",
+                     cases[i].item2 ? cases[i].item2 : "", locked ? ", locked" : "");
+            check(what, (!cases[i].item2 || screen_has(cases[i].item2)) && screen_has("12:00") &&
+                            (screen_has("100%") == cases[i].percent[locked]));
+        }
+    }
+    bars_set_locked(false);
+    ui_pop();
+}
+
 const scenario_t gps_screen_scenarios[] = {
     {"gps_locator", gps_locator},
     {"gps_shown_position", gps_shown_position},
     {"gps_status", gps_status},
     {"gps_switch", gps_switch},
     {"gps_sky", gps_sky},
+    {"bar_second_item", bar_second_item},
     {NULL, NULL},
 };

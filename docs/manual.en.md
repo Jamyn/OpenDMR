@@ -588,9 +588,10 @@ with CPS".
 - On the pass screen, **▼** switches between the polar plot and the full-width signal meter. Both views show
   the pass time, azimuth, elevation, maximum elevation and Doppler-corrected frequencies. The signal view shows
   dBm and omits the TX frequency for receive-only satellites.
-- In the upcoming-pass list, **#** toggles the filter. The heading shows the active threshold, and only passes
-  whose displayed maximum is higher than that threshold are listed. Set it in **Options → General options →
-  Sat filter elevation**. The radio saves the threshold, from 0° to 89° with 20° as the default.
+- The upcoming-pass list shows only the passes whose maximum is higher than the filter's threshold; the heading
+  shows it. **#** switches the filter off (all passes) and on again. Set the threshold in **Options → General
+  options → Sat filter elevation**: the radio saves it, from 0° to 89° with 20° as the default; 0° lists all the
+  passes.
 
 ### GPS
 

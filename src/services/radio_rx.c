@@ -311,6 +311,8 @@ static uint32_t gate_runs;  // aprs_radio_flag_runs() at the check's start
 static uint32_t gate_loud;  // aprs_radio_loud_halves() at the check's start
 static TickType_t gate_heard_at; // PACKET: the signal last there
 static bool gate_audio;     // CHECK: a loud half came (the amplifier may be on)
+static uint8_t gate_reads;  // readings under aprs_gate_level in a row: a signal from SQUELCH_OPEN_READS, as the squelch
+                            // has it (one dip of the noise started a check: the speaker cut twice in an open squelch, #394)
 
 static void gate_switch(bool low)
 {
@@ -359,7 +361,10 @@ static void aprs_gate(uint8_t noise)
 {
     TickType_t now = xTaskGetTickCount();
     bool broadcast = rs.broadcast_needs_amp;
-    bool heard = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+    bool under = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+
+    gate_reads = under ? (uint8_t)((gate_reads < SQUELCH_OPEN_READS) ? (gate_reads + 1) : gate_reads) : 0;
+    bool heard = (gate_reads >= SQUELCH_OPEN_READS);
     bool gone = broadcast || (noise > (aprs_gate_level + SQUELCH_HYSTERESIS));
     bool stopped = (now - gate_at) >= pdMS_TO_TICKS(APRS_GATE_AMP_STOP_MS);
 

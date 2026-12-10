@@ -31,7 +31,8 @@
  * satellites.png). The predictions are services/satellite.c, from the keps in the codeplug and the location of the
  * settings.
  *
- *   - the coming passes in time order: UP / DOWN move, the left key opens one, # filters by maximum elevation;
+ *   - the coming passes in time order: UP / DOWN move, the left key opens one, # switches the filter by maximum
+ *     elevation (on from the start when its threshold is over 0);
  *   - a pass: polar track (done solid, to come dotted), the satellite now, azimuth / elevation / maximum, the Doppler
  *     corrected frequencies of one kind (the left key: voice, APRS, other); DOWN toggles the signal view,
  *     * shows the passes of the satellite;
@@ -241,7 +242,7 @@ static void enter(void *arg)
         sat_aprs = false;
         view = VIEW_LIST;
         selected = 0;
-        filter_on = false;
+        filter_on = (extra_options_sat_elevation() > 0); // the threshold set: on at once, # shows them all (#394)
         filter_pending = false;
         freq_kind = SATELLITE_FREQ_VOICE;
         has_clock = datetime_is_valid();

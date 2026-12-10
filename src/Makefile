@@ -160,6 +160,11 @@ $(BUILD)/p25/%.o: $(P25CORE)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) '-DIMBE_RAM_DATA=__attribute__((section(".p25_rodata")))' -c -o $@ $<
 
+# The screens, menus and UI framework for size: they run per frame, key press, cable command or event posted by another
+# task (ui_post()), never per sample; the receivers, vocoders, drivers and drawing primitives keep -O2. Real-time code
+# (radio, audio, DMR, interrupts) must not be put in app/ or ui/: it would be built -Os, slower
+$(BUILD)/app/%.o $(BUILD)/ui/%.o: CFLAGS += -Os
+
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c -o $@ $<

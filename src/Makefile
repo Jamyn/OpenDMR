@@ -14,6 +14,7 @@ CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 OBJDUMP := $(CROSS)objdump
 READELF := $(CROSS)readelf
+NM      := $(CROSS)nm
 SIZE    := $(CROSS)size
 
 BUILD   := build
@@ -87,6 +88,11 @@ endif
 # which marks them RWX. The radio is sent the flat .bin, so the mark is unused (as in tools/debug/updater/build.sh)
 LDFLAGS := $(CPU) -nostartfiles -Wl,--gc-sections -Wl,--undefined=serial_update_marker $(DEBUG_KEEP) \
            -Wl,-Map,$(TARGET).map -T ckcpu.ld -Wl,--no-warn-rwx-segments
+# snprintf() and the like linked to newlib's integer-only ones (sniprintf()...), 24 KB smaller: no dtoa, stdio, abort().
+# Aliased at the link, not renamed in the source, so gcc still checks the formats' buffer sizes. A %f would print 'f'
+# and shift the later arguments: check-formats refuses one
+LDFLAGS += -Wl,-u,sniprintf,-u,vsniprintf,-u,siprintf \
+           -Wl,--defsym=snprintf=sniprintf,--defsym=vsnprintf=vsniprintf,--defsym=sprintf=siprintf
 LIBS    := -lm -lc -lgcc
 
 # Layers, see docs/architecture.md
@@ -117,6 +123,15 @@ check-cpu: $(TARGET).elf
 	  exit 1; \
 	fi
 
+# A float conversion in a string literal of the compiled sources: the printf family is integer-only (LDFLAGS).
+# The line is read from its start, through whole char and string literals, so a % between strings is not taken
+check-formats: export FLOAT_FORMAT := ^([^"']|'([^'\\]|\\.)*'|"([^"\\]|\\.)*")*"([^"\\%]|\\.|%%|%[^"%])*%[-+ \#0-9.*$$]*(hh|h|ll|l|L|j|z|t)?[fFeEgGaA]
+check-formats:
+	@if grep -nE "$$FLOAT_FORMAT" $(foreach d,$(SRCDIRS) $(VOCODER) $(P25CORE)/p25 $(P25CORE)/imbe,$(wildcard $(d)/*.c $(d)/*.h)); then \
+	  echo "  ERROR: a float conversion above: the firmware's printf has none (LDFLAGS, sniprintf)"; exit 1; fi
+$(TARGET).bin: check-formats
+.PHONY: check-formats
+
 $(BUILD)/services/timezone_data.o: services/timezone-data/tzdb.bin
 
 $(TARGET).elf: $(OBJS) ckcpu.ld
@@ -145,6 +160,11 @@ $(BUILD)/vocoder/%.o: $(VOCODER)/%.c
 $(BUILD)/p25/%.o: $(P25CORE)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) '-DIMBE_RAM_DATA=__attribute__((section(".p25_rodata")))' -c -o $@ $<
+
+# The screens, menus and UI framework for size: they run per frame, key press, cable command or event posted by another
+# task (ui_post()), never per sample; the receivers, vocoders, drivers and drawing primitives keep -O2. Real-time code
+# (radio, audio, DMR, interrupts) must not be put in app/ or ui/: it would be built -Os, slower
+$(BUILD)/app/%.o $(BUILD)/ui/%.o: CFLAGS += -Os
 
 $(BUILD)/%.o: %.S
 	@mkdir -p $(dir $@)
@@ -178,6 +198,18 @@ check-configs:
 	  then echo "  $$c: ok, $$(( 0x44400 - 0x$$($(CROSS)nm $$d/opendmr.elf | sed -n 's/ N g_top_irqstack$$//p') )) bytes of RAM free"; \
 	  else echo "  $$c: FAILED, $$d.log:"; grep -m2 -E "error|overflow|does not fit|runs into" $$d.log; fail=1; fi; \
 	done; [ -z "$$fail" ] && rm -rf build/check
+
+# No heap: hal/newlib.c's allocator always fails, so an object that calls it, or a newlib function that allocates
+# inside (the float conversions, streams, the *asprintf family), gets NULL on the radio
+HEAP_CALLS := malloc|calloc|realloc|free|memalign|aligned_alloc|strdup|strndup|_strdup_r|_sbrk|_sbrk_r|_malloc_r
+HEAP_CALLS := $(HEAP_CALLS)|_calloc_r|_realloc_r|_free_r|strtod|strtof|strtold|atof|asprintf|vasprintf|fopen|fdopen
+HEAP_CALLS := $(HEAP_CALLS)|setvbuf|tmpfile
+check-alloc: $(OBJS)
+	@if $(NM) -A -u $(OBJS) | grep -E ' U ($(HEAP_CALLS))$$'; then \
+	  echo "  ERROR: a heap call above: the firmware has no heap (hal/newlib.c), use a static buffer"; exit 1; fi
+
+$(TARGET).bin: check-alloc
+.PHONY: check-alloc
 
 clean:
 	rm -rf $(BUILD)

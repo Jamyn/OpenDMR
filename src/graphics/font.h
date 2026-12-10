@@ -34,16 +34,18 @@
 
 // Anti-aliased, proportional fonts (docs/ui-design.md, 4.2), made by tools/fonts/mkfont.py: 4 bits of coverage per pixel,
 // each glyph cropped to its ink, rows packed 2 pixels per byte (left pixel in the high nibble).
-#define FONT_GLYPH_NONE 0xFFFFFFFFU
+#define FONT_GLYPH_NONE 0xFFFFFFU
 
+// 8 bytes a glyph: the advance and a 24-bit offset share a word, so a bitmap must stay under 16 MB
 typedef struct {
     uint8_t width; // ink box
     uint8_t height;
-    int8_t x_offset; // ink box from the pen position
-    int8_t y_offset; // ink box from the top of the line
-    uint8_t advance; // pen move
-    uint32_t offset; // in the bitmap, FONT_GLYPH_NONE: not in the font
+    int8_t x_offset;      // ink box from the pen position
+    int8_t y_offset;      // ink box from the top of the line
+    uint32_t advance : 8; // pen move
+    uint32_t offset : 24; // in the bitmap, FONT_GLYPH_NONE: not in the font
 } font_glyph_t;
+_Static_assert(sizeof(font_glyph_t) == 8, "font_glyph_t");
 
 typedef struct {
     uint8_t line_height;

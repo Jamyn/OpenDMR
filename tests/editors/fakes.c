@@ -264,7 +264,8 @@ void fake_advance_ms(uint32_t ms) { now_ms += ms; }
 uint32_t fake_now_ms(void) { return now_ms; }
 int fake_battery_percent = 80; // the status bar's percentage
 int battery_percent(void) { return fake_battery_percent; }
-bool battery_is_low(void) { return false; }
+bool fake_battery_low; // battery_is_low()
+bool battery_is_low(void) { return fake_battery_low; }
 bool datetime_format_local_time(char *buffer, size_t size)
 {
     snprintf(buffer, size, "12:00");

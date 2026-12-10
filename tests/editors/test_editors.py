@@ -274,8 +274,9 @@ GPS_BUGS = (
                              "the GPS pin and 100%, for any screen's second item (bars.c:153 drops it): the GPS "
                              "screen's fix, the satellite mode, the hotspot's and DMR transmit screen's colour code; "
                              "fixed by fix/gps-no-fix (PR pending)",
-          'GPS No fix', 'SAT Voice', 'SAT CW Rx', 'DMR CC15', 'TS2 CC15', 'GPS No fix, locked', 'SAT Voice, locked',
-          'SAT CW Rx, locked', 'DMR CC15, locked', 'TS2 CC15, locked', 'GPS 3D, locked'),
+          'GPS No fix', 'SAT Voice', 'SAT CW Rx', 'SAT APRS', 'DMR CC15', 'TS2 CC15', 'GPS No fix, locked',
+          'SAT Voice, locked', 'SAT CW Rx, locked', 'SAT APRS, locked', 'DMR CC15, locked', 'TS2 CC15, locked',
+          'GPS 3D, locked'),
 )
 
 

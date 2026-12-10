@@ -15,6 +15,7 @@
 #include "theme.h"
 #include "widgets.h"
 #include "lcd_fake.h"
+#include "sms_fakes.h"
 
 static gps_data_t fake_gps;
 static int32_t local_offset = -4 * 3600;
@@ -395,6 +396,7 @@ static void bar_second_item(void)
         {"GPS", "No fix", {false, false}}, // gps_screen.c
         {"SAT", "Voice", {false, false}},  // satellite_screen.c
         {"SAT", "CW Rx", {false, false}},
+        {"SAT", "APRS", {false, false}},
         {"DMR", "CC15", {false, false}}, // hotspot_screen.c
         {"TS2", "CC15", {false, false}}, // tx_screen.c, DMR
         {"GPS", "3D", {true, false}},    // room for all without the padlock
@@ -417,6 +419,58 @@ static void bar_second_item(void)
         }
     }
     bars_set_locked(false);
+
+    // the percentage given way at 1% (the icon then empty), the keypad locked: the low battery still in the warning
+    // colour on the bar
+    theme_set(theme_id(0));
+    int warning = theme_colour(THEME_COLOUR_WARNING);
+    fake_battery_percent = 1;
+    fake_battery_low = true;
+    bars_set_locked(true);
+    bar_case = (bars_status_t){.item1 = "GPS", .item1_bold = true, .item2 = "No fix"};
+    screen();
+    int warned = 0;
+    for (int32_t y = 0; y < WIDGET_STATUS_BAR_HEIGHT; y++) {
+        for (int32_t x = 0; x < FB_WIDTH; x++) {
+            warned += (px(x, y) == warning);
+        }
+    }
+    check("GPS No fix at 1%, locked: the low battery in the warning colour", warned > 0);
+    bars_set_locked(false);
+    fake_battery_low = false;
+    fake_battery_percent = 100;
+
+    // both badges (unread messages, new APRS stations) reach the GPS pin: the left side painted after the right's
+    // icons, the stations' count whole over the pin, as without the GPS
+    static bool ink[24][48]; // the count's pixels in the text colour without the GPS
+    int text_colour = theme_colour(THEME_COLOUR_PANEL_TEXT);
+    for (int i = 0; i < 9; i++) {
+        fake_sms_add(SMS_INBOX, &(sms_t){.unread = SMS_UNREAD});
+    }
+    fake_aprs_unread = 99;
+    bar_case = (bars_status_t){.item1 = "GPS", .item1_bold = true, .item2 = "No fix"};
+    settings.gps = GPS_MODE_OFF;
+    screen();
+    const shown_t *count = find("99");
+    int inked = 0;
+    for (int32_t y = 0; count && (y < 24); y++) {
+        for (int32_t x = 0; x < 48; x++) {
+            ink[y][x] = (px(count->x + x, count->y + y) == text_colour);
+            inked += ink[y][x];
+        }
+    }
+    int32_t at_x = count ? count->x : -1;
+    settings.gps = GPS_MODE_ON;
+    screen();
+    count = find("99");
+    int kept = 0;
+    for (int32_t y = 0; count && (count->x == at_x) && (y < 24); y++) {
+        for (int32_t x = 0; x < 48; x++) {
+            kept += (ink[y][x] && (px(count->x + x, count->y + y) == text_colour));
+        }
+    }
+    check("both badges and the GPS pin: the stations' count drawn over the pin", (inked > 0) && (kept == inked));
+    fake_aprs_unread = 0;
     ui_pop();
 }
 

@@ -32,6 +32,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ssb_tx.h"
+
 // The codeplug (channels, zones...) in the data flash window, written by the CPS. Format of the GD-77 / OpenGD77
 // codeplug as the main firmware reads it (OpenDM32 codeplug.c); names after docs/coding-style.md.
 
@@ -77,12 +79,12 @@ static inline bool codeplug_mode_is_ssb(uint8_t mode)
     return (mode == CODEPLUG_MODE_USB) || (mode == CODEPLUG_MODE_LSB);
 }
 
-// AM, USB and LSB are receive only: the FD6818 modulates FM only
+// AM is receive only (the FD6818 modulates FM only); USB and LSB too while the menu's SSB TX is off (ssb_tx.h)
 static inline bool codeplug_mode_can_transmit(uint8_t mode)
 {
     return (mode == CODEPLUG_MODE_FM) || (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25) ||
            (mode == CODEPLUG_MODE_NXDN) || (mode == CODEPLUG_MODE_M17) || (mode == CODEPLUG_MODE_YSF) ||
-           (mode == CODEPLUG_MODE_DSTAR) || codeplug_mode_is_ssb(mode); // SSB: a test (ssb_tx.c)
+           (mode == CODEPLUG_MODE_DSTAR) || (codeplug_mode_is_ssb(mode) && (ssb_tx_enabled != 0));
 }
 
 const char *codeplug_mode_name(uint8_t mode); // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR"

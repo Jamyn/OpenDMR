@@ -23,7 +23,9 @@ SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_f
              'digital_retune', 'noise_floor',
              # #480 the FM squelch's levels; #475 the APRS receiver's carrier gate; #481 USB / LSB through the CPU
              'squelch_curve', 'aprs_gate_packet', 'aprs_gate_voice', 'aprs_gate_quiet', 'aprs_gate_amp',
-             'aprs_gate_broadcast', 'ssb_rx')
+             'aprs_gate_broadcast', 'ssb_rx',
+             # #507: a signal for the APRS gate from two readings in a row
+             'aprs_gate_dip', 'aprs_gate_dip_open')
 FAULTS = (
     fixed('digital_retune_s_meter'),  # #447
     fault('digital_tuned_on_call', "radio_rx.c noise_floor(): on another frequency the first reading after the 500 ms "

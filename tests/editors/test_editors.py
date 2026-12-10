@@ -232,9 +232,16 @@ SATELLITE_SCREEN = CProgram(
     includes=EDITORS.includes + ('tests/position',), flags=EDITORS.flags + ('-DSATELLITE_SCREEN_ONLY',),
 )
 SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes',
-             'sat_filter', 'sat_signal_view')
+             'sat_filter', 'sat_filter_default', 'sat_signal_view')
 SATELLITE_BUGS = (
     fixed('sat_ptt_locked'),
+    fault('sat_filter_repredicted', "satellite_screen.c enter() (#508): the filter now on at the start, the list keeps "
+                                    "the last visit's entries while the maxima of passes predicted again (another "
+                                    "place, new keps) are worked out: build_entries() skips while filter_pending, and "
+                                    "enter() does not empty the list as # does, so the old (satellite, pass) picks "
+                                    "are shown over the new passes until the maxima are known",
+          'another place: no list before the maxima of its passes are known',
+          'another place: its passes above the threshold'),
 )
 
 

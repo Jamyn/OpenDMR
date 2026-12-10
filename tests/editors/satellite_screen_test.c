@@ -128,6 +128,27 @@ static int entries(entry_t *out)
     return n;
 }
 
+// The passes above threshold degrees at their maximum, in time order (entries() filtered here)
+static int entries_above(entry_t *out, int threshold)
+{
+    entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
+    int n = entries(all);
+    int m = 0;
+
+    for (int i = 0; i < n; i++) {
+        if (satellite_max_elevation(all[i].sat, all[i].pass) > threshold) {
+            out[m++] = all[i];
+        }
+    }
+    return m;
+}
+
+// The list the screen opens on: #508 filtered by the threshold when it is over 0
+static int listed(entry_t *out)
+{
+    return (fake_sat_elevation > 0) ? entries_above(out, fake_sat_elevation) : entries(out);
+}
+
 static void hhmm(uint32_t utc, char *out, size_t size)
 {
     uint32_t local = utc + (uint32_t)EDT;
@@ -165,7 +186,7 @@ static bool near_10hz(uint32_t ch, uint32_t hz)
 static void open_pass_of(int sat)
 {
     entry_t e[SATELLITE_MAX * SATELLITE_PASSES];
-    int n = entries(e);
+    int n = listed(e);
     int at = 0;
     while ((at < n) && (e[at].sat != sat)) {
         at++;
@@ -243,7 +264,7 @@ static void sat_kept(void)
 }
 
 // The passes of all the satellites in time order: the satellite, its start (local time), its maximum and length;
-// UP / DOWN go round; a pass on now: "In pass" and the time left
+// UP / DOWN go round; a pass on now: "In pass" and the time left. The threshold 0: the filter off (#508)
 static void sat_list(void)
 {
     entry_t e[SATELLITE_MAX * SATELLITE_PASSES];
@@ -251,6 +272,7 @@ static void sat_list(void)
     char sub[48];
 
     ready();
+    fake_sat_elevation = 0;
     open_screen();
     predict();
     int n = entries(e);
@@ -559,21 +581,6 @@ static void sat_ptt_locked(void)
                                                    (ui_unit_notice_says() == TEXT_PTT));
 }
 
-// The passes above threshold degrees at their maximum, in time order (entries() filtered here)
-static int entries_above(entry_t *out, int threshold)
-{
-    entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
-    int n = entries(all);
-    int m = 0;
-
-    for (int i = 0; i < n; i++) {
-        if (satellite_max_elevation(all[i].sat, all[i].pass) > threshold) {
-            out[m++] = all[i];
-        }
-    }
-    return m;
-}
-
 // The list's first screen is the passes e[0 .. m - 1], by satellite and start
 static bool rows_are(const entry_t *e, int m)
 {
@@ -601,9 +608,9 @@ static int maxima_unknown(void)
     return n;
 }
 
-// #438: # lists only the passes whose maximum is above the threshold (Sat filter elevation, 20 degrees at first), the
-// threshold in the title; "Predicting" while the maxima are worked out, the keys still taken; # again: every pass; the
-// filter kept from a pass back to the list, off at the next visit
+// #438: # lists only the passes whose maximum is above the threshold (Sat filter elevation), the threshold in the
+// title; "Predicting" while the maxima are worked out, the keys still taken; # again: every pass; the filter kept from
+// a pass back to the list. Opened at 0 degrees (#508: the filter off), then 20
 static void sat_filter(void)
 {
     entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
@@ -611,15 +618,17 @@ static void sat_filter(void)
     char want[48];
 
     ready();
+    fake_sat_elevation = 0;
     open_screen();
     predict();
     int n = entries(all);
     screen();
     snprintf(want, sizeof(want), "1/%d", n);
-    check("the filter off at first: every pass", screen_has(want));
+    check("0 degrees: the filter off at first, every pass", screen_has(want));
     // the rows drawn have their maxima; more than satellite_screen.c FILTER_BUDGET (2) left: not all in one turn
     check("maxima not worked out yet", maxima_unknown() > 2);
 
+    fake_sat_elevation = 20;
     tap(UI_KEY_HASH);
     screen();
     check("#: predicting while the maxima are worked out", screen_has(text(TEXT_PREDICTING)));
@@ -697,7 +706,94 @@ static void sat_filter(void)
     for (int i = 0; i < shown_count; i++) {
         threshold_shown = threshold_shown || (shown[i].text[0] == '>');
     }
-    check("the next visit: the filter off", screen_has(want) && !threshold_shown);
+    check("the next visit, the threshold 0: the filter off", screen_has(want) && !threshold_shown);
+    tap(UI_KEY_RED);
+}
+
+// The threshold in the title ('>'), if any
+static bool threshold_shown(void)
+{
+    for (int i = 0; i < shown_count; i++) {
+        if (shown[i].text[0] == '>') {
+            return true;
+        }
+    }
+    return false;
+}
+
+// #508: the list filtered from the start when the threshold is over 0 (20 degrees by default); # every pass, and on
+// again at the next visit; a new threshold from the next visit; 0 degrees: off from the start
+static void sat_filter_default(void)
+{
+    entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
+    entry_t e[SATELLITE_MAX * SATELLITE_PASSES];
+    char want[48];
+
+    ready();
+    check_int("the threshold by default", fake_sat_elevation, 20);
+    open_screen();
+    check("first visit: predicted, then the maxima", predict() > 0);
+    int n = entries(all);
+    int m = entries_above(e, 20);
+    check("passes above 20 degrees and passes under", (m > 0) && (m < n));
+    screen();
+    snprintf(want, sizeof(want), ">20\xC2\xB0   1/%d", m);
+    check("filtered from the start: the threshold and the passes above it in the title", screen_has(want));
+    check("filtered from the start: the passes above it in time order", rows_are(e, m));
+    tap(UI_KEY_HASH);
+    screen();
+    snprintf(want, sizeof(want), "1/%d", n);
+    check("#: the filter off, every pass at once", screen_has(want) && rows_are(all, n) && !threshold_shown());
+    tap(UI_KEY_RED);
+    check("RED: left", !on_screen());
+
+    open_screen();
+    screen();
+    snprintf(want, sizeof(want), ">20\xC2\xB0   1/%d", m);
+    check("the next visit: filtered again at once", screen_has(want) && rows_are(e, m));
+    tap(UI_KEY_RED);
+
+    fake_sat_elevation = 10;
+    m = entries_above(e, 10);
+    open_screen();
+    screen();
+    snprintf(want, sizeof(want), ">10\xC2\xB0   1/%d", m);
+    check("10 degrees set: that threshold at the next visit", screen_has(want) && rows_are(e, m));
+    tap(UI_KEY_RED);
+
+    fake_sat_elevation = 0;
+    open_screen();
+    screen();
+    n = entries(all);
+    snprintf(want, sizeof(want), "1/%d", n);
+    check("0 degrees: the filter off from the start, every pass", screen_has(want) && rows_are(all, n) &&
+                                                                  !threshold_shown());
+    tap(UI_KEY_RED);
+}
+
+// #508: the filter on at the start, the passes predicted again (another place): the list shown once the maxima of
+// the new passes are known, not the last visit's picks over them in the meantime
+static void sat_filter_repredicted(void)
+{
+    entry_t e[SATELLITE_MAX * SATELLITE_PASSES];
+    char want[48];
+
+    ready();
+    fake_sat_elevation = 10;
+    open_screen();
+    predict();
+    tap(UI_KEY_RED);
+    place(43.6532, -79.3832); // Toronto
+    open_screen();
+    check("another place: predicted again", predict() > 0);
+    check("another place: no list before the maxima of its passes are known", maxima_unknown() == 0);
+    int m = entries_above(e, 10);
+    screen();
+    snprintf(want, sizeof(want), ">10\xC2\xB0   1/%d", m);
+    check("another place: its passes above the threshold", screen_has(want) && rows_are(e, m));
+    timer();
+    screen();
+    check("a second on: its passes above the threshold", screen_has(want) && rows_are(e, m));
     tap(UI_KEY_RED);
 }
 
@@ -794,7 +890,7 @@ const scenario_t satellite_screen_scenarios[] = {
     {"sat_pass_no_tone", sat_pass_no_tone},
     {"sat_in_pass", sat_in_pass},
     {"sat_passes", sat_passes},
-    {"sat_filter", sat_filter},
+    {"sat_filter", sat_filter}, {"sat_filter_default", sat_filter_default}, {"sat_filter_repredicted", sat_filter_repredicted},
     {"sat_signal_view", sat_signal_view},
     {"sat_ptt_locked", sat_ptt_locked},
     {NULL, NULL},

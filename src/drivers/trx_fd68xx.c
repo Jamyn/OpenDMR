@@ -94,8 +94,8 @@ static struct {
 
 // The demodulator (BK4819: 0x47 bits 11:8 the AF output), as RADIO_SetModulation() of the UV-K5 firmware (egzumer):
 // FM 1, AM 7, USB 5 ("baseband 2") with the IF at 0, the chip then a product detector. LSB is the same setting: with
-// the IF at 0 both sidebands come through, the tuning picks one (fagci's firmware does the same). The AFC: on in FM, off
-// in AM and SSB (fd68xx_set_demod()).
+// the IF at 0 both sidebands come through, the tuning picks one (fagci's firmware does the same). The AFC: on in the
+// digital modes only (fd68xx_afc_digital()), off in FM, AM and SSB (fd68xx_set_demod()).
 #define AF_FM     0x1
 #define AF_AM     0x7
 #define AF_SSB    0x5
@@ -204,6 +204,19 @@ void fd68xx_set_volume(uint8_t rx_volume)
 // AM as the UV-K5 firmwares with the "AM fix" registers (armel/uv-k1-k5v3-firmware-custom PR 15, fagci's hawk5): the
 // AM AGC, 0x31 bit 0, the noise gate times, the 300 Hz high pass off; FM back to the FM table's values. The chip's own
 // registers (the AGC, 0x2A, 0x42) in its driver
+/* The AFC (0x73) in the digital modes: on, its range (bits 13:11) at 550 Hz. Off in FM, AM and SSB (fd68xx_set_demod()).
+   The chip starts at 2.2 kHz (0x4682 here, the stock firmware and RadioFoundry keep it), whose loop runs away with a
+   strong signal 2 kHz or more off: the discriminator x100, a 100 Hz buzz heard in FM as "du du du" (#115: that is why
+   it was off). At 550 Hz (the stock FD6818B firmware's 0x6681) DMR / M17 at -114 dBm 1.5 - 2 kHz off decode, where
+   off they don't (#399, 2026-12-09: a repeater 2.5 kHz off). In FM it still buzzes: a strong carrier on frequency gave
+   COM23 a 37 Hz buzz with its harmonics (the discriminator 2.5x, gone with the AFC off), so FM keeps it off (0.12.3 had
+   it on in FM); the digital modes play decoded voice, the wobble isn't heard. The bits act more as the loop's step
+   than as a limit. */
+void fd68xx_afc_digital(void)
+{
+    trx_spi_write(REG_AFC, (uint16_t)((trx_spi_read(REG_AFC) & ~(AFC_RANGE | AFC_OFF)) | AFC_550));
+}
+
 void fd68xx_set_demod(trx_demod_t new_demod)
 {
     bool am = (new_demod == TRX_DEMOD_AM);
@@ -211,15 +224,8 @@ void fd68xx_set_demod(trx_demod_t new_demod)
     af_on = (uint16_t)(AF_MUTED | ((am ? AF_AM : ((new_demod == TRX_DEMOD_SSB) ? AF_SSB : AF_FM)) << 8));
     trx_spi_write(REG_AF, AF_MUTED);
     trx_spi_write(REG_IF, (new_demod == TRX_DEMOD_SSB) ? 0 : if_default);
-    // The AFC: on, its range (bits 13:11) at 550 Hz, for FM and every digital mode; off in AM and SSB (no carrier to
-    // follow: it would chase the voice). The chip starts at 2.2 kHz (0x4682 here, the stock firmware and RadioFoundry
-    // keep it), whose loop runs away with a strong signal 2 kHz or more off: the discriminator x100, a 100 Hz buzz
-    // heard in FM as "du du du" (#115: that is why it was off). At 550 Hz (the stock FD6818B firmware's 0x6681) it
-    // stays still up to 3.5 kHz off, and DMR / M17 at -114 dBm 1.5 - 2 kHz off decode, where off they don't (#399,
-    // 2026-12-09: a repeater 2.5 kHz off). The bits read act more as the loop's step than as a limit.
-    uint16_t afc = (uint16_t)(trx_spi_read(REG_AFC) & ~(AFC_RANGE | AFC_OFF));
-
-    trx_spi_write(REG_AFC, (uint16_t)(afc | ((new_demod == TRX_DEMOD_FM) ? AFC_550 : AFC_OFF)));
+    // The AFC off here: FM, AM and SSB keep it off; a digital mode turns it on after its table (fd68xx_afc_digital())
+    trx_spi_write(REG_AFC, (uint16_t)((trx_spi_read(REG_AFC) & ~AFC_RANGE) | AFC_550 | AFC_OFF));
     trx_spi_write(0x31, (uint16_t)(trx_spi_read(0x31) & ~1u));
     trx_spi_write(0x2B, 0xC000);
     trx_spi_write(0x2F, reg_2f_default);
@@ -376,6 +382,8 @@ void fd68xx_tx_tail_end(void)
 // the modem's recording). The RF gain then set by the caller (fd68xx_rf_gain())
 void fd68xx_ssb_baseband(void)
 {
+    // after the DMR table (the CPU's SSB takes the digital modes' path): its AFC off again, no carrier to follow
+    trx_spi_write(REG_AFC, (uint16_t)(trx_spi_read(REG_AFC) | AFC_OFF));
     trx_spi_write(REG_IF, 0);
     trx_spi_write(REG_BANDWIDTH, BANDWIDTH_SSB);
     trx_spi_write(REG_AF, (uint16_t)((AF_SSB << 8) | 0x40));

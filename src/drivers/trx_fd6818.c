@@ -110,6 +110,7 @@ static void fm_settings_write(void)
 static void dmr_settings_write(void)
 {
     FD68XX_WRITE_TABLE(dmr_settings);
+    fd68xx_afc_digital();
 }
 
 // The chip's own registers as the FM table has them, AM too (the radio's own firmware leaves them in AM;

@@ -50,18 +50,20 @@ typedef struct {
     uint8_t word; // 0, 1: part1[]; 2: part2
     uint8_t shift;
     uint8_t bits;
+    uint8_t min; // a smart beaconing value: its range (aprs.h), as shown and changed; 0 / 0 other fields
+    uint8_t max;
 } field_t;
 
 #define PART2 2
 
 static const field_t FIELD_MODE = {0, 29, 3};
-static const field_t FIELD_LOW_SPEED = {0, 24, 5};
-static const field_t FIELD_FAST_RATE = {0, 16, 8};
-static const field_t FIELD_TURN_SLOPE = {0, 8, 8};
-static const field_t FIELD_TURN_TIME = {0, 0, 8};
-static const field_t FIELD_SLOW_RATE = {1, 14, 7};
-static const field_t FIELD_HIGH_SPEED = {1, 7, 7};
-static const field_t FIELD_TURN_ANGLE = {1, 0, 7};
+static const field_t FIELD_LOW_SPEED = {0, 24, 5, APRS_SMART_LOW_SPEED_MIN, APRS_SMART_LOW_SPEED_MAX};
+static const field_t FIELD_FAST_RATE = {0, 16, 8, APRS_SMART_FAST_RATE_MIN, APRS_SMART_FAST_RATE_MAX};
+static const field_t FIELD_TURN_SLOPE = {0, 8, 8, APRS_SMART_TURN_SLOPE_MIN, APRS_SMART_TURN_SLOPE_MAX};
+static const field_t FIELD_TURN_TIME = {0, 0, 8, APRS_SMART_TURN_TIME_MIN, APRS_SMART_TURN_TIME_MAX};
+static const field_t FIELD_SLOW_RATE = {1, 14, 7, APRS_SMART_SLOW_RATE_MIN, APRS_SMART_SLOW_RATE_MAX};
+static const field_t FIELD_HIGH_SPEED = {1, 7, 7, APRS_SMART_HIGH_SPEED_MIN, APRS_SMART_HIGH_SPEED_MAX};
+static const field_t FIELD_TURN_ANGLE = {1, 0, 7, APRS_SMART_TURN_ANGLE_MIN, APRS_SMART_TURN_ANGLE_MAX};
 static const field_t FIELD_STATE = {PART2, 4, 8};
 static const field_t FIELD_INITIAL_INTERVAL = {PART2, 0, 4};
 
@@ -78,21 +80,7 @@ static const field_t FIELD_INITIAL_INTERVAL = {PART2, 0, 4};
 #define INITIAL_INTERVAL_MAX 9
 #define SECONDS_A_MINUTE     60
 
-// The smart beaconing ranges (aprs.h APRS_SMART_BEACON_x_MIN / _MAX) and the steps with SK2 held
-#define SLOW_RATE_MIN   1 // min
-#define SLOW_RATE_MAX   100
-#define FAST_RATE_MIN   10 // s
-#define FAST_RATE_MAX   180
-#define LOW_SPEED_MIN   2 // km/h
-#define LOW_SPEED_MAX   30
-#define HIGH_SPEED_MIN  2
-#define HIGH_SPEED_MAX  90
-#define TURN_ANGLE_MIN  5 // degrees
-#define TURN_ANGLE_MAX  90
-#define TURN_SLOPE_MIN  1 // 10 degrees / speed
-#define TURN_SLOPE_MAX  255
-#define TURN_TIME_MIN   5 // s
-#define TURN_TIME_MAX   180
+// The steps with SK2 held (the smart beaconing ranges: aprs.h)
 #define BIG_STEP        10
 #define LOW_SPEED_STEP  4
 #define TURN_SLOPE_UNIT 10
@@ -130,17 +118,23 @@ static void field_set(const field_t *field, unsigned value)
     }
 }
 
-// A smart beaconing value: 1 a step, big_step with SK2 held, within min .. max
-static void field_change(const field_t *field, int direction, uint8_t modifiers, int big_step, int min, int max)
+// A smart beaconing value within its range: one never set is 0, and aprs.c uses it as the range's end
+static unsigned smart_get(const field_t *field)
+{
+    return (unsigned)CLAMP((int)field_get(field), field->min, field->max);
+}
+
+// A smart beaconing value: 1 a step, big_step with SK2 held, within its range
+static void field_change(const field_t *field, int direction, uint8_t modifiers, int big_step)
 {
     int step = (modifiers & UI_MODIFIER_SK2) ? big_step : 1;
 
-    field_set(field, (unsigned)CLAMP((int)field_get(field) + (direction * step), min, max));
+    field_set(field, (unsigned)CLAMP((int)smart_get(field) + (direction * step), field->min, field->max));
 }
 
 static void field_format(const field_t *field, const char *unit, char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%u%s", field_get(field), unit);
+    snprintf(buffer, size, "%u%s", smart_get(field), unit);
 }
 
 static void state_set(uint32_t mask, bool on)
@@ -264,7 +258,7 @@ static void slow_rate_format(char *buffer, size_t size)
 
 static void slow_rate_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_SLOW_RATE, direction, modifiers, BIG_STEP, SLOW_RATE_MIN, SLOW_RATE_MAX);
+    field_change(&FIELD_SLOW_RATE, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t slow_rate = {
@@ -279,7 +273,7 @@ static void fast_rate_format(char *buffer, size_t size)
 
 static void fast_rate_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_FAST_RATE, direction, modifiers, BIG_STEP, FAST_RATE_MIN, FAST_RATE_MAX);
+    field_change(&FIELD_FAST_RATE, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t fast_rate = {
@@ -294,7 +288,7 @@ static void low_speed_format(char *buffer, size_t size)
 
 static void low_speed_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_LOW_SPEED, direction, modifiers, LOW_SPEED_STEP, LOW_SPEED_MIN, LOW_SPEED_MAX);
+    field_change(&FIELD_LOW_SPEED, direction, modifiers, LOW_SPEED_STEP);
 }
 
 static const ui_custom_t low_speed = {
@@ -309,7 +303,7 @@ static void high_speed_format(char *buffer, size_t size)
 
 static void high_speed_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_HIGH_SPEED, direction, modifiers, BIG_STEP, HIGH_SPEED_MIN, HIGH_SPEED_MAX);
+    field_change(&FIELD_HIGH_SPEED, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t high_speed = {
@@ -324,7 +318,7 @@ static void turn_angle_format(char *buffer, size_t size)
 
 static void turn_angle_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_TURN_ANGLE, direction, modifiers, BIG_STEP, TURN_ANGLE_MIN, TURN_ANGLE_MAX);
+    field_change(&FIELD_TURN_ANGLE, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t turn_angle = {
@@ -334,12 +328,12 @@ static const ui_custom_t turn_angle = {
 
 static void turn_slope_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%u" DEGREE "/v", field_get(&FIELD_TURN_SLOPE) * TURN_SLOPE_UNIT);
+    snprintf(buffer, size, "%u" DEGREE "/v", smart_get(&FIELD_TURN_SLOPE) * TURN_SLOPE_UNIT);
 }
 
 static void turn_slope_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_TURN_SLOPE, direction, modifiers, BIG_STEP, TURN_SLOPE_MIN, TURN_SLOPE_MAX);
+    field_change(&FIELD_TURN_SLOPE, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t turn_slope = {
@@ -354,7 +348,7 @@ static void turn_time_format(char *buffer, size_t size)
 
 static void turn_time_change(int direction, uint8_t modifiers)
 {
-    field_change(&FIELD_TURN_TIME, direction, modifiers, BIG_STEP, TURN_TIME_MIN, TURN_TIME_MAX);
+    field_change(&FIELD_TURN_TIME, direction, modifiers, BIG_STEP);
 }
 
 static const ui_custom_t turn_time = {

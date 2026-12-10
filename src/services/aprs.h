@@ -38,6 +38,23 @@
 // options': off, manual (SK1 + 3), PTT (after a transmission on the channel), auto (each interval, decaying when not
 // moving) or smart beaconing (by the speed and the turns). FM channels with an APRS configuration only.
 
+// The smart beaconing ranges (the APRS options' limits; aprs.c keeps the settings within them: a field never set is 0,
+// and a slow rate of 0 beaconed every second, #497)
+#define APRS_SMART_SLOW_RATE_MIN  1 // min
+#define APRS_SMART_SLOW_RATE_MAX  100
+#define APRS_SMART_FAST_RATE_MIN  10 // s
+#define APRS_SMART_FAST_RATE_MAX  180
+#define APRS_SMART_LOW_SPEED_MIN  2 // km/h
+#define APRS_SMART_LOW_SPEED_MAX  30
+#define APRS_SMART_HIGH_SPEED_MIN 2
+#define APRS_SMART_HIGH_SPEED_MAX 90
+#define APRS_SMART_TURN_ANGLE_MIN 5 // degrees
+#define APRS_SMART_TURN_ANGLE_MAX 90
+#define APRS_SMART_TURN_SLOPE_MIN 1 // 10 degrees / speed
+#define APRS_SMART_TURN_SLOPE_MAX 255
+#define APRS_SMART_TURN_TIME_MIN  5 // s
+#define APRS_SMART_TURN_TIME_MAX  180
+
 void aprs_tick(void);   // the input task, each pass
 bool aprs_is_active(void); // beaconing on (SK1 + 1), not suspended
 bool aprs_channel_has_config(void); // the selected channel names an APRS configuration (it opts in)

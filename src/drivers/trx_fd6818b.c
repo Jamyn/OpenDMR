@@ -101,6 +101,7 @@ static void dmr_settings_write(void)
 {
     burst_frequency = 0;
     FD68XX_WRITE_TABLE(dmr_settings);
+    fd68xx_afc_digital();
 }
 
 // FM and AM alike (AM not worked out on this chip)

@@ -200,6 +200,9 @@ bool channel_screen_select(int n, int own_zone)
     selects++;
     last_select = n;
     last_select_zone = own_zone;
+    if (own_zone >= 0) {
+        settings.current_zone = (int16_t)own_zone; // its own zone opened (the channel still in it)
+    }
     home_ref = n;
     codeplug_get_channel(n, &home_ch); // the channel screen on it (the VFO screen still on top, if it was)
     return true;
@@ -481,20 +484,31 @@ int32_t freq_text_draw(int32_t x, int32_t y, const char *t, const freq_style_t *
     log_text(t, y);
     return x + 10;
 }
-bool fb_window_rows(int32_t y0, int32_t y1) { (void)y0, (void)y1; return true; } // the screen drawn as one window
-bool layout_row_drawn(const layout_row_t *r, int32_t over) { (void)over; return !r->removed; }
+// The frame buffer's window: the whole screen, or a strip of rows [win_top, win_bottom) redrawn (framebuffer.c)
+static int32_t win_top = 0, win_bottom = 320;
+bool fb_window_rows(int32_t y0, int32_t y1) { return (y0 < win_bottom) && (y1 > win_top); }
+// As layout.c: a row drawn in the strip with 4 rows over and under it for its glyphs, and over more rows below
+bool layout_row_drawn(const layout_row_t *r, int32_t over)
+{
+    return !r->removed && fb_window_rows(r->y - 4, r->y + r->height + 4 + over);
+}
 void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *d)
 {
     (void)x, (void)y, (void)w, (void)h, (void)d;
 }
-// As layout.c: the rows from the top, a removed one taking no room; the name's height
+// As layout.c: the rows from the top, a removed one's room given to the row g that grows; g's height with it
 int32_t layout_column(layout_row_t *r, int n, int g, int32_t t)
 {
+    int32_t freed = 0;
+
+    for (int i = 0; i < n; i++) {
+        freed += (r[i].removed && (i != g)) ? r[i].height : 0;
+    }
     for (int i = 0; i < n; i++) {
         r[i].y = t;
-        t += r[i].removed ? 0 : r[i].height;
+        t += (i == g) ? (r[i].height + freed) : (r[i].removed ? 0 : r[i].height);
     }
-    return r[g].height;
+    return r[g].height + freed;
 }
 void layout_text(const char *t, const font_t *const *f, int n, int32_t x, int32_t y, int32_t w, int32_t h, theme_colour_t c)
 {
@@ -833,11 +847,12 @@ static void p25_paths(void)
     (void)tick(1050 + 3010);
     CHECK(state == STATE_WATCHING, "P25: the follow over without audio: watching again");
 
-    // the other path's target as its own: its NAC, its contact's talk group, 16 bits at most (else 1)
+    // the other path's target as its own: its NAC, its contact's talk group, 16 bits at most (else 1); #477: none is
+    // TG 1, as tx_target_apply() gives the same channel on the home screen
     static const struct {
         int contact;
         uint16_t tg;
-    } targets[] = {{0, 9}, {2, 1234}, {3, 1}, {4, 1}};
+    } targets[] = {{0, 1}, {2, 1234}, {3, 1}, {4, 1}};
     contacts[2] = (codeplug_contact_t){.id = 1234, .call_type = CODEPLUG_CALL_GROUP};
     contacts[3] = (codeplug_contact_t){.id = 70000, .call_type = CODEPLUG_CALL_GROUP};
     contacts[4] = (codeplug_contact_t){.id = 2345678, .call_type = CODEPLUG_CALL_PRIVATE};
@@ -1126,7 +1141,7 @@ static void tx_id(void)
     CHECK(last_tx_id == (2345678u | ((uint32_t)TX_TARGET_PC_FLAG << 24)), "B's private contact: %08lx",
           (unsigned long)last_tx_id);
 
-    // only an RX group: its first contact; neither: TG 9
+    // only an RX group: its first contact; neither: none (TG 9)
     start(1, 3, 0);
     set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
     channels[3].rx_group_list = 1;
@@ -1137,7 +1152,8 @@ static void tx_id(void)
     set_channel(3, CODEPLUG_MODE_DMR, FREQ_B);
     enter_on(1);
     (void)tick(1135);
-    CHECK(last_tx_id == 9, "B with no contact: TG 9 (%lu)", (unsigned long)last_tx_id);
+    // #477: none given to the radio as 0 (it calls TG 9), TG 9 shown
+    CHECK(last_tx_id == 0, "B with no contact: none for the radio (%lu)", (unsigned long)last_tx_id);
     draw_now();
     CHECK(detail_in(1, 9) == 1, "B's panel: TS1 TG 9");
 
@@ -1445,6 +1461,123 @@ static void panels(void)
     audio = false;
 }
 
+// #478: a strip of rows drawn again (the other path's S meter while it receives) draws the name of a channel with its
+// frequencies hidden over all of its grown row, not only its own 32 rows: else the strip cuts off its descenders
+static void strip(int32_t y0, int32_t y1)
+{
+    win_top = y0;
+    win_bottom = y1;
+}
+
+static void name_redraw(void)
+{
+    // from the card's top: the name's own rows with its glyphs' 4 under them, then with the frequencies' room added
+    const int32_t own_end = ROWS_TOP + row_heights[ROW_HEADER] + row_heights[ROW_NAME] + 4;
+    const int32_t grown_end = own_end + row_heights[ROW_FREQ];
+    static const char *const names[2] = {"Chan1", "Chan2"};
+
+    start(1, 2, 0);
+    enter_on(1);
+    for (int i = 0; i < 2; i++) {
+        int32_t top = CARD_TOP + (i * CARD_STEP);
+
+        hide_freq = true;
+        strip(top + own_end + 5, top + own_end + 15);
+        draw_now();
+        CHECK(drawn_in(names[i]) == i, "frequencies hidden: a strip under the name's own rows: %s drawn again",
+              names[i]);
+        strip(top + grown_end + 5, top + grown_end + 15);
+        draw_now();
+        CHECK(drawn_in(names[i]) == -1, "frequencies hidden: a strip under the name's grown row: %s not drawn",
+              names[i]);
+        hide_freq = false;
+        strip(top + own_end + 5, top + own_end + 15);
+        draw_now();
+        CHECK(drawn_in(names[i]) == -1, "frequencies shown: the same strip on their row: %s not drawn", names[i]);
+    }
+
+    // a VFO path keeps its frequencies (the option is for channels): its name's row not grown
+    start(-1, 2, 0);
+    enter_on(-1);
+    hide_freq = true;
+    strip(CARD_TOP + own_end + 5, CARD_TOP + own_end + 15);
+    draw_now();
+    CHECK(drawn_in("VFO A") == -1, "a VFO path, frequencies hidden: the strip on its frequencies: its name not drawn");
+    strip(CARD_TOP, CARD_TOP + ROWS_TOP + row_heights[ROW_HEADER] + 10);
+    draw_now();
+    CHECK(drawn_in("VFO A") == 0, "a VFO path: a strip over its name's rows: drawn");
+    hide_freq = false;
+    strip(0, 320);
+}
+
+// #479: a channel path goes back to the zone it was picked in (channel_screen_select()'s own zone), kept for the other
+// path when the dual watch is turned on again. In RAM only: a path without one, as at this process's start (a power
+// off), gives -1 (the zone in use); a VFO path has none
+static int16_t new_zone;
+static void home_picks_zone(const ui_event_t *ev)
+{
+    (void)ev;
+    settings.current_zone = new_zone; // another zone picked there, the channel shown still in it
+}
+
+static void path_zones(void)
+{
+    start(1, 2, 0);
+    settings.current_zone = 3;
+    enter_on(1);
+    selects = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((selects == 1) && (last_select == 2) && (last_select_zone == -1),
+          "after a power off: B selected without a zone of its own, the zone in use (%d)", last_select_zone);
+    home_key = home_picks_zone;
+    new_zone = 5;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_1, 0);
+    home_key = NULL;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK((last_select == 1) && (last_select_zone == 3), "UP: A in the zone it was picked in, 3 (%d)",
+          last_select_zone);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((last_select == 2) && (last_select_zone == 5), "DOWN: B in the zone picked there while on it, 5 (%d)",
+          last_select_zone);
+
+    // off, then on again from channel 7 in zone 8: the path not selected before (A, zone 3) the other one
+    dual_watch_set(false);
+    set_channel(7, CODEPLUG_MODE_FM, FREQ_C);
+    settings.current_zone = 8;
+    dual_watch_set(true);
+    enter_on(7);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((last_select == 1) && (last_select_zone == 3), "on again from 7: the other path, 1, kept its zone 3 (%d)",
+          last_select_zone);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK((last_select == 7) && (last_select_zone == 8), "on again from 7: 7 in the zone it was picked in, 8 (%d)",
+          last_select_zone);
+
+    // off, then on again from the other path (1, shown in zone 9): the one selected before (7) the other, its zone
+    dual_watch_set(false);
+    settings.current_zone = 9;
+    dual_watch_set(true);
+    enter_on(1);
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((last_select == 7) && (last_select_zone == 8),
+          "on again from the other path: the one selected before, 7, kept its zone 8 (%d)", last_select_zone);
+
+    // a VFO path: no channel selected; the zone changed while on it is not the channel path's
+    start(1, -2, 0);
+    settings.current_zone = 4;
+    enter_on(1);
+    selects = vfo_shows = 0;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_DOWN, 0);
+    CHECK((selects == 0) && (vfo_shows == 1) && vfo_screen_is_home(), "DOWN to VFO B: the VFO shown, no channel");
+    home_key = home_picks_zone;
+    new_zone = 6;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_1, 0);
+    home_key = NULL;
+    (void)key(UI_EVENT_KEY_PRESS, UI_KEY_UP, 0);
+    CHECK((selects == 1) && (last_select == 1) && (last_select_zone == 4),
+          "UP to A after VFO B: A in its own zone 4, not the one in use (%d)", last_select_zone);
+}
+
 // What the home screen under the dual watch is given of the data events (#458)
 static int under_data;
 static uint16_t under_what;
@@ -1515,6 +1648,7 @@ int main(int argc, char **argv)
         {"panels", panels},       {"p25_paths", p25_paths},
         {"frame_paths", frame_paths}, {"mode_targets", mode_targets},
         {"vfo_channel_squelch", vfo_channel_squelch}, {"autolock", autolock},
+        {"name_redraw", name_redraw}, {"path_zones", path_zones},
     };
 
     // [--no-dump]: only the FAIL lines and END <failures> (testlib/known_fault.py)

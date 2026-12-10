@@ -4,7 +4,7 @@ beacon and data burst. The chips and the other radio parts are fakes in tests/ra
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fault, fixed, plain, run
 
 RADIO_RX = CProgram(
     'radio_rx',
@@ -20,12 +20,12 @@ RADIO_RX = CProgram(
 SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_fm', 'tune_digital', 'retune',
              'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data',
              # digital_retune: the last channel's signal read busy after a change (fixed by #404's floor settle)
-             'digital_retune', 'noise_floor')
+             'digital_retune', 'noise_floor',
+             # #480 the FM squelch's levels; #475 the APRS receiver's carrier gate; #481 USB / LSB through the CPU
+             'squelch_curve', 'aprs_gate_packet', 'aprs_gate_voice', 'aprs_gate_quiet', 'aprs_gate_amp',
+             'aprs_gate_broadcast', 'ssb_rx')
 FAULTS = (
-    fault('digital_retune_s_meter', "radio_rx.c tune_channel() leaves dmr_signal()'s peak window recent[] as it was: "
-                                    "the first reading after a change fills add_sample()'s average with the last "
-                                    "channel's peak, so a silent DMR channel shows its signal, fading over 10 readings",
-          "a silent channel's S meter after the change, from the last channel's signal"),
+    fixed('digital_retune_s_meter'),  # #447
     fault('digital_tuned_on_call', "radio_rx.c noise_floor(): on another frequency the first reading after the 500 ms "
                                    "settle is taken as the floor, and the floor never rises under a signal: a channel "
                                    "tuned to with a DMR call already on it reads free (radio_channel_busy()) for the "
@@ -39,6 +39,17 @@ FAULTS = (
                         "beacon (eco_tick(), after read_signal() skipped the squelch), the squelch's has_carrier is "
                         "still false: the on-channel beacon keys without listening (audit C-20, U4-4)",
           "keyed in the pass the receiver came back on", "keyed over the carrier the squelch then read"),
+    fault('squelch_settle_reads', "radio_rx.c squelch_check(): open_reads counts the reading taken in the "
+                                  "TUNE_SETTLE_MS window after a channel change (the FD6818's noise low a moment), "
+                                  "and nothing resets it at a tune: the first settled reading under the level opens "
+                                  "the squelch, one dip of the noise on each new channel or scan step (#480)",
+          'one settled reading under the level after a change'),
+    fault('aprs_gate_amp_wake', "radio_rx.c aprs_gate(): GATE_UP and GATE_LEAVE move the switch once audio_needs_amp "
+                                "is false, and squelch_check() turns the amplifier off in the same pass: woken "
+                                "sooner than its 25 ms pass, the task moves the switch under an amplifier still "
+                                "stopping, not APRS_GATE_AMP_STOP_MS after it (#475)",
+          'a wake 1 ms after the amplifier went off', 'the amplifier off 19 ms',
+          'the amplifier off 20 ms: the switch high'),
     fault('queued_channel', "radio_fsm.c drain(): a request queued while another listened runs after a channel "
                             "change, on the new channel (audit C-20, U4-12)",
           "a report asked on the last channel sent on the new one"),

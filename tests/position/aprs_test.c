@@ -1321,6 +1321,11 @@ static void digital_call(void)
     CHECK(manual_beacon(RADIO_SENT), "NXDN no call: no beacon");
     channel.mode = CODEPLUG_MODE_YSF;
     CHECK(manual_beacon(RADIO_SENT), "YSF channel idle: no beacon");
+    ysf_present = ysf_active = true; // #483: a YSF call holds the beacon too
+    CHECK(!manual_beacon(RADIO_SENT), "YSF call: beacon sent");
+    ysf_active = false;
+    CHECK(manual_beacon(RADIO_SENT), "YSF call over: no beacon");
+    ysf_present = false;
 }
 
 // APRS over DMR (Send via DMR / Both): the LRRP report through the radio task's data burst
@@ -1396,6 +1401,168 @@ static void dmr_report(void)
     own_dmr_id = 3021234;
     refuse_data = true;
     CHECK(!manual_beacon(RADIO_SENT) && data_bursts == 2, "report refused by the radio: sent");
+}
+
+// #483 Send via YSF: the position burst handed to the YSF receiver's task (ysf_radio_send_gps_position()) on a YSF
+// channel, in 1/100000 degree; the beacon done when the burst is no longer busy, sent as the burst's result says
+static void ysf_burst(void)
+{
+    codeplug_aprs_config_t c = new_config("YSF");
+    uint32_t flags;
+    int32_t lat_e7;
+    int32_t lon_e7;
+    int before;
+
+    setup();
+    config_position(&c, LAT, LON);
+    put_config(1, &c);
+    beaconing(MODE_MANUAL, 0, 0);
+    via = APRS_VIA_YSF;
+    channel.mode = CODEPLUG_MODE_YSF;
+    tick();
+    ysf_busy = true; // on the air until the receiver's task is done with it
+    aprs_send();
+    tick();
+    CHECK(ysf_gps.calls == 1 && frames == 0 && data_bursts == 0, "via YSF: %d bursts, %d frames, %d reports",
+          ysf_gps.calls, frames, data_bursts);
+    CHECK(ysf_gps.lat_e5 == 4512340 && ysf_gps.lon_e5 == -7567890, "via YSF: burst at %ld %ld, expected 4512340 "
+          "-7567890", (long)ysf_gps.lat_e5, (long)ysf_gps.lon_e5);
+    CHECK(last_notice == TEXT_NOTICE_SENDING, "via YSF: notice %d, expected sending", (int)last_notice);
+    aprs_debug_status(&flags, &lat_e7, &lon_e7);
+    CHECK(aprs_is_sending() && (flags & 0x100) && !(flags & 0x200), "burst on the air: sending %d, flags 0x%X",
+          aprs_is_sending(), (unsigned)flags);
+    before = ysf_gps.calls;
+    aprs_send();
+    tick();
+    CHECK(ysf_gps.calls == before && last_notice == TEXT_NOTICE_NOT_SENT, "a second beacon while the burst is on the "
+          "air: %d bursts, notice %d", ysf_gps.calls - before, (int)last_notice);
+    advance(5000);
+    tick();
+    CHECK(aprs_is_sending() && last_notice != TEXT_NOTICE_SENT, "burst still busy: done");
+    ysf_busy = false;
+    ysf_ok = true;
+    tick();
+    aprs_debug_status(&flags, &lat_e7, &lon_e7);
+    CHECK(!aprs_is_sending() && last_notice == TEXT_NOTICE_SENT && (flags & 0x200) && !(flags & 0x100),
+          "burst sent: sending %d, notice %d, flags 0x%X", aprs_is_sending(), (int)last_notice, (unsigned)flags);
+
+    // the burst cut short (a PTT pressed while it went out): not sent, the error tone
+    aprs_send();
+    tick();
+    ysf_ok = false;
+    before = sounds;
+    tick();
+    CHECK(!aprs_is_sending() && last_notice == TEXT_NOTICE_NOT_SENT && sounds == before + 1 &&
+          last_sound == SOUND_ERROR, "burst cut short: notice %d, %d sounds", (int)last_notice, sounds - before);
+    ysf_ok = true;
+
+    // the receiver's task refuses it (not running, a DTMF or GPS transmission pending, no callsign)
+    ysf_send_ok = false;
+    before = ysf_gps.calls;
+    aprs_send();
+    tick();
+    CHECK(ysf_gps.calls == before + 1 && !aprs_is_sending() && last_notice == TEXT_NOTICE_NOT_SENT &&
+          last_sound == SOUND_ERROR, "burst refused: sending %d, notice %d", aprs_is_sending(), (int)last_notice);
+    ysf_send_ok = true;
+
+    // a YSF call on the channel: the beacon waits, no burst over the call
+    ysf_present = ysf_active = true;
+    before = ysf_gps.calls;
+    aprs_send();
+    tick();
+    CHECK(ysf_gps.calls == before && !aprs_is_sending(), "YSF call: a burst sent over it");
+    ysf_present = ysf_active = false;
+
+    // no position at all: no burst
+    c = new_config("NOPOS");
+    put_config(2, &c);
+    channel.aprs_config_index = 2;
+    tick();
+    before = ysf_gps.calls;
+    aprs_send();
+    tick();
+    CHECK(ysf_gps.calls == before && last_notice == TEXT_UI_NO_FIX, "no position: %d bursts, notice %d",
+          ysf_gps.calls - before, (int)last_notice);
+
+    // an auto beacon goes the same way
+    channel.aprs_config_index = 1;
+    beaconing(MODE_AUTO, 0, 1);
+    tick();
+    before = ysf_gps.calls;
+    for (int i = 0; (i < 70) && (ysf_gps.calls == before); i++) {
+        advance(1000);
+        tick();
+    }
+    CHECK(ysf_gps.calls == before + 1 && frames == 0, "auto via YSF: %d bursts, %d frames", ysf_gps.calls - before,
+          frames);
+}
+
+// #483 Send via (extra_options.h, the menu's order AFSK, DMR, Both, YSF, All): each path the via names, where the
+// channel can take it. The AFSK frame on the configuration's frequency from any channel; the LRRP report on a DMR
+// channel; the YSF burst on a YSF channel. All: the frame and the channel's own digital path, never DMR and YSF at once
+static void ysf_via(void)
+{
+    static const struct {
+        uint8_t via;
+        const char *name;
+        bool afsk, dmr, ysf;
+    } VIA[] = {
+        {APRS_VIA_AFSK, "AFSK", true, false, false}, {APRS_VIA_DMR, "DMR", false, true, false},
+        {APRS_VIA_BOTH, "Both", true, true, false},  {APRS_VIA_YSF, "YSF", false, false, true},
+        {APRS_VIA_ALL, "All", true, true, true},
+    };
+    static const struct {
+        uint8_t mode;
+        const char *name;
+    } MODES[] = {{CODEPLUG_MODE_FM, "FM"}, {CODEPLUG_MODE_DMR, "DMR"}, {CODEPLUG_MODE_YSF, "YSF"},
+                 {CODEPLUG_MODE_P25, "P25"}, {CODEPLUG_MODE_NXDN, "NXDN"}};
+    codeplug_aprs_config_t c = new_config("VIA");
+
+    CHECK(APRS_VIA_AFSK == 0 && APRS_VIA_DMR == 1 && APRS_VIA_BOTH == 2 && APRS_VIA_YSF == 3 && APRS_VIA_ALL == 4,
+          "the via values: AFSK, DMR and Both kept as saved before, YSF and All after them");
+    setup();
+    config_position(&c, LAT, LON);
+    config_frequency(&c, 14439000);
+    put_config(1, &c);
+    beaconing(MODE_MANUAL, 0, 0);
+    own_dmr_id = 3021234;
+    gateway = 310999;
+    tick();
+    for (size_t v = 0; v < sizeof(VIA) / sizeof(VIA[0]); v++) {
+        for (size_t m = 0; m < sizeof(MODES) / sizeof(MODES[0]); m++) {
+            bool afsk = VIA[v].afsk;
+            bool dmr = VIA[v].dmr && (MODES[m].mode == CODEPLUG_MODE_DMR);
+            bool ysf = VIA[v].ysf && (MODES[m].mode == CODEPLUG_MODE_YSF);
+            int f = frames;
+            int d = data_bursts;
+            int y = ysf_gps.calls;
+
+            via = VIA[v].via;
+            channel.mode = MODES[m].mode;
+            ysf_busy = true;
+            aprs_send();
+            tick();
+            CHECK((frames - f == afsk) && (data_bursts - d == dmr) && (ysf_gps.calls - y == ysf),
+                  "via %s on a %s channel: %d frames, %d reports, %d bursts, expected %d %d %d", VIA[v].name,
+                  MODES[m].name, frames - f, data_bursts - d, ysf_gps.calls - y, afsk, dmr, ysf);
+            if (afsk) {
+                CHECK(frame_frequency == 14439000, "via %s on a %s channel: the frame on %u", VIA[v].name,
+                      MODES[m].name, (unsigned)frame_frequency);
+            }
+            // done only when every path taken is
+            if (afsk || dmr) {
+                finish(RADIO_SENT, RADIO_SENT);
+                CHECK(aprs_is_sending() == ysf, "via %s on a %s channel: sending %d with the burst busy %d",
+                      VIA[v].name, MODES[m].name, aprs_is_sending(), ysf);
+            }
+            ysf_busy = false;
+            tick();
+            CHECK(!aprs_is_sending() && (last_notice == TEXT_NOTICE_SENT) == (afsk || dmr || ysf),
+                  "via %s on a %s channel: sending %d, notice %d", VIA[v].name, MODES[m].name, aprs_is_sending(),
+                  (int)last_notice);
+            afsk_request = data_request = 0;
+        }
+    }
 }
 
 // Auto: a beacon each interval while the result is "sent"; standing still (decay) the interval doubles up to 32x
@@ -1778,6 +1945,8 @@ static const struct {
     {"frequency", frequency},
     {"digital_call", digital_call},
     {"dmr_report", dmr_report},
+    {"ysf_burst", ysf_burst},
+    {"ysf_via", ysf_via},
     {"auto_decay", auto_decay},
     {"auto_retry", auto_retry},
     {"ptt", ptt},

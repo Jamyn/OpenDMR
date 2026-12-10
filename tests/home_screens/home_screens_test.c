@@ -291,9 +291,14 @@ static void advance(uint32_t ms)
 
 /* Start: the codeplug, the settings, the key map and the theme as main.c has them, then the UI on a home screen */
 
+static void (*codeplug_change)(void); // a scenario's own changes to the codeplug, made before it is read
+
 static void start(const ui_screen_t *home)
 {
     build_codeplug();
+    if (codeplug_change) {
+        codeplug_change();
+    }
     codeplug_init();
     (void)settings_load(); // erased: the defaults
     keymap_load();         // none stored: the defaults
@@ -499,7 +504,8 @@ static void channel_modes(void)
                                                                     radio_channel.tx_tone == 885);
     CHECK("FM: the tone shown", shown_find("88.5Hz") != NULL);
     CHECK("FM: 25 kHz shown", shown_find("25K") != NULL && shown_find("FM") != NULL);
-    CHECK("FM: the band's default squelch, 10 (45 %), shown", shown_find("45%") != NULL);
+    // #480: a band's default squelch 11 (50 %)
+    CHECK("FM: the band's default squelch, 11 (50 %), shown", shown_find("50%") != NULL);
     tap(UI_KEY_UP);
     check_applied(3, "AM: the channel as in the codeplug");
     CHECK("AM in the aviation band: receive only", shown_find("AM") && shown_find(text(TEXT_RX_ONLY)));
@@ -554,12 +560,12 @@ static void channel_for_now(void)
 
     start_channel();
     writes = fw_writes;
-    tap(UI_KEY_UP); // Simplex FM, squelch 45 %
+    tap(UI_KEY_UP); // Simplex FM, squelch 50 % (#480: the band's default)
     tap(UI_KEY_RIGHT);
-    CHECK("RIGHT on FM: squelch up to 50 %", shown_find("50%") && radio_channel.sql == 11);
+    CHECK("RIGHT on FM: squelch up to 55 %", shown_find("55%") && radio_channel.sql == 12);
     tap(UI_KEY_LEFT);
     tap(UI_KEY_LEFT);
-    CHECK("LEFT twice: 40 %", shown_find("40%") && radio_channel.sql == 9);
+    CHECK("LEFT twice: 45 %", shown_find("45%") && radio_channel.sql == 10);
     tap(UI_KEY_STAR);
     CHECK("* on FM: 12.5 kHz", shown_find("12.5K") && !(radio_channel.flag4 & 0x02));
     tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
@@ -574,7 +580,7 @@ static void channel_for_now(void)
     tap(UI_KEY_DOWN);
     tap(UI_KEY_UP);
     check_applied(2, "another channel and back: the channel's own squelch, bandwidth, power and mode");
-    CHECK("45 % and 25K again", shown_find("45%") && shown_find("25K") && shown_find("FM") && shown_find("3W"));
+    CHECK("50 % and 25K again", shown_find("50%") && shown_find("25K") && shown_find("FM") && shown_find("3W"));
 
     tap(UI_KEY_DOWN); // Repeater A: DMR TS2
     tap(UI_KEY_STAR);
@@ -1100,20 +1106,20 @@ static void channel_scan_stop_again(void)
 static void channel_keep_over_menus(void)
 {
     start_channel();
-    tap(UI_KEY_UP); // Simplex FM
+    tap(UI_KEY_UP); // Simplex FM, squelch 50 % (#480: the band's default)
     tap(UI_KEY_RIGHT);
     tap(UI_KEY_STAR);
     tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
     hold(UI_KEY_GREEN);
     CHECK("the main menu over it", on("list"));
-    CHECK("the radio keeps the changes under the menu", radio_channel.sql == 11 && radio_channel.libre_dmr_power == 6);
+    CHECK("the radio keeps the changes under the menu", radio_channel.sql == 12 && radio_channel.libre_dmr_power == 6);
     tap(UI_KEY_RED);
-    CHECK("back: squelch, bandwidth and power as changed", shown_find("50%") && shown_find("12.5K") &&
-                                                             shown_find("4W") && radio_channel.sql == 11);
+    CHECK("back: squelch, bandwidth and power as changed", shown_find("55%") && shown_find("12.5K") &&
+                                                             shown_find("4W") && radio_channel.sql == 12);
     channel_screen_forget_power(); // Power To All
     hold(UI_KEY_GREEN);
     tap(UI_KEY_RED);
-    CHECK("the power forgotten, the squelch kept", shown_find("3W") && shown_find("50%"));
+    CHECK("the power forgotten, the squelch kept", shown_find("3W") && shown_find("55%"));
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
     hold(UI_KEY_GREEN);
     tap(UI_KEY_RED);
@@ -1122,7 +1128,7 @@ static void channel_keep_over_menus(void)
                                                               channel_screen_edit()->mode == CODEPLUG_MODE_FM &&
                                                               channel_screen_edit()->sql == 0);
     data_event(UI_DATA_SIGNAL);
-    CHECK("and the changes are gone", radio_channel.mode == CODEPLUG_MODE_FM && shown_find("45%") &&
+    CHECK("and the changes are gone", radio_channel.mode == CODEPLUG_MODE_FM && shown_find("50%") &&
                                           shown_find("25K"));
     tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
     tap(UI_KEY_UP);
@@ -1522,7 +1528,8 @@ static void vfo_shown(void)
     tx_shown(row, sizeof(row));
     CHECK("the TX frequency large", strcmp(row, "145.50000") == 0);
     CHECK("RX and TX labels", shown_find(text(TEXT_UI_RX)) && shown_find(text(TEXT_UI_TX)));
-    CHECK("FM, 12.5K, the band's squelch 45 %", shown_find("FM") && shown_find("12.5K") && shown_find("45%"));
+    // #480: a band's default squelch 11 (50 %)
+    CHECK("FM, 12.5K, the band's squelch 50 %", shown_find("FM") && shown_find("12.5K") && shown_find("50%"));
     CHECK("the power from the radio's default (3W)", shown_find("3W") != NULL);
     CHECK("the radio on VFO A", radio_channel.rx_freq == 14550000 && radio_channel.tx_freq == 14550000 &&
                                      radio_channel.mode == CODEPLUG_MODE_FM);
@@ -1655,18 +1662,18 @@ static void vfo_a_b(void)
     char row[40];
 
     start_vfo();
-    tap(UI_KEY_RIGHT); // VFO A's squelch 50 %
+    tap(UI_KEY_RIGHT); // VFO A's squelch 55 % (#480: the band's default 50 %)
     hold(UI_KEY_RED);
     CHECK("back key held: VFO B", shown_find("VFO B") && vfo_screen_current() == 1 && on("vfo"));
     rx_shown(row, sizeof(row));
     CHECK("B's frequency, step and tone", strcmp(row, "433.00000") == 0 && shown_find("Step 25.0k") &&
-                                              shown_find("100.0Hz") && shown_find("45%"));
+                                              shown_find("100.0Hz") && shown_find("50%"));
     CHECK("the radio on B", radio_channel.rx_freq == 43300000 && radio_channel.rx_tone == 1000);
     type("43400000");
     hold(UI_KEY_RED);
     rx_shown(row, sizeof(row));
     CHECK("held again: A, as it was", vfo_screen_current() == 0 && strcmp(row, "145.50000") == 0 &&
-                                          shown_find("50%") && !shown_find("100.0Hz"));
+                                          shown_find("55%") && !shown_find("100.0Hz"));
     hold(UI_KEY_RED);
     CHECK("B kept its frequency", radio_channel.rx_freq == 43400000);
     CHECK("the VFO in use in the settings", settings.current_vfo_number == 1);
@@ -1690,7 +1697,7 @@ static void vfo_saved(void)
     (void)settings_save_if_changed();
     fw_get(ADDR_VFO_A, &raw, 56);
     CHECK("VFO A written: 435.00000 in BCD", raw.rx_freq == 0x43500000 && raw.tx_freq == 0x14550000);
-    CHECK("its squelch 11 (50 %)", raw.sql == 11);
+    CHECK("its squelch 12 (55 %, one up from the band's 50 %)", raw.sql == 12); // #480: the band's default 11
     fw_get(ADDR_VFO_A + 56, &raw, 56);
     CHECK("VFO B written: one 25 kHz step up", raw.rx_freq == 0x43302500 && raw.rx_tone == 0x1000);
     CHECK("read back by the codeplug", codeplug_read_vfo(0, &read) && read.rx_freq == 43500000);
@@ -1708,7 +1715,8 @@ static void vfo_keys(void)
 {
     start_vfo();
     tap(UI_KEY_RIGHT);
-    CHECK("RIGHT: squelch 50 %", shown_find("50%") && radio_channel.sql == 11);
+    // #480: up from the band's default squelch 11 (50 %)
+    CHECK("RIGHT: squelch 55 %", shown_find("55%") && radio_channel.sql == 12);
     for (int i = 0; i < 12; i++) {
         tap(UI_KEY_LEFT);
     }
@@ -1743,13 +1751,14 @@ static void vfo_keys(void)
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
     CHECK("DMR: TS1 and CC0", shown_find("DMR") && shown_find("TS1  CC0") && radio_channel.mode == CODEPLUG_MODE_DMR);
-    CHECK("DMR without a contact: TG 9", shown_find("TG 9") && dmr_tx_id == 9);
+    // #477: no target given to the radio as 0 (it calls TG 9, and its TG filters let all calls through)
+    CHECK("DMR without a contact: TG 9 shown, the radio given none", shown_find("TG 9") && dmr_tx_id == 0);
     tap(UI_KEY_STAR);
     CHECK("* on DMR: TS2", shown_find("TS2  CC0") && (radio_channel.flag2 & 0x40));
     hold(UI_KEY_STAR);
     CHECK("* held: the VFO's own timeslot", shown_find("TS1  CC0"));
     tap(UI_KEY_RIGHT);
-    CHECK("RIGHT on DMR without a group list: TG 9 still", dmr_tx_id == 9);
+    CHECK("RIGHT on DMR without a group list: TG 9 still, none for the radio", shown_find("TG 9") && dmr_tx_id == 0);
     tap(UI_KEY_HASH);
     CHECK("# on DMR: the TG entry", entered_screen == &number_entry_screen && entered_arg == NUMBER_ENTRY_TX_TARGET);
     tap(UI_KEY_RED);
@@ -2256,6 +2265,211 @@ static void zone_list_add(void)
                                      codeplug_get_zone(0, &zone) && zone.channel_count == 5);
 }
 
+/* #476: the TX contact; #402: the P25 talk group hold; #487: the top bar; #480: the squelch's range */
+
+// Channel 10 (DMR Group) and 5 (P25 Ch) given the contact tx_contact and the RX group list TG 3100, 91, 310
+static int tx_contact;
+static void tx_contact_codeplug(void)
+{
+    raw_channel_t dmr = channels[9];
+    raw_channel_t p25 = channels[4];
+    uint8_t list[80];
+
+    put_contact(3, "TAC 310", 0x00000310, 0, 0x01);
+    put_contact(4, "Op 9990", 0x00009990, 1, 0x01); // a private call
+    memset(list, 0, sizeof(list));
+    put_name(list, "Group 1");
+    list[16] = 1;
+    list[18] = 2;
+    list[20] = 3;
+    fw_put(ADDR_RX_GROUPS, list, sizeof(list));
+    dmr.contact = (uint16_t)tx_contact;
+    dmr.rx_group = 1;
+    put_channel(10, &dmr);
+    p25.contact = (uint16_t)((tx_contact == 4) ? 0 : tx_contact); // P25: group calls only
+    p25.rx_group = 1;
+    put_channel(5, &p25);
+}
+
+static void to_channel_10(void)
+{
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2);
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // All channels
+    tap(UI_KEY_DOWN);                     // channel 10, DMR Group
+}
+
+// #476: a channel transmits to its own contact before its RX group list's first TG; LEFT / RIGHT step from the
+// contact's place in the list; the TG stepped to lasts until another channel or power off
+static void channel_tx_contact(void)
+{
+    codeplug_change = tx_contact_codeplug;
+    tx_contact = 2; // Worldwide, the list's second
+    start_channel();
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    CHECK("P25 with a contact and a group list: its contact's TG 91", tuned_to(5) && shown_find("Worldwide") &&
+                                                                         shown_find("TG 91") && p25_tg_set == 91);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    to_channel_10();
+    CHECK("DMR with a contact and a group list: its contact, not the list's first TG",
+          tuned_to(10) && shown_find("Worldwide") && dmr_tx_id == 91);
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT: the list's TG after the contact's place", shown_find("TAC 310") && dmr_tx_id == 310);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    CHECK("another channel and back: its contact again", shown_find("Worldwide") && dmr_tx_id == 91);
+    tap(UI_KEY_LEFT);
+    CHECK("LEFT: the list's TG before the contact's place", shown_find("Local 3100") && dmr_tx_id == 3100);
+    (void)settings_save_if_changed();
+    CHECK("power off and on: the TG stepped to forgotten",
+          settings_load() && settings.current_index_in_trx_group_list[0] == TX_TARGET_GROUP_NONE);
+    data_event(UI_DATA_SIGNAL);
+    CHECK("power off and on: its contact again", shown_find("Worldwide") && dmr_tx_id == 91);
+    codeplug_change = NULL;
+}
+
+// #476: a contact not in the RX group list: RIGHT the list's first TG, LEFT its last; P25 without a contact: the
+// list's first TG
+static void channel_tx_contact_outside(void)
+{
+    codeplug_change = tx_contact_codeplug;
+    tx_contact = 4; // Op 9990, a private call, not in the list
+    start_channel();
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    CHECK("P25 without a contact: the group list's first TG 3100", tuned_to(5) && shown_find("TG 3100") &&
+                                                                      p25_tg_set == 3100);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_DOWN);
+    to_channel_10();
+    CHECK("DMR: its private contact, not the list's first TG",
+          tuned_to(10) && shown_find("Op 9990") && dmr_tx_id == (((uint32_t)TX_TARGET_PC_FLAG << 24) | 9990));
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT from a contact not in the list: its first TG", shown_find("Local 3100") && dmr_tx_id == 3100);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_LEFT);
+    CHECK("LEFT from a contact not in the list: its last TG", shown_find("TAC 310") && dmr_tx_id == 310);
+    codeplug_change = NULL;
+}
+
+// #402: the P25 talk group hold, a key action with no keys by default; given SK2 + 9
+static void p25_hold_key(void)
+{
+    CHECK("P25 TG hold: no key by default", keymap_binding(KEYMAP_P25_HOLD).key == UI_KEY_COUNT);
+    CHECK("SK2 + 9 free for the P25 TG hold",
+          keymap_set(KEYMAP_P25_HOLD, (keymap_binding_t){UI_KEY_9, UI_MODIFIER_SK2, 0, 0}) == KEYMAP_NONE);
+}
+
+// #402 on a channel: the key holds / releases (lockouts_hold_followed_group()); HOLD by the NAC while a TG is held
+static void channel_p25_hold(void)
+{
+    start_channel();
+    p25_hold_key();
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    tap(UI_KEY_UP);
+    CHECK("P25 Ch: its NAC alone", tuned_to(5) && shown_find("NAC 3A5") && !shown_contains("HOLD"));
+    tap_with(UI_KEY_9, UI_MODIFIER_SK2);
+    CHECK("SK2 + 9: the talk group followed held or released (the lockouts')", hold_key_calls == 1);
+    p25_control = true;
+    p25_held_tg = 500;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("a talk group held: HOLD by the NAC, not CC", shown_find("HOLD  NAC 3A5") && !shown_contains("CC  "));
+    p25_held_tg = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("released: CC by the NAC again", shown_find("CC  NAC 3A5") && !shown_contains("HOLD"));
+    p25_control = false;
+}
+
+// #402 on the VFO: the same key, HOLD on its P25 chip
+static void vfo_p25_hold(void)
+{
+    start_vfo();
+    p25_hold_key();
+    for (int i = 0; i < 5; i++) { // FM -> AM -> USB -> LSB -> DMR -> P25
+        tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    }
+    CHECK("VFO P25: the NAC 293 alone", radio_channel.mode == CODEPLUG_MODE_P25 && shown_contains("293") &&
+                                            !shown_contains("HOLD"));
+    tap_with(UI_KEY_9, UI_MODIFIER_SK2);
+    CHECK("VFO SK2 + 9: the talk group followed held or released", hold_key_calls == 1);
+    p25_held_tg = 500;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("VFO, a talk group held: HOLD by the NAC", shown_find("HOLD  NAC 293"));
+    p25_held_tg = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("VFO, released: the NAC alone", shown_contains("293") && !shown_contains("HOLD"));
+}
+
+// #487: the battery's percentage always in the top bar, the time beside it once the clock is set
+static void top_bar(void)
+{
+    const shown_t *time;
+    const shown_t *percent;
+
+    battery_level = 64;
+    start_channel();
+    time = shown_find("12:34");
+    percent = shown_find("64%");
+    CHECK("the clock set: the time on the left, the battery's percentage on the right",
+          time && percent && (time->y == percent->y) && (time->x < percent->x));
+    clock_set = false;
+    battery_level = 63;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("no clock: the battery's percentage still shown, no time", shown_find("63%") && !shown_find("12:34"));
+    clock_set = true;
+    battery_level = 80;
+}
+
+// #480: the squelch's range as the screen shows it: 1 to 21 in steps of 5 %, the band's default 11 (50 %)
+static void channel_squelch_range(void)
+{
+    start_channel();
+    tap(UI_KEY_UP); // Simplex FM: the band's default
+    CHECK("the band's default: 50 %", shown_find("50%") && radio_channel.sql == 0 &&
+                                          settings.squelch_defaults[radio_band_of(radio_channel.rx_freq)] == 11);
+    for (int i = 0; i < 10; i++) {
+        tap(UI_KEY_RIGHT);
+    }
+    CHECK("RIGHT up to 100 %: 21", shown_find("100%") && radio_channel.sql == 21);
+    tap(UI_KEY_RIGHT);
+    CHECK("RIGHT at 100 %: stays", shown_find("100%") && radio_channel.sql == 21);
+    for (int i = 0; i < 20; i++) {
+        tap(UI_KEY_LEFT);
+    }
+    CHECK("LEFT down to 0 %: 1, the first item's beep", shown_find("0%") && radio_channel.sql == 1 &&
+                                                          last_sound == SOUND_KEY_FIRST_ITEM);
+    tap(UI_KEY_LEFT);
+    CHECK("LEFT at 0 %: stays", shown_find("0%") && radio_channel.sql == 1);
+}
+
+// SSB transmits only with the radio options' SSB TX on (#481, off at every start): a USB VFO is Rx Only without it
+static void vfo_ssb_rx_only(void)
+{
+    start_vfo();
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
+    tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // FM -> AM -> USB
+    ssb_tx_enabled = 0;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("USB VFO, SSB TX off: Rx Only, not its power", radio_channel.mode == CODEPLUG_MODE_USB &&
+                                                            shown_find(text(TEXT_RX_ONLY)) && !shown_find("3W"));
+    ssb_tx_enabled = 1;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("USB VFO, SSB TX on: its power", shown_find("3W") && !shown_find(text(TEXT_RX_ONLY)));
+    ssb_tx_enabled = 0;
+}
+
 typedef struct {
     const char *name;
     void (*run)(void);
@@ -2312,6 +2526,13 @@ static const scenario_t scenarios[] = {
     {"vfo_tone_scan_wrap", vfo_tone_scan_wrap},
     {"vfo_api", vfo_api},
     {"vfo_monitor", vfo_monitor},
+    {"channel_tx_contact", channel_tx_contact},
+    {"channel_tx_contact_outside", channel_tx_contact_outside},
+    {"channel_p25_hold", channel_p25_hold},
+    {"vfo_p25_hold", vfo_p25_hold},
+    {"top_bar", top_bar},
+    {"channel_squelch_range", channel_squelch_range},
+    {"vfo_ssb_rx_only", vfo_ssb_rx_only},
 };
 
 int main(int argc, char **argv)

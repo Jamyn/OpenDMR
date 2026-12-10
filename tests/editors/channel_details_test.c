@@ -388,8 +388,11 @@ static void ssb_step(void)
     check_str("mode FM", value(text(TEXT_MODE)), "FM");
     go(STEP);
     check_str("FM: the first step again", value(text(TEXT_STEPFREQ)), "2.50kHz");
+    check_int("FM: step index 0 again", home_channel_edit()->vfo_flag5 >> 4, 0);
+    right(1); // the stored step was the first: a change, so the save writes
+    check_str("FM: RIGHT, 5 kHz", value(text(TEXT_STEPFREQ)), "5.00kHz");
     save_only("step", 1, OFF(vfo_flag5), 1);
-    check_int("FM: step index 0 saved", stored(1).vfo_flag5 >> 4, 0);
+    check_int("FM: step index 1 saved in the high nibble", stored(1).vfo_flag5 >> 4, 1);
 }
 
 /* ---- the channel DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval, encrypt (codeplug.h) ---- */

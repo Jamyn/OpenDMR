@@ -40,6 +40,7 @@
 #include "dmr_compat.h"
 #include "ssb_radio.h"
 #include "ssb_tx.h"
+#include "extra_options.h"
 
 
 /* The chips */
@@ -231,9 +232,11 @@ bool ssb_radio_wanted(uint8_t mode) { return ssb_rx_wanted && codeplug_mode_is_s
 void ssb_radio_start(uint32_t rx_freq, bool lsb) { ev("ssb_rx_start(%u,%d)", (unsigned)rx_freq, lsb); }
 void ssb_radio_stop(void) { ev("ssb_rx_stop"); }
 void ssb_radio_retune(uint32_t rx_freq) { ev("ssb_rx_retune(%u)", (unsigned)rx_freq); }
+static uint32_t ssb_pa_pin;
 bool ssb_tx_start(const ssb_tx_test_t *test)
 {
     ev("ssb_tx_start(%s,%s)", test->lsb ? "lsb" : "usb", test->mic ? "mic" : "test");
+    ssb_pa_pin = test->pa_pin;
     ssb_running = ssb_start_ok;
     return ssb_start_ok;
 }
@@ -251,7 +254,8 @@ void soundStopMicCapture(void) { ev("mic_stop"); }
 bool ysf_radio_transmitting(void) { return dig_on[DIG_YSF] || dig_tail[DIG_YSF]; }
 void dstar_radio_transmit(bool on) { dig_transmit(DIG_DSTAR, on); }
 bool dstar_radio_transmitting(void) { return dig_on[DIG_DSTAR] || dig_tail[DIG_DSTAR]; }
-bool extra_option(uint32_t bit) { (void)bit; return false; } // the standby LED (radio_rx.c): off
+static uint32_t extra_bits; // the extra options on: none (the standby LED off) unless a scenario sets them
+bool extra_option(uint32_t bit) { return (extra_bits & bit) != 0; }
 bool dmr_soft_wanted(void) { return false; }
 void dmr_soft_start(void) {}
 void dmr_soft_stop(void) {}
@@ -771,11 +775,13 @@ static void digital_tx(void)
 // The transmit check refuses: nothing reaches any transmitter in any mode, the receiver stays on
 static void refused(void)
 {
-    static const uint8_t modes[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN,
-                                    CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF, CODEPLUG_MODE_DSTAR};
+    static const uint8_t modes[] = {CODEPLUG_MODE_FM,  CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25,
+                                    CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17, CODEPLUG_MODE_YSF,
+                                    CODEPLUG_MODE_DSTAR, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB};
     codeplug_channel_t c;
 
     boot();
+    ssb_tx_enabled = 1; // #481: USB / LSB refused as the other modes are with SSB TX on
     for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
         for (int why = 0; why < 4; why++) {
             chan(&c, modes[m], 14652000);
@@ -802,7 +808,8 @@ static void refused(void)
             rf_locked = true;
         }
     }
-    // AM and SSB: receive only
+    // AM, and USB / LSB with SSB TX off (#481: off at every start): nothing transmitted
+    ssb_tx_enabled = 0;
     static const uint8_t rx_modes[] = {CODEPLUG_MODE_AM, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB};
     for (size_t m = 0; m < sizeof(rx_modes) / sizeof(rx_modes[0]); m++) {
         chan(&c, rx_modes[m], 14652000);
@@ -810,7 +817,7 @@ static void refused(void)
         log_reset();
         radio_transmit(true);
         passes(2);
-        expect_no_tx("AM / SSB");
+        expect_no_tx("AM, or SSB with SSB TX off");
         radio_transmit(false);
         passes(1);
     }
@@ -823,7 +830,8 @@ static void refused(void)
     expect_no_tx("no channel");
     radio_transmit(false);
     passes(1);
-    // the backend for no channel is FM's, and it refuses the receive-only modes itself
+    // the backend for no channel is FM's, and it refuses the receive-only modes itself (#481: USB / LSB have their own)
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
     check(tx_backend_of(NULL, false) == tx_backend_of(&c, true), "no channel: not FM's backend");
     c.mode = CODEPLUG_MODE_AM;
     rs.channel = c;
@@ -985,7 +993,6 @@ static void vox_off(void)
     } off[] = {{CODEPLUG_MODE_FM, FLAG4_VOX | FLAG4_RX_ONLY, 5},
                {CODEPLUG_MODE_FM, FLAG4_RX_ONLY | FLAG4_VOX | FLAG4_WIDE, 13},
                {CODEPLUG_MODE_AM, FLAG4_VOX, 5},
-               {CODEPLUG_MODE_USB, FLAG4_VOX, 5},
                {CODEPLUG_MODE_FM, FLAG4_VOX, 0},
                {CODEPLUG_MODE_FM, 0, 5}};
     for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); i++) {
@@ -1210,6 +1217,293 @@ static void vox_late_start(void)
     check(vox_presses == 1, "not keyed when first on after 24.86 days of uptime");
 }
 
+/* SSB transmit (#481, #484) */
+
+static char demod_fm[24], demod_ssb[24], drive_mid[32];
+static void ssb_lines(void)
+{
+    snprintf(demod_fm, sizeof(demod_fm), "trx_set_demod(%d)", (int)TRX_DEMOD_FM);
+    snprintf(demod_ssb, sizeof(demod_ssb), "trx_set_demod(%d)", (int)TRX_DEMOD_SSB);
+    snprintf(drive_mid, sizeof(drive_mid), "modem_pa_drive(%d)", expected_drive(cal_points, 5));
+}
+
+// #481: SSB transmits only with Radio options' SSB TX on (off at every start; off, nothing sent, as AM). On: the FM
+// transmitter keyed with the FD6818's FM demodulator, the codec's mic at DMR's gain, no CTCSS, the baseband's FM path
+// from its TX RAM, then the SSB interrupt; released, the interrupt and the mic stopped before the PA, then SSB again
+static void ssb_tx(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    ssb_lines();
+    settings.mic_gain_dmr = 7;
+    for (int m = 0; m < 2; m++) {
+        bool lsb = (m == 1);
+        const char *name = lsb ? "LSB" : "USB";
+
+        chan(&c, lsb ? CODEPLUG_MODE_LSB : CODEPLUG_MODE_USB, 14420000);
+        c.tx_tone = 885;
+        ssb_tx_enabled = 0;
+        tune(&c);
+        log_reset();
+        radio_transmit(true);
+        passes(2);
+        expect_no_tx("SSB TX off");
+        check(count_prefix("ssb_tx_start") == 0 && !has("mic_start") && !has("trx_tx_baseband(1)"),
+              "%s, SSB TX off: the SSB transmitter started", name);
+        check(state_is("rx"), "%s, SSB TX off: state %s", name, radio_state_name());
+        radio_transmit(false);
+        passes(1);
+
+        ssb_tx_enabled = 1;
+        log_reset();
+        radio_transmit(true);
+        passes(1);
+        ORDER(name, demod_fm, "leds_red(1)", "trx_set_tx_tone(885)", "trx_set_frequency(14420000,0)",
+              "trx_transmit(0)", "gpio(37,1)", drive_mid, "modem_mic_gain(7)", "mic_start", "trx_set_tx_tone(65535)",
+              "trx_tx_baseband(1)", "gpio(2e,0)", "modem_fm_ram(1)", lsb ? "ssb_tx_start(lsb,mic)" : "ssb_tx_start(usb,mic)");
+        check(radio_is_transmitting() && state_is("tx_voice") && ssb_tx_running(), "%s, SSB TX on: not transmitting",
+              name);
+        check(ssb_pa_pin == PIN_PA_VHF, "%s: the SSB interrupt given the PA switch %02x", name, (unsigned)ssb_pa_pin);
+        check(count_prefix("ssb_tx_start") == 1, "%s: the SSB transmitter started %d times", name,
+              count_prefix("ssb_tx_start"));
+
+        log_reset();
+        radio_transmit(false);
+        passes(1);
+        ORDER(name, "mic_stop", "ssb_tx_stop", "modem_fm_ram(0)", "trx_tx_baseband(0)", "gpio(2e,1)",
+              "trx_set_tx_tone(885)", "modem_pa_drive(0)", "gpio(37,0)", "leds_red(0)", demod_ssb);
+        check(!radio_is_transmitting() && state_is("rx") && !ssb_tx_running(), "%s: not back to receive (%s)", name,
+              radio_state_name());
+        check(pins[PIN_PA_VHF] == 0 && pins[PIN_PA_UHF] == 0 && pins[PIN_MIC_MUT] == 1,
+              "%s: a PA switch left on, or the mic left to the modem", name);
+    }
+    // UHF: the UHF PA switch to the SSB interrupt
+    chan(&c, CODEPLUG_MODE_USB, 43230000);
+    tune(&c);
+    radio_transmit(true);
+    passes(1);
+    check(ssb_tx_running() && ssb_pa_pin == PIN_PA_UHF && pins[PIN_PA_UHF] == 1,
+          "UHF USB: the SSB interrupt given the PA switch %02x", (unsigned)ssb_pa_pin);
+    radio_transmit(false);
+    passes(1);
+    ssb_tx_enabled = 0;
+}
+
+// #481: SSB received through the CPU: that receiver and the DMR engine stopped before the transmission, the FD6818's
+// FM settings; released, the SSB receiver started again on the channel
+static void ssb_tx_cpu(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    ssb_lines();
+    ssb_rx_wanted = true;
+    ssb_tx_enabled = 1;
+    chan(&c, CODEPLUG_MODE_LSB, 14420000);
+    tune(&c);
+    check(has("ssb_rx_start(14420000,1)"), "the SSB receiver not started on an LSB channel");
+    check(rs.dmr_running, "the DMR engine not running under the CPU's SSB receiver");
+    log_reset();
+    radio_transmit(true);
+    passes(1);
+    ORDER("from the CPU's SSB receiver", "ssb_rx_stop", "dmr_leave", "trx_set_fm(13)", demod_fm, "gpio(37,1)",
+          "mic_start", "modem_fm_ram(1)", "ssb_tx_start(lsb,mic)");
+    check(radio_is_transmitting() && ssb_tx_running(), "not transmitting SSB");
+    check(count("ssb_rx_start(14420000,1)") == 0, "the SSB receiver started while transmitting");
+    log_reset();
+    radio_transmit(false);
+    passes(1);
+    ORDER("back to the CPU's SSB receiver", "ssb_tx_stop", "modem_pa_drive(0)", "gpio(37,0)", demod_ssb,
+          "ssb_rx_start(14420000,1)");
+    check(!radio_is_transmitting() && state_is("rx"), "not back to receive (%s)", radio_state_name());
+    ssb_rx_wanted = false;
+    ssb_tx_enabled = 0;
+}
+
+// #481: the cable's SSB test (radio_ssb_test()): an FM transmission goes on as SSB; refused when not transmitting,
+// already on or without RF lock; NULL: back to FM, the transmission going on (releasing the PTT does it too)
+static void ssb_test(void)
+{
+    codeplug_channel_t c;
+    ssb_tx_test_t t = {.tone1_hz = 1000, .peak = 1000};
+
+    boot();
+    ssb_lines();
+    chan(&c, CODEPLUG_MODE_FM, 14420000);
+    c.tx_tone = 885;
+    tune(&c);
+    log_reset();
+    check(!radio_ssb_test(&t), "not transmitting: the SSB test not refused");
+    check(log_n == 0, "not transmitting: the transmitter touched (%s)", log_n ? log_lines[0] : "");
+    check(radio_ssb_test(NULL), "back to FM with nothing on: refused");
+    check(log_n == 0, "back to FM with nothing on: the transmitter touched (%s)", log_n ? log_lines[0] : "");
+
+    radio_transmit(true);
+    passes(1);
+    rf_locked = false;
+    log_reset();
+    check(!radio_ssb_test(&t), "without RF lock: the SSB test not refused");
+    check(count_prefix("ssb_tx_start") == 0 && !has("trx_tx_baseband(1)"), "without RF lock: the SSB test set up");
+    rf_locked = true;
+
+    log_reset();
+    check(radio_ssb_test(&t), "transmitting FM: the SSB test refused");
+    ORDER("the SSB test", "trx_set_tx_tone(65535)", "trx_tx_baseband(1)", "gpio(2e,0)", "modem_fm_ram(1)",
+          "ssb_tx_start(usb,test)");
+    check(ssb_pa_pin == PIN_PA_VHF, "the SSB test given the PA switch %02x", (unsigned)ssb_pa_pin);
+    log_reset();
+    check(!radio_ssb_test(&t), "already on: the SSB test not refused");
+    check(count_prefix("ssb_tx_start") == 0, "already on: started again");
+
+    log_reset();
+    check(radio_ssb_test(NULL), "back to FM: refused");
+    ORDER("back to FM", "ssb_tx_stop", "modem_fm_ram(0)", "trx_tx_baseband(0)", "gpio(2e,1)", "trx_set_tx_tone(885)",
+          drive_mid);
+    check(radio_is_transmitting() && state_is("tx_voice") && pins[PIN_PA_VHF] == 1, "back to FM: the FM transmission ended");
+    check(!has("modem_pa_drive(0)"), "back to FM: the PA drive to 0");
+
+    check(radio_ssb_test(&t), "the SSB test again: refused");
+    log_reset();
+    radio_transmit(false);
+    passes(1);
+    ORDER("the PTT released in the SSB test", "ssb_tx_stop", "modem_fm_ram(0)", "trx_tx_baseband(0)", "gpio(2e,1)",
+          "modem_pa_drive(0)", "gpio(37,0)");
+    check(!radio_is_transmitting() && !ssb_tx_running(), "the PTT released: the SSB test still on");
+}
+
+// The cable's SSB test is for an FM transmission: refused during another mode's (DMR's engine sends its own)
+static void ssb_test_dmr(void)
+{
+    codeplug_channel_t c;
+    ssb_tx_test_t t = {.tone1_hz = 1000, .peak = 1000};
+
+    boot();
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    radio_transmit(true);
+    passes(1);
+    check(radio_is_transmitting() && state_is("tx_voice"), "DMR not transmitting");
+    log_reset();
+    check(!radio_ssb_test(&t), "a DMR transmission: the SSB test not refused");
+    check(!has("trx_tx_baseband(1)") && !has("modem_fm_ram(1)"), "a DMR transmission: the FD6818 set up for SSB");
+    radio_ssb_test(NULL);
+    check(pins[PIN_MIC_MUT] == 0, "a DMR transmission, the SSB test off: the mic left to the modem");
+    radio_transmit(false);
+    passes(4);
+}
+
+// #484: from USB / LSB (received through the CPU, or after an SSB transmission) to a digital mode: the FD6818's DMR
+// table written again each time, the mode's receiver started
+static void ssb_to_digital(void)
+{
+    static const struct {
+        uint8_t mode;
+        const char *started;
+    } modes[] = {{CODEPLUG_MODE_DMR, NULL},           {CODEPLUG_MODE_P25, "p25_start"},
+                 {CODEPLUG_MODE_NXDN, "nxdn_start"},  {CODEPLUG_MODE_M17, "m17_start"},
+                 {CODEPLUG_MODE_YSF, "ysf_start"},    {CODEPLUG_MODE_DSTAR, "dstar_start"}};
+    codeplug_channel_t c;
+
+    boot();
+    ssb_rx_wanted = true;
+    ssb_tx_enabled = 1;
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        for (int sent = 0; sent < 2; sent++) {
+            chan(&c, (i % 2) ? CODEPLUG_MODE_LSB : CODEPLUG_MODE_USB, 14420000);
+            tune(&c);
+            if (sent) {
+                radio_transmit(true);
+                passes(1);
+                check(ssb_tx_running(), "mode %d: SSB not transmitting", modes[i].mode);
+                radio_transmit(false);
+                passes(1);
+            }
+            chan(&c, modes[i].mode, 43000000);
+            tune(&c);
+            check(has("trx_set_dmr"), "mode %d after SSB%s: the DMR table not written", modes[i].mode,
+                  sent ? " transmitted" : "");
+            check(!modes[i].started || has("%s", modes[i].started), "mode %d after SSB%s: its receiver not started",
+                  modes[i].mode, sent ? " transmitted" : "");
+            check(has("ssb_rx_stop"), "mode %d after SSB: the SSB receiver not stopped",
+                  modes[i].mode);
+        }
+    }
+    ssb_rx_wanted = false;
+    ssb_tx_enabled = 0;
+}
+
+// #481: with SSB TX off (off at every start) the PTT does nothing on USB / LSB: the VOX stays off, as on AM
+static void vox_ssb_off(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    ssb_tx_enabled = 0;
+    for (int m = 0; m < 2; m++) {
+        int presses = vox_presses;
+        vox_channel(&c, FLAG4_VOX);
+        c.mode = m ? CODEPLUG_MODE_LSB : CODEPLUG_MODE_USB;
+        vox_adc = 4095;
+        tune(&c);
+        vox_samples(40, 4095);
+        check(!vox_running() && vox_presses == presses, "%s, SSB TX off: the VOX off, not keyed: on %d, keyed %d",
+              m ? "LSB" : "USB", vox_running(), vox_presses - presses);
+        expect_no_tx("VOX on SSB with SSB TX off");
+    }
+}
+
+/* YSF GPS (#483) */
+
+// #483: our position in a YSF transmission only with the option on, the APRS beaconing on and the channel's APRS
+// configuration; set before each transmission, from the three as they are then; never asked for the other modes
+static void ysf_gps(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_YSF, 44600000);
+    tune(&c);
+    for (int k = 0; k < 8; k++) {
+        bool option = k & 1, active = k & 2, config = k & 4;
+        bool want = option && active && config;
+
+        extra_bits = option ? EXTRA_OPTION_YSF_GPS : 0;
+        aprs_active = active;
+        aprs_has_config = config;
+        log_reset();
+        radio_transmit(true);
+        passes(1);
+        check(count_prefix("ysf_gps(") == 1, "option %d, beaconing %d, APRS on the channel %d: GPS set %d times",
+              option, active, config, count_prefix("ysf_gps("));
+        ORDER("YSF GPS", want ? "ysf_gps(1)" : "ysf_gps(0)", "ysf_transmit(1)");
+        check(has(want ? "ysf_gps(1)" : "ysf_gps(0)"), "option %d, beaconing %d, APRS on the channel %d: GPS %s",
+              option, active, config, want ? "off, expected on" : "on, expected off");
+        radio_transmit(false);
+        passes(2);
+    }
+    // the others: on for every reason, never asked
+    extra_bits = EXTRA_OPTION_YSF_GPS;
+    aprs_active = true;
+    aprs_has_config = true;
+    static const uint8_t others[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN,
+                                     CODEPLUG_MODE_M17, CODEPLUG_MODE_DSTAR};
+    for (size_t m = 0; m < sizeof(others) / sizeof(others[0]); m++) {
+        chan(&c, others[m], 44600000);
+        tune(&c);
+        log_reset();
+        radio_transmit(true);
+        passes(1);
+        check(radio_is_transmitting(), "mode %d: not transmitting", others[m]);
+        check(count_prefix("ysf_gps(") == 0, "mode %d: YSF's GPS asked", others[m]);
+        radio_transmit(false);
+        passes(4);
+    }
+    extra_bits = 0;
+    aprs_active = false;
+    aprs_has_config = false;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1221,6 +1515,8 @@ int main(int argc, char **argv)
         {"beacon", beacon},   {"data", data},       {"vox_keying", vox_keying}, {"vox_off", vox_off},
         {"vox_holds", vox_holds}, {"vox_release_refused", vox_release_refused},
         {"vox_release_ptt_held", vox_release_ptt_held}, {"vox_late_start", vox_late_start},
+        {"ssb_tx", ssb_tx}, {"ssb_tx_cpu", ssb_tx_cpu}, {"ssb_test", ssb_test}, {"ssb_test_dmr", ssb_test_dmr},
+        {"ssb_to_digital", ssb_to_digital}, {"vox_ssb_off", vox_ssb_off}, {"ysf_gps", ysf_gps},
     };
 
     if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)

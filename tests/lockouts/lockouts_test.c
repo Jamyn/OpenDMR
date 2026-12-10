@@ -181,7 +181,8 @@ static void fresh(void)
     write_fails = false;
     flashsim_busy = false;
     p25_lockouts_load(); // as at power on: the saved talk groups from the flash, none for now
-    followed_tg = dropped_tg = 0;
+    followed_tg = dropped_tg = held_tg = 0;
+    holds = 0;
     key_beep = NULL;
 }
 
@@ -506,6 +507,37 @@ static void p25_followed(void)
           lockouts_followed_group(true) && (key_beep == SOUND_ERROR) && (dropped_tg == 0) && !p25_lockouts_has(700));
 }
 
+// The P25 talk group hold's key (#402): the talk group of the call followed held, the acknowledgement; again: released,
+// the key beep; nothing followed and nothing held: the error beep, nothing held. Never a lockout, the call kept
+static void p25_hold(void)
+{
+    fresh();
+    check("hold: nothing followed: the error beep, nothing held",
+          !lockouts_hold_followed_group() && (key_beep == SOUND_ERROR) && (holds == 0) && (held_tg == 0));
+    followed_tg = 500;
+    key_beep = NULL;
+    check("hold: 500 followed: held, the acknowledgement",
+          lockouts_hold_followed_group() && (key_beep == SOUND_ACK) && (held_tg == 500) && (holds == 1));
+    check("hold: not locked out, the call kept",
+          (dropped_tg == 0) && (p25_lockouts_count(false) == 0) && (p25_lockouts_count(true) == 0));
+    key_beep = NULL;
+    check("hold again: released, the key beep",
+          lockouts_hold_followed_group() && (key_beep == SOUND_KEY) && (held_tg == 0) && (holds == 2));
+    check("hold again: held again, the acknowledgement", lockouts_hold_followed_group() && (held_tg == 500));
+    followed_tg = 600; // another talk group's call followed (a grant of the held one only, or one already on)
+    key_beep = NULL;
+    check("hold during 600's call: 500 released, not 600 held",
+          lockouts_hold_followed_group() && (key_beep == SOUND_KEY) && (held_tg == 0) && (holds == 4));
+    followed_tg = 700;
+    (void)lockouts_hold_followed_group();
+    followed_tg = 0; // between calls
+    key_beep = NULL;
+    check("hold between calls: 700 released, not an error",
+          lockouts_hold_followed_group() && (key_beep == SOUND_KEY) && (held_tg == 0));
+    check("hold: never locked out, no call dropped",
+          (dropped_tg == 0) && (p25_lockouts_count(false) == 0) && (p25_lockouts_count(true) == 0));
+}
+
 // The main menu's list: the talk groups after the scan lockouts, temp then saved; picked: unlocked
 static void p25_rows(void)
 {
@@ -645,6 +677,8 @@ int main(int argc, char **argv)
         p25_write_fails();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_followed") == 0)) {
         p25_followed();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_hold") == 0)) {
+        p25_hold();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_rows") == 0)) {
         p25_rows();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_load") == 0)) {

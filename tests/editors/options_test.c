@@ -20,6 +20,7 @@
 #include "options.h"
 #include "security.h"
 #include "settings.h"
+#include "ssb_tx.h"
 #include "theme.h"
 
 /* ---- the list on top ---- */
@@ -202,7 +203,7 @@ static void sound_rows(void)
         text_id_t label;
         const char *value;
     } rows[] = {
-        {TEXT_TIMEOUT_BEEP, "10s"}, {TEXT_BEEP_VOLUME, "0dB"},     {TEXT_DMR_BEEP, NULL},
+        {TEXT_TIMEOUT_BEEP, NULL},  {TEXT_BEEP_VOLUME, "0dB"},     {TEXT_DMR_BEEP, NULL},
         {TEXT_RX_BEEP, NULL},       {TEXT_FM_TX_TONES, NULL},      {TEXT_DMR_MIC_GAIN, "16dB"},
         {TEXT_FM_MIC_GAIN, "26"},   {TEXT_VOX_THRESHOLD, "0"},     {TEXT_VOX_TAIL, NULL},
         {TEXT_AUDIO_PROMPT, NULL},  {TEXT_DMR_RX_AGC, NULL},
@@ -223,6 +224,7 @@ static void sound_rows(void)
     }
     check_value(TEXT_DMR_BEEP, text(TEXT_NONE));
     check_value(TEXT_VOX_TAIL, text(TEXT_N_A));
+    check_value(TEXT_TIMEOUT_BEEP, text(TEXT_ON)); // #470: a switch
     check_value(TEXT_AUDIO_PROMPT, text(TEXT_BEEP));
     check_value(TEXT_DMR_RX_AGC, text(TEXT_OFF));
     check_int("nothing saved by looking", fake_settings_saves, 0);
@@ -247,6 +249,62 @@ static void sound_silent(void)
           (settings.tx_timeout_beep_x5_secs == before.tx_timeout_beep_x5_secs) &&
               (settings.beep_volume_divider == before.beep_volume_divider) &&
               (settings.beep_options == before.beep_options));
+}
+
+// #470: Timeout beep is a switch, LEFT or RIGHT turning it on (2, settings.c's default) or off (0); a value stored by
+// the older 5 s steps (1 .. 4) shows On, and the first change turns it off
+static void timeout_beep(void)
+{
+    fixture();
+    open_list(&sound_options);
+    go(TEXT_TIMEOUT_BEEP);
+    check_str("2 stored: on", value(), text(TEXT_ON));
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT: off", value(), text(TEXT_OFF));
+    check_int("off: 0 stored", settings.tx_timeout_beep_x5_secs, 0);
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT again: on", value(), text(TEXT_ON));
+    check_int("on: 2 stored", settings.tx_timeout_beep_x5_secs, 2);
+    tap(UI_KEY_LEFT);
+    check_int("LEFT: off too", settings.tx_timeout_beep_x5_secs, 0);
+    tap(UI_KEY_LEFT);
+    check_int("LEFT again: on", settings.tx_timeout_beep_x5_secs, 2);
+    settings.tx_timeout_beep_x5_secs = 4; // the older 20 s
+    check_str("an older 20 s: on", value(), text(TEXT_ON));
+    tap(UI_KEY_RIGHT);
+    check_int("an older value changed: off", settings.tx_timeout_beep_x5_secs, 0);
+    check("within the power-on ranges", out_of_range() == NULL);
+}
+
+// #448: Rx AGC by name, Off then Very soft .. Max (0 .. 5); an older level 6 .. 8 shows Max and goes down from it
+static void rx_agc(void)
+{
+    static const text_id_t names[] = {TEXT_OFF, TEXT_AGC_VERY_SOFT, TEXT_AGC_SOFT, TEXT_AGC_MEDIUM, TEXT_AGC_LOUD,
+                                      TEXT_AGC_MAX};
+
+    fixture();
+    open_list(&sound_options);
+    go(TEXT_DMR_RX_AGC);
+    tap(UI_KEY_LEFT);
+    check_int("off: LEFT keeps it off", settings.dmr_rx_agc, 0);
+    for (int i = 0; i < 6; i++) {
+        char what[64];
+
+        snprintf(what, sizeof(what), "Rx AGC %d", i);
+        check_str(what, value(), text(names[i]));
+        check_int(what, settings.dmr_rx_agc, i);
+        tap(UI_KEY_RIGHT);
+    }
+    check_str("past Max: Max", value(), text(TEXT_AGC_MAX));
+    check_int("no more than 5", settings.dmr_rx_agc, 5);
+    settings.dmr_rx_agc = 8; // an older level
+    check_str("an older 8: Max", value(), text(TEXT_AGC_MAX));
+    tap(UI_KEY_RIGHT);
+    check_int("RIGHT from it: 5", settings.dmr_rx_agc, 5);
+    settings.dmr_rx_agc = 7;
+    tap(UI_KEY_LEFT);
+    check_int("LEFT from an older 7: Loud (4)", settings.dmr_rx_agc, 4);
+    check("within the power-on ranges", out_of_range() == NULL);
 }
 
 // The six receive beeps (#165) and their bits: carrier 0x04, talker 0x08, talker at its start too 0x10; the transmit
@@ -463,6 +521,64 @@ static void general_values(void)
     go(TEXT_USER_DMR_ID);
     tap(UI_KEY_GREEN);
     check("own DMR ID: the number entry", ui_top_screen() == &number_entry_screen);
+}
+
+// #438: Sat filter elevation, 0 .. 89 degrees (20 at first), each step saved at once in the extra options; Cancel
+// puts it back with the rest of the block (config_snapshot.c)
+static void sat_elevation(void)
+{
+    fixture();
+    open_list(&general_options);
+    check_value(TEXT_SAT_FILTER_ELEVATION, "20\xC2\xB0");
+    int saves = fake_extra_saves;
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT: 21 degrees", value(), "21\xC2\xB0");
+    check_int("saved at once", fake_extra_saves, saves + 1);
+    left(30);
+    check_str("LEFT stops at 0 degrees", value(), "0\xC2\xB0");
+    check_int("0 kept", fake_sat_elevation, 0);
+    saves = fake_extra_saves;
+    tap(UI_KEY_LEFT);
+    check_int("LEFT at 0: nothing written", fake_extra_saves, saves);
+    right(100);
+    check_str("RIGHT stops at 89 degrees", value(), "89\xC2\xB0");
+    check_int("89 kept", fake_sat_elevation, 89);
+    tap(UI_KEY_RED); // Cancel
+    check_int("Cancel: 20 degrees again", fake_sat_elevation, 20);
+
+    open_list(&general_options);
+    go(TEXT_SAT_FILTER_ELEVATION);
+    right(5);
+    tap(UI_KEY_GREEN); // OK
+    check_int("OK: 25 degrees kept", fake_sat_elevation, 25);
+}
+
+// #481: SSB TX, a switch in RAM only (off at every start): RIGHT on, LEFT off, in neither the settings nor the extra
+// options (settings.c and extra_options.c write only what changed)
+static void ssb_tx(void)
+{
+    settings_t before;
+
+    fixture();
+    memcpy(&before, &settings, sizeof(before));
+    open_list(&radio_options);
+    check_value(TEXT_SSB_TX, text(TEXT_OFF));
+    int extra_saves = fake_extra_saves;
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT: on", value(), text(TEXT_ON));
+    check_int("on: SSB transmits", ssb_tx_enabled, 1);
+    tap(UI_KEY_RIGHT);
+    check_int("RIGHT again: still on", ssb_tx_enabled, 1);
+    tap(UI_KEY_LEFT);
+    check_str("LEFT: off", value(), text(TEXT_OFF));
+    check_int("off: SSB refused", ssb_tx_enabled, 0);
+    tap(UI_KEY_LEFT);
+    check_int("LEFT again: still off", ssb_tx_enabled, 0);
+    tap(UI_KEY_RIGHT);
+    tap(UI_KEY_GREEN); // OK
+    check_int("OK: on kept", ssb_tx_enabled, 1);
+    check("not in the settings", memcmp(&before, &settings, sizeof(before)) == 0);
+    check_int("not in the extra options", fake_extra_saves, extra_saves);
 }
 
 // Auto power off: 0, 30, 60, 90, 120, 180 min (150 skipped both ways); with RF only when on
@@ -709,24 +825,40 @@ static void aprs_fields(void)
     check_value(TEXT_APRS_TURN_TIME, "30s");
     aprs_taps(UI_KEY_RIGHT, false, 300, A_TURN_TIME, "turn time");
     check_int("turn time 180, p0 bits 7..0", p[0] & 0xFF, 180);
-    // Send via: in our own block, not these words; each step stored
+    // Send via: in our own block, not these words; each step stored. #483: YSF and All after Both
     static const struct {
         uint8_t key;
-        const char *shown;
+        const char *shown; // NULL: the text of name
+        text_id_t name;
         uint8_t stored;
-    } via[] = {{UI_KEY_RIGHT, "DMR", APRS_VIA_DMR},   {UI_KEY_RIGHT, NULL, APRS_VIA_BOTH}, {UI_KEY_RIGHT, NULL, APRS_VIA_BOTH},
-               {UI_KEY_LEFT, "DMR", APRS_VIA_DMR},    {UI_KEY_LEFT, "AFSK", APRS_VIA_AFSK}};
+    } via[] = {{UI_KEY_RIGHT, "DMR", TEXT_COUNT, APRS_VIA_DMR}, {UI_KEY_RIGHT, NULL, TEXT_BOTH, APRS_VIA_BOTH},
+               {UI_KEY_RIGHT, "YSF", TEXT_COUNT, APRS_VIA_YSF}, {UI_KEY_RIGHT, NULL, TEXT_ALL, APRS_VIA_ALL},
+               {UI_KEY_RIGHT, NULL, TEXT_ALL, APRS_VIA_ALL},    {UI_KEY_LEFT, "YSF", TEXT_COUNT, APRS_VIA_YSF},
+               {UI_KEY_LEFT, NULL, TEXT_BOTH, APRS_VIA_BOTH},   {UI_KEY_LEFT, "DMR", TEXT_COUNT, APRS_VIA_DMR},
+               {UI_KEY_LEFT, "AFSK", TEXT_COUNT, APRS_VIA_AFSK}};
     check_value(TEXT_APRS_SEND_VIA, "AFSK");
     for (size_t i = 0; i < sizeof(via) / sizeof(via[0]); i++) {
         char what[48];
 
         aprs_taps(via[i].key, false, 1, -1, "send via");
         snprintf(what, sizeof(what), "send via step %u", (unsigned)(i + 1));
-        check_str(what, value(), via[i].shown ? via[i].shown : text(TEXT_BOTH));
+        check_str(what, value(), via[i].shown ? via[i].shown : text(via[i].name));
         check_int(what, fake_aprs_via, via[i].stored);
     }
+    // #483: our position in YSF calls, an extra option bit, not these words
+    check_value(TEXT_YSF_GPS, text(TEXT_OFF));
+    aprs_taps(UI_KEY_RIGHT, false, 1, -1, "YSF position");
+    check_str("YSF position: RIGHT on", value(), text(TEXT_ON));
+    check("YSF position: its extra option bit set", extra_option(EXTRA_OPTION_YSF_GPS));
+    aprs_taps(UI_KEY_RIGHT, false, 1, -1, "YSF position");
+    check("YSF position: RIGHT again stays on", extra_option(EXTRA_OPTION_YSF_GPS));
+    aprs_taps(UI_KEY_LEFT, false, 1, -1, "YSF position");
+    check_str("YSF position: LEFT off", value(), text(TEXT_OFF));
+    check("YSF position: its bit clear", !extra_option(EXTRA_OPTION_YSF_GPS));
+    aprs_taps(UI_KEY_RIGHT, false, 1, -1, "YSF position");
     check_value(TEXT_APRS_GATEWAY, "222999");
     tap(UI_KEY_GREEN); // OK (the left key is OK while changes wait), back
+    check("OK: the YSF position kept on", extra_option(EXTRA_OPTION_YSF_GPS));
     open_list(&aprs_options);
     go(TEXT_APRS_SEND_NOW);
     check_str("send now: OK", value(), text(TEXT_UI_OK));
@@ -742,9 +874,9 @@ static void aprs_via_left(void)
     go(TEXT_APRS_SEND_VIA);
     check_str("AFSK", value(), "AFSK");
     tap(UI_KEY_LEFT);
-    check("LEFT at AFSK: AFSK, or the known jump to Both, shown as stored",
+    check("LEFT at AFSK: AFSK, or the known jump to the last choice (All since #483), shown as stored",
           ((fake_aprs_via == APRS_VIA_AFSK) && (strcmp(value(), "AFSK") == 0)) ||
-              ((fake_aprs_via == APRS_VIA_BOTH) && (strcmp(value(), text(TEXT_BOTH)) == 0)));
+              ((fake_aprs_via == APRS_VIA_ALL) && (strcmp(value(), text(TEXT_ALL)) == 0)));
     check_str("LEFT at AFSK: AFSK", value(), "AFSK");
     check_int("LEFT at AFSK: stored AFSK", fake_aprs_via, APRS_VIA_AFSK);
 }
@@ -917,12 +1049,16 @@ static void quick_ids(void)
 const scenario_t options_scenarios[] = {
     {"op_sound_rows", sound_rows},
     {"op_sound_silent", sound_silent},
+    {"op_timeout_beep", timeout_beep},
+    {"op_rx_agc", rx_agc},
     {"op_rx_beep", rx_beep},
     {"op_vox", vox},
     {"op_prompt", prompt},
     {"op_tx_tones", tx_tones},
     {"op_cancel_ok", cancel_and_ok},
     {"op_general", general_values},
+    {"op_sat_elevation", sat_elevation},
+    {"op_ssb_tx", ssb_tx},
     {"op_apo", apo},
     {"op_gps", gps_modes},
     {"op_radio", radio_values},

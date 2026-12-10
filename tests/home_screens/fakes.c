@@ -325,7 +325,12 @@ uint8_t ysf_dgid_set;
 uint8_t m17_can_set;
 
 void dmr_set_tx_id(uint32_t id) { dmr_tx_id = id; }
-void p25_radio_set_target(uint16_t nac, uint16_t tgid) { (void)nac; (void)tgid; }
+uint16_t p25_tg_set; // p25_radio_set_target()'s talk group
+void p25_radio_set_target(uint16_t nac, uint16_t tgid)
+{
+    (void)nac;
+    p25_tg_set = tgid;
+}
 void nxdn_radio_set_target(uint8_t ran, uint16_t src, uint16_t dst, bool individual)
 {
     (void)ran;
@@ -510,15 +515,19 @@ bool dmr_ids_lookup_for(uint8_t mode)
     return (mode == CODEPLUG_MODE_DMR) || ((mode == CODEPLUG_MODE_P25) && !extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP));
 }
 const char *language_string(uint16_t id) { (void)id; return NULL; }
-int battery_percent(void) { return 80; }
+int battery_level = 80;
+int battery_percent(void) { return battery_level; }
 bool battery_is_low(void) { return false; }
 bool gps_has_fix(void) { return false; }
 int sms_unread(void) { return 0; }
 
+// The radio options' SSB TX (ssb_tx.c, RAM only, off at every start): USB / LSB transmit only while it is on
+volatile uint8_t ssb_tx_enabled;
+bool clock_set = true; // the clock set (GPS, the radio info): its time in the top bar
 bool datetime_format_local_time(char *buffer, size_t size)
 {
     snprintf(buffer, size, "12:34");
-    return true;
+    return clock_set;
 }
 
 bool font_cjk_get_glyph(uint32_t code, uint8_t ascent, font_cjk_glyph_t *glyph)

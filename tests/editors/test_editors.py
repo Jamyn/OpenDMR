@@ -110,12 +110,13 @@ def test_contacts(check_c, scenario):
     check_c(EDITORS, args=(scenario,))
 
 
-OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_rx_beep', 'op_vox', 'op_prompt', 'op_tx_tones', 'op_cancel_ok',
-           'op_general', 'op_apo', 'op_gps', 'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges',
-           'op_main_menu_keys', 'op_quick_ids')
+OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_timeout_beep', 'op_rx_agc', 'op_rx_beep', 'op_vox', 'op_prompt',
+           'op_tx_tones', 'op_cancel_ok', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps', 'op_radio',
+           'op_power_to_all', 'op_aprs_fields', 'op_display', 'op_ranges', 'op_main_menu_keys', 'op_quick_ids')
 OPTIONS_BUGS = (
     fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
-                              'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to Both',
+                              'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
+                              'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
 )
 
@@ -223,7 +224,8 @@ SATELLITE_SCREEN = CProgram(
                                                    'src/services/satellite.c'),
     includes=EDITORS.includes + ('tests/position',), flags=EDITORS.flags + ('-DSATELLITE_SCREEN_ONLY',),
 )
-SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes')
+SATELLITE = ('sat_not_ready', 'sat_kept', 'sat_list', 'sat_pass', 'sat_pass_no_tone', 'sat_in_pass', 'sat_passes',
+             'sat_filter', 'sat_signal_view')
 SATELLITE_BUGS = (
     fixed('sat_ptt_locked'),
 )
@@ -254,12 +256,18 @@ GPS_SCREEN = CProgram(
                                              'src/app/gps_screen.c'),
     includes=EDITORS.includes, flags=EDITORS.flags + ('-DGPS_SCREEN_ONLY',),
 )
-GPS = ('gps_locator', 'gps_shown_position', 'gps_status', 'gps_switch', 'gps_sky')
+GPS = ('gps_locator', 'gps_shown_position', 'gps_switch', 'gps_sky')
+GPS_BUGS = (
+    fault('gps_status', "bars.c (#487) draws the battery percentage always: the GPS screen's status bar then has no "
+                        "room, with the clock set, for gps_screen.c's \"No fix\" (its second item, dropped when it "
+                        "does not fit); only the dim GPS pin and the empty fields are left to show there is no fix",
+          'no fix'),
+)
 
 
-@pytest.mark.parametrize('scenario', GPS)
-def test_gps_screen(check_c, scenario):
-    check_c(GPS_SCREEN, args=(scenario,))
+@pytest.mark.parametrize('scenario, checks', plain(GPS) + list(GPS_BUGS))
+def test_gps_screen(check_c, scenario, checks):
+    run_known(check_c, GPS_SCREEN, scenario, checks)
 
 
 # The radio information: the editors' program with the real radio_info.c

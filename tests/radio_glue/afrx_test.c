@@ -82,8 +82,18 @@ static bool rec_quarter;  // its first quarter given already
 static bool quarters;     // the first quarter given while the modem writes the second
 static int lost_halves;
 static bool rec_parts;    // afrec_start(): the half being written read as it comes (afrx_ops_t.read_parts)
+static int rec_parts_n;   // ... its samples given already
+static uint32_t rec_seen_us; // when the reader last saw the selector toggle (p25_phy.c sw_seen_us)
+static int rec_switches;  // toggles seen since the start, up to 2 (sw_changes): parts from the second on
+static bool rec_skip;     // the half being written given up (early_skip)
+static uint32_t given_upto; // the samples given since the recording's start (the clock of the latest one)
 volatile uint32_t afrec_half_us;
 static uint32_t half_end_at(int k) { return rec_start_us + 32000u * (uint32_t)k; }
+// read_parts (p25_phy.c afrec_read()): the half being written as it comes, the samples written 2 ms before the time
+// its toggle was seen, 8 or more at a time; none before the second toggle seen, given up 30 ms after the last one
+#define PARTS_LATE_US 2000
+#define PARTS_MIN     8
+#define LATE_US       30000
 
 bool afrec_start(uint32_t bw, bool parts)
 {
@@ -97,6 +107,10 @@ bool afrec_start(uint32_t bw, bool parts)
     rec_start_us = now_us + 1234; // the modem's halves out of step with the ticks
     rec_next = 1;
     rec_quarter = false;
+    rec_parts_n = 0;
+    rec_switches = 0;
+    rec_skip = false;
+    given_upto = 0;
     last_given = 0;
     return true;
 }
@@ -125,15 +139,44 @@ int afrec_read(int16_t out[256], bool *half_end)
             lost_halves += latest - rec_next;
             rec_next = latest;
             rec_quarter = false;
+            rec_parts_n = 0;
         }
-        int n = rec_quarter ? 128 : 256;
+        int n = rec_quarter ? 128 : (256 - rec_parts_n);
         for (int i = 0; i < n; i++) {
             out[i] = (int16_t)rec_next;
         }
         *half_end = true;
         afrec_half_us = now_us;
+        given_upto = 256u * (uint32_t)rec_next;
         rec_next++;
         rec_quarter = false;
+        rec_parts_n = 0;
+        rec_seen_us = now_us;
+        rec_switches += rec_switches < 2;
+        rec_skip = false;
+        return n;
+    }
+    if (rec_parts) {
+        uint32_t since = now_us - rec_seen_us;
+        if ((rec_switches < 2) || rec_skip || (since < PARTS_LATE_US)) {
+            return 0;
+        }
+        if (since >= LATE_US) {
+            rec_skip = true;
+            return 0;
+        }
+        int avail = (int)((since - PARTS_LATE_US) / 125);
+        avail = (avail > 256) ? 256 : avail;
+        if (avail - rec_parts_n < PARTS_MIN) {
+            return 0;
+        }
+        int n = avail - rec_parts_n;
+        for (int i = 0; i < n; i++) {
+            out[i] = (int16_t)rec_next;
+        }
+        *half_end = false;
+        rec_parts_n = avail;
+        given_upto = 256u * (uint32_t)(rec_next - 1) + (uint32_t)avail;
         return n;
     }
     // no toggle: the half being written is the next one only if none went by (p25_phy.c gives a late one up)
@@ -157,6 +200,7 @@ static long got_samples;
 static uint32_t decode_us; // the receiver's time per call
 static int rx_inits, polls, end_calls, transmits, datas, tx_ready_calls, tx_ready_after;
 static bool samples_while_transmitting;
+static uint32_t late_max_us; // the longest from a sample's recording to the receiver (the first of each read)
 static volatile uint32_t st_halves, st_missed, st_busy_max, st_busy_sum;
 
 static void rx_init(void)
@@ -175,6 +219,8 @@ static void samples(int16_t *x, int n)
     }
     got_calls++;
     got_samples += n;
+    uint32_t late = now_us - (rec_start_us + (given_upto - (uint32_t)n + 1u) * 125u);
+    late_max_us = (late > late_max_us) ? late : late_max_us;
     samples_while_transmitting = samples_while_transmitting || afrx_transmitting();
     now_us += decode_us;
 }
@@ -588,6 +634,97 @@ static void a_clock(void)
     afrx_stop();
 }
 
+// #485 read_parts: polled every 1 ms, the half being written read as it comes (afrec_start(bw, true), at its start and
+// after each transmission), not in halves; every half still whole and in order, counted, the clock from the halves'
+// ends within the 1 ms poll
+static void a_parts(void)
+{
+    afrx_ops_t parts = ops;
+    parts.read_parts = true;
+    check("started", afrx_start(&parts));
+    check("the recording asked in parts", rec_parts);
+    polls = 0;
+    run_task(100);
+    late_max_us = 0; // from the fourth half: not the first read, behind by the start's wait
+    run_task(900);
+    char line[120];
+    snprintf(line, sizeof(line), "polled every 1 ms: %d polls in 1 s", polls);
+    check(line, polls >= 990);
+    bool in_order = true;
+    int samples_of_half = 0, whole = 0;
+    for (int i = 0; i < got_calls; i++) {
+        samples_of_half += got_n[i];
+        if ((i + 1 == got_calls) || (got_halves[i + 1] != got_halves[i])) {
+            whole += samples_of_half == 256;
+            in_order = in_order && ((i + 1 == got_calls) || (got_halves[i + 1] == got_halves[i] + 1));
+            samples_of_half = 0;
+        }
+    }
+    check("each half once, in order", in_order && (got_halves[0] == 1));
+    check_int("each half whole, in its parts", whole, (int)st_halves);
+    snprintf(line, sizeof(line), "read in parts: %d reads for %d halves", got_calls, (int)st_halves);
+    check(line, got_calls >= 8 * (int)st_halves);
+    check("at least 8 samples a read", got_n[0] >= 8);
+    check_int("no half lost", lost_halves, 0);
+    check_int("none missed", (long)st_missed, 0);
+    long late = clock_error();
+    snprintf(line, sizeof(line), "the last sample's end within the 1 ms poll (%ld us late)", late);
+    check(line, (late >= 0) && (late <= 1100));
+
+    // after a transmission: in parts again
+    rec_parts = false;
+    afrx_data();
+    run_task(100);
+    check_int("data sent", datas, 1);
+    check("after a transmission: the recording asked in parts again", rec_parts);
+    afrx_stop();
+
+    // with precise_clock too (dmr_soft.c): the halves' ends watched, the clock to some us
+    afrx_ops_t both = parts;
+    both.precise_clock = true;
+    afrx_start(&both);
+    int calls = got_calls;
+    long halves0 = (long)st_halves;
+    run_task(1000);
+    long error = clock_error();
+    snprintf(line, sizeof(line), "in parts with the precise clock: the last sample's end to some us (%ld us)", error);
+    check(line, (error >= 0) && (error <= 50));
+    check("in parts with the precise clock: read in parts", got_calls - calls >= 8 * ((long)st_halves - halves0));
+    check_int("in parts with the precise clock: no half lost", lost_halves, 0);
+    check_int("in parts with the precise clock: none missed", (long)st_missed, 0);
+    afrx_stop();
+
+    // a receiver without it: whole halves (and their quarters), polled every 4 ms, up to a half late
+    afrx_start(&ops);
+    check("without read_parts: whole halves asked", !rec_parts);
+    polls = 0;
+    late_max_us = 0;
+    run_task(1000);
+    snprintf(line, sizeof(line), "without read_parts: polled every 4 ms (%d polls in 1 s)", polls);
+    check(line, (polls >= 245) && (polls <= 255));
+    snprintf(line, sizeof(line), "without read_parts: a half's first sample 32 ms late or more (%ld us)",
+             (long)late_max_us);
+    check(line, late_max_us >= 32000);
+    afrx_stop();
+}
+
+// read_parts' latency: each sample to the receiver some 3 ms after its recording (2 ms behind the modem, the 1 ms
+// poll, 8 samples at least), the half's last samples too
+static void a_parts_latency(void)
+{
+    afrx_ops_t parts = ops;
+    parts.read_parts = true;
+    afrx_start(&parts);
+    run_task(100);
+    late_max_us = 0; // from the fourth half: not the start
+    run_task(900);
+    char line[120];
+    snprintf(line, sizeof(line), "each sample to the receiver within 4 ms of its recording: %ld us",
+             (long)late_max_us);
+    check(line, late_max_us <= 4000);
+    afrx_stop();
+}
+
 // The transmit FIFO for the receivers that transmit through it: prepared (the mic, the FIFO, the deviation), keyed,
 // finished (padded, sent out, the deviation and the mic back), its underruns returned
 static void a_fifo(void)
@@ -646,6 +783,8 @@ static const scenario_t scenarios[] = {
     {"a_data", a_data},
     {"a_data_stale", a_data_stale},
     {"a_clock", a_clock},
+    {"a_parts", a_parts},
+    {"a_parts_latency", a_parts_latency},
     {"a_fifo", a_fifo},
     {NULL, NULL},
 };

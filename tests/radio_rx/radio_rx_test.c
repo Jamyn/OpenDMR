@@ -295,11 +295,17 @@ static void tune(const codeplug_channel_t *c)
     passes(1);
 }
 
-// The FM squelch level for a squelch setting (1 - 20): the noise reading it opens under
+// The FM squelch level for a squelch setting (2 - 21; 1 opens on any noise): the noise reading it opens under. #480: 3 a step down to 34
+// at 13 (60 %), then 32 from 14 (65 %) to 20, the tightest that a strong signal's speech still holds
 static int fm_level(int sql)
 {
-    return 70 - (sql - 1) * 3;
+    return (sql > 13) ? 32 : 70 - (sql - 1) * 3;
 }
+
+// #480: the squelch opens after 2 readings in a row under its level, closes after 2 over the level + 3, at once 15
+// over that
+#define SQUELCH_READS 2
+#define FAST_CLOSE    (3 + 15 + 1)
 
 static void expect_squelch(const char *label, bool carrier, bool speaker)
 {
@@ -339,7 +345,8 @@ static void init_order(void)
     check(has("trx_set_frequency(14652000,0)"), "the channel given before start not tuned on the first pass");
 }
 
-// FM: opens under the level, closes over level + 3 (trxCheckAnalogSquelch()); level from the channel, else the band's
+// FM: opens under the level, closes over level + 3 (trxCheckAnalogSquelch()), each after 2 readings in a row (#480);
+// level from the channel, else the band's
 static void squelch_fm(void)
 {
     codeplug_channel_t c;
@@ -352,35 +359,64 @@ static void squelch_fm(void)
     expect_squelch("noise over the level", false, false);
 
     air_noise = (uint8_t)level;
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("noise at the level", false, false);
 
-    log_reset();
-    signal_posts = 0;
+    // #480: one reading under the level is a dip of the noise, not a signal
     air_noise = (uint8_t)(level - 1);
     passes(1);
-    expect_squelch("noise one under the level", true, true);
+    expect_squelch("one reading one under the level", false, false);
+    air_noise = (uint8_t)level;
+    passes(1);
+    air_noise = (uint8_t)(level - 1);
+    passes(1);
+    expect_squelch("one under the level, at it, one under again", false, false);
+    log_reset();
+    signal_posts = 0;
+    passes(1);
+    expect_squelch("noise one under the level twice in a row", true, true);
     check(radio_is_receiving(), "the squelch open but not receiving");
     // the carrier first (audio out, green LED, the UI told), then the speaker (the audio, the amplifier, told again)
     ORDER("opening", "trx_af_out(1)", "leds_green(1)", "ui_signal", "modem_fm_audio(1)", "gpio(35,1)", "ui_signal");
     check(signal_posts == 2, "opening posted %d signal events, expected 2", signal_posts);
 
     air_noise = (uint8_t)(level + 3);
-    passes(1);
+    passes(SQUELCH_READS + 1);
     expect_squelch("noise at level + hysteresis", true, true);
 
-    log_reset();
-    signal_posts = 0;
+    // #480: one reading over the level + 3 is a loud word, not the carrier gone
     air_noise = (uint8_t)(level + 4);
     passes(1);
-    expect_squelch("noise over level + hysteresis", false, false);
+    expect_squelch("one reading over level + hysteresis", true, true);
+    air_noise = (uint8_t)(level + 3);
+    passes(1);
+    air_noise = (uint8_t)(level + 4);
+    passes(1);
+    expect_squelch("over level + hysteresis, at it, over again", true, true);
+    log_reset();
+    signal_posts = 0;
+    passes(1);
+    expect_squelch("noise over level + hysteresis twice in a row", false, false);
     check(!radio_is_receiving(), "closed but still receiving");
     ORDER("closing", "gpio(35,0)", "trx_af_out(0)", "leds_green(0)", "ui_signal");
     check(signal_posts == 1, "closing posted %d signal events, expected 1", signal_posts);
 
-    // Another channel: the squelch closed at once, then held shut while the receiver settles (20 ms)
+    // #480: 15 over the level + 3, the carrier gone: closed by one reading, no tail; 14 over: a loud word
+    air_noise = 0;
+    passes(SQUELCH_READS);
+    expect_squelch("open again", true, true);
+    air_noise = (uint8_t)(level + FAST_CLOSE - 1);
+    passes(1);
+    expect_squelch("one reading 14 over level + hysteresis", true, true);
     air_noise = 0;
     passes(1);
+    air_noise = (uint8_t)(level + FAST_CLOSE);
+    passes(1);
+    expect_squelch("one reading 15 over level + hysteresis: closed at once", false, false);
+
+    // Another channel: the squelch closed at once, then held shut while the receiver settles (20 ms)
+    air_noise = 0;
+    passes(SQUELCH_READS);
     expect_squelch("open again", true, true);
     codeplug_channel_t u;
     chan(&u, CODEPLUG_MODE_FM, 44600000);
@@ -391,19 +427,20 @@ static void squelch_fm(void)
     pass_after(19);
     expect_squelch("19 ms after the change", false, false);
     pass_after(1);
-    expect_squelch("20 ms after the change", true, true);
+    passes(SQUELCH_READS);
+    expect_squelch("settled, then 2 readings under the level", true, true);
     // the new channel's own level
     air_noise = (uint8_t)(fm_level(8) + 3);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("UHF channel at level + 3", true, true);
     air_noise = (uint8_t)(fm_level(8) + 4);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("UHF channel over level + 3", false, false);
     air_noise = (uint8_t)fm_level(8);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("UHF channel at its level", false, false);
     air_noise = (uint8_t)(fm_level(8) - 1);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("UHF channel under its level", true, true);
 
     // Squelch 0 on the channel: the settings' default of the band (VHF up to 200 MHz, 220 up to 280 MHz, UHF)
@@ -422,11 +459,11 @@ static void squelch_fm(void)
         tune(&c);
         passes(1);
         air_noise = (uint8_t)l;
-        passes(1);
+        passes(SQUELCH_READS);
         check(!radio_has_carrier(), "squelch default at %u: open at noise %d (its level)", (unsigned)edges[i].frequency,
               l);
         air_noise = (uint8_t)(l - 1);
-        passes(1);
+        passes(SQUELCH_READS);
         check(radio_has_carrier(), "squelch default at %u: closed at noise %d (under its level)",
               (unsigned)edges[i].frequency, l - 1);
     }
@@ -458,7 +495,7 @@ static void tones(void)
     air_noise = 0;
     tune(&c);
     check(has("trx_set_rx_tone(1000)"), "the channel's receive tone not set in the FD6818");
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("carrier without the tone", true, false);
     check(!radio_is_receiving(), "a carrier without its tone counts as receiving");
     air_tone = 1035;
@@ -540,18 +577,28 @@ static void squelch_am_ssb(void)
     passes(1);
     expect_squelch("AM strong signal, noise over the level", false, false);
     air_noise = (uint8_t)level;
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("AM noise at the level", false, false);
+    // #480: AM by the noise as FM, so 2 readings in a row open and close it too
     air_signal = 0;
     air_noise = (uint8_t)(level - 1);
     passes(1);
-    expect_squelch("AM noise one under the level, no RSSI", true, true);
-    air_noise = (uint8_t)(level + 3);
+    expect_squelch("AM noise one under the level once", false, false);
     passes(1);
+    expect_squelch("AM noise one under the level twice, no RSSI", true, true);
+    air_noise = (uint8_t)(level + 3);
+    passes(SQUELCH_READS);
     expect_squelch("AM noise at level + hysteresis", true, true);
     air_noise = (uint8_t)(level + 4);
     passes(1);
-    expect_squelch("AM noise over level + hysteresis: closed at once, no hold", false, false);
+    expect_squelch("AM noise over level + hysteresis once", true, true);
+    passes(1);
+    expect_squelch("AM noise over level + hysteresis twice: closed, no 500 ms hold", false, false);
+    air_noise = 0;
+    passes(SQUELCH_READS);
+    air_noise = (uint8_t)(level + FAST_CLOSE);
+    passes(1);
+    expect_squelch("AM noise 15 over level + hysteresis: closed at once", false, false);
 
     // The S meter: the dB the AM gain took off added back, up to the top of the reading
     air_noise = 0;
@@ -743,8 +790,8 @@ static void tune_fm(void)
     expect_squelch("no channel, noise low", false, false);
 }
 
-// Digital channels: the FD6818 DMR table once, the engine on the codeplug's channel, each mode's receiver started and
-// the last one stopped
+// Digital channels: the FD6818 DMR table at each change (#484: not what USB / LSB left in it), the engine on the
+// codeplug's channel, each mode's receiver started and the last one stopped
 static void tune_digital(void)
 {
     codeplug_channel_t c;
@@ -769,8 +816,11 @@ static void tune_digital(void)
     chan(&d, CODEPLUG_MODE_DMR, 43012500);
     d.tx_colour = 7;
     tune(&d);
-    ORDER("DMR to DMR", "dmr_retune", "trx_set_frequency(43012500,0)", "dmr_channel");
-    check(!has("dmr_enter") && !has("trx_set_dmr") && !has("dmr_leave"), "DMR to DMR set the engine up again");
+    // #484: the DMR table written again on every change to a digital mode, the engine only retuned
+    ORDER("DMR to DMR", "dmr_retune", "trx_set_dmr", "trx_set_frequency(43012500,0)", "dmr_channel");
+    check(count("trx_set_dmr") == 1, "DMR to DMR: the FD6818 DMR table written %d times, expected once",
+          count("trx_set_dmr"));
+    check(!has("dmr_enter") && !has("dmr_leave"), "DMR to DMR entered the engine again");
     check(memcmp(&engine_channel, &d, sizeof(d)) == 0, "DMR to DMR: the engine not on the new channel");
 
     static const struct {
@@ -781,7 +831,7 @@ static void tune_digital(void)
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
         chan(&c, modes[i].mode, 43000000 + (uint32_t)i * 10000);
         tune(&c);
-        ORDER(modes[i].start, "dmr_retune", "dmr_channel", modes[i].start);
+        ORDER(modes[i].start, "dmr_retune", "trx_set_dmr", "dmr_channel", modes[i].start);
         check(count_prefix(modes[i].start) == 1, "%s once", modes[i].start);
         if (i > 0) {
             check(has(modes[i - 1].stop_next), "%s: %s missing", modes[i].start, modes[i - 1].stop_next);
@@ -826,7 +876,7 @@ static void retune(void)
     chan(&c, CODEPLUG_MODE_FM, 14652000);
     air_noise = 0;
     tune(&c);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("before the move", true, true);
 
     copy(&n, &c);
@@ -1129,7 +1179,7 @@ static void squelch_uptime(void)
     expect_squelch("closed on the quiet channel", false, false);
     now += 2160000000u;
     air_noise = 0;
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("a carrier after 25 days on the channel", true, true);
 }
 
@@ -1151,9 +1201,8 @@ static void retune_from_signal(void)
     tune(&b);
 }
 
-// A channel change starts the digital readings over, as it does the S meter and the scan peak (radio_rx.c tune_channel()).
-// tune_channel() leaves dmr_signal()'s 4-reading peak window and digital_carrier as they were: the new channel reads
-// free only because the noise floor starts over on another frequency (#404), so the last channel's peak is the floor
+// A channel change starts the digital readings over, as it does the S meter and the scan peak (tune_channel()):
+// dmr_signal()'s 4-reading peak window cleared on another frequency or mode (#447), the noise floor started over (#404)
 static void digital_retune(void)
 {
     retune_from_signal();
@@ -1167,8 +1216,8 @@ static void digital_retune(void)
     }
 }
 
-// The S meter too: the first reading after the change fills its average (add_sample()), and that reading is the peak
-// of the window, the last channel's
+// The S meter too: the first reading after the change fills its average (add_sample()), from the new channel's peak
+// only (#447)
 static void digital_retune_s_meter(void)
 {
     retune_from_signal();
@@ -1191,7 +1240,7 @@ static void beeps(void)
     tune(&c);
     log_reset();
     air_noise = 0;
-    passes(1);
+    passes(SQUELCH_READS);
     check(count("beep_rx_begin") == 1, "no start beep on opening");
     air_noise = 255;
     passes(1);
@@ -1205,12 +1254,13 @@ static void beeps(void)
 
     // a gap shorter than 150 ms: neither
     air_noise = 0;
-    passes(1);
+    passes(SQUELCH_READS);
     air_noise = 255;
     passes(1);
     log_reset();
     air_noise = 0;
-    pass_after(100);
+    pass_after(50);
+    pass_after(50);
     passes(10);
     check(!has("beep_rx_begin") && !has("beep_rx_end"), "a short gap beeped");
 
@@ -1227,7 +1277,7 @@ static void beeps(void)
     air_noise = 0;
     air_tone = 1000;
     tune(&c);
-    passes(1);
+    passes(SQUELCH_READS);
     log_reset();
     air_tone = CODEPLUG_CSS_NONE;
     passes(14);
@@ -1243,7 +1293,8 @@ static void beeps(void)
         settings.beep_options = (i == 2) ? 0 : 0x04;
         log_reset();
         air_noise = 0;
-        passes(1);
+        passes(SQUELCH_READS);
+        check(radio_has_carrier(), "case %d: the squelch not opened", i);
         air_noise = 255;
         passes(10);
         check(!has("beep_rx_begin") && !has("beep_rx_end"), "case %d: beeps while not allowed", i);
@@ -1283,7 +1334,7 @@ static void quiet(void)
     chan(&c, CODEPLUG_MODE_FM, 14652000);
     air_noise = 0;
     tune(&c);
-    passes(1);
+    passes(SQUELCH_READS);
     check(radio_channel_busy() && !radio_channel_quiet(), "FM speaker open not busy");
 }
 
@@ -1431,7 +1482,9 @@ static void read_skips(void)
     check(signal_reads == reads && !radio_has_carrier(), "the squelch read on the beacon's frequency");
     away = false;
     passes(1);
-    check(radio_has_carrier(), "the squelch not read again");
+    check(signal_reads == reads + 1, "the squelch not read again");
+    passes(1);
+    check(radio_has_carrier(), "the squelch not opened once read again");
 }
 
 // The PTT through the real transmit check: an RX-only channel keeps receiving; a channel asked for while
@@ -1452,7 +1505,7 @@ static void ptt(void)
     check(!has("voice_start") && !radio_is_transmitting(), "an RX-only channel transmitted");
     check(strcmp(radio_state_name(), "rx") == 0, "state %s after a refused PTT", radio_state_name());
     air_noise = 0;
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("RX-only channel with the PTT held", true, true);
     radio_transmit(false);
     air_noise = 255;
@@ -1484,7 +1537,7 @@ static void ptt(void)
     chan(&c, CODEPLUG_MODE_FM, 14652000);
     air_noise = 0;
     tune(&c);
-    passes(1);
+    passes(SQUELCH_READS);
     expect_squelch("before the PTT", true, true);
     log_reset();
     radio_transmit_plain();
@@ -1714,6 +1767,453 @@ static void data(void)
     check(has("data_finished(32772,2)") && !has("data_start"), "a burst on an FM channel");
 }
 
+/* #480: the FM squelch levels, measured on the FD6818 (#473): no signal 60 - 70, about 1 a dB lower as a signal rises,
+   a strong signal with its modulation 28 - 32 */
+
+// Each setting (5 % a step from 1) at the task: 2 readings one under its level open, 2 at it do not; up to 60 % (13)
+// 3 a step as before (10 %: 64, a very weak signal), 65 - 100 % (14 - 21) all 32, so a strong signal's speech holds
+static void squelch_curve(void)
+{
+    codeplug_channel_t c;
+    static const struct {
+        int sql, level;
+    } curve[] = {{2, 67}, {3, 64}, {5, 58}, {10, 43}, {11, 40}, {13, 34}, {14, 32}, {15, 32}, {20, 32}, {21, 32}};
+
+    boot();
+    for (size_t i = 0; i < sizeof(curve) / sizeof(curve[0]); i++) {
+        chan(&c, CODEPLUG_MODE_FM, 14652000 + (uint32_t)i * 10000);
+        c.sql = (uint8_t)curve[i].sql;
+        air_noise = 255;
+        tune(&c);
+        passes(1);
+        air_noise = (uint8_t)curve[i].level;
+        passes(SQUELCH_READS + 1);
+        check(!radio_has_carrier(), "squelch %d: open at noise %d, expected it to open under %d", curve[i].sql,
+              curve[i].level, curve[i].level);
+        air_noise = (uint8_t)(curve[i].level - 1);
+        passes(SQUELCH_READS);
+        check(radio_has_carrier(), "squelch %d: closed at noise %d, expected it open under %d", curve[i].sql,
+              curve[i].level - 1, curve[i].level);
+    }
+
+    // 100 %: a strong signal's speech, its peaks to 35, held; 36 twice (over the level + 3) closes it
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    c.sql = 21;
+    air_noise = 16; // a strong carrier
+    tune(&c);
+    passes(SQUELCH_READS + 1);
+    expect_squelch("100 %, a strong carrier", true, true);
+    static const uint8_t speech[] = {28, 32, 35, 30, 35, 35, 29, 32};
+    bool held = true;
+    for (size_t i = 0; i < sizeof(speech); i++) {
+        air_noise = speech[i];
+        passes(1);
+        held = held && radio_has_carrier();
+    }
+    check(held, "100 %: a strong signal's speech (28 - 35) broke up");
+    air_noise = 36;
+    passes(SQUELCH_READS);
+    expect_squelch("100 %, noise 36 twice", false, false);
+
+}
+
+// #480's two readings in a row hold from the first settled reading after a channel change too (each scan step)
+static void squelch_settle_reads(void)
+{
+    codeplug_channel_t a, b;
+
+    boot();
+    chan(&a, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 255;
+    tune(&a);
+    passes(2);
+    chan(&b, CODEPLUG_MODE_FM, 14700000);
+    air_noise = 0; // the FD6818's noise reading low a moment after it is set up (TUNE_SETTLE_MS)
+    tune(&b);
+    expect_squelch("in the settle after a change", false, false);
+    passes(1);
+    expect_squelch("one settled reading under the level after a change", false, false);
+    passes(1);
+    expect_squelch("two settled readings under the level after a change", true, true);
+}
+
+/* #475: the APRS receiver's carrier gate. The audio switch high (the FM audio straight from the FD6818) until a signal
+   is under aprs_gate_level, then low while a packet's flags are looked for: a packet keeps it low, a voice or a quiet
+   carrier puts it back high. The switch moves only with the speaker's amplifier off */
+extern volatile uint8_t aprs_gate_level;
+extern volatile uint16_t aprs_gate_check_ms;
+#define GATE_TRANSIENT_PASSES (128 / SAMPLE_MS + 1) // loud halves in the first 128 ms after the switch not counted
+#define GATE_HANG_MS          250                   // a packet's signal gone this long: the end, not a fade
+
+static void expect_gate(const char *label, bool low, bool amp)
+{
+    check(pins[PIN_AUDIO_SW] == !low, "%s: the audio switch %s, expected %s", label,
+          pins[PIN_AUDIO_SW] ? "high" : "low", low ? "low (to the APRS receiver)" : "high (the FM audio straight)");
+    check(pins[PIN_AUDIO_AMP] == amp, "%s: speaker amplifier pin %d, expected %d", label, pins[PIN_AUDIO_AMP], amp);
+}
+
+// An FM channel with the APRS receiver asked for (the cable's "aprs rx on"): squelch 5 opens under 58, the gate's
+// level 61 (squelch level 4), so a noise of 59 - 60 is a signal for the gate under a closed squelch (#393)
+static void aprs_channel(int sql)
+{
+    codeplug_channel_t c;
+
+    boot();
+    check(aprs_gate_level == 61, "the APRS gate's level %u, expected 61", aprs_gate_level);
+    check(aprs_gate_check_ms == 1000, "the APRS gate's look for a packet %u ms, expected 1000", aprs_gate_check_ms);
+    chan(&c, CODEPLUG_MODE_FM, 14439000);
+    c.sql = (uint8_t)sql;
+    air_noise = 255;
+    tune(&c);
+    radio_aprs_receive(RADIO_APRS_RX_CABLE, true);
+    log_reset();
+    passes(2);
+    check(has("aprs_radio_start") && rs.aprs_running, "the APRS receiver asked for: not started");
+    expect_gate("APRS receiver on, nothing heard", false, sql <= 1);
+}
+
+// A packet under a closed squelch: the switch low and the FD6818's audio out on for it from the signal's first reading,
+// low through the preamble's flag runs and a fade under 250 ms, high again 250 ms after the signal is gone
+static void aprs_gate_packet(void)
+{
+    codeplug_channel_t c;
+
+    aprs_channel(5);
+    air_noise = (uint8_t)aprs_gate_level;
+    passes(3);
+    expect_gate("noise at the gate's level", false, false);
+    log_reset();
+    air_noise = 60;
+    passes(1);
+    expect_gate("a signal under the gate's level", true, false);
+    check(has("trx_af_out(1)"), "a signal looked at for a packet: the FD6818's audio out still muted");
+    expect_squelch("the gate looking under a closed squelch", false, false);
+
+    // 5 flag runs (a voice now and then has 3): no packet, the switch high after the look
+    flag_runs += 5;
+    passes((int)(aprs_gate_check_ms / SAMPLE_MS) - 1);
+    expect_gate("5 flag runs, the look 975 ms on", true, false);
+    passes(1);
+    expect_gate("5 flag runs, the look over: no packet", false, false);
+    air_noise = 255;
+    passes(2);
+    air_noise = 60;
+    passes(1);
+    expect_gate("the next signal: looked at", true, false);
+    flag_runs += 5;
+    passes((int)(aprs_gate_check_ms / SAMPLE_MS) - 2);
+    flag_runs += 1;
+    passes(1);
+    expect_gate("6 flag runs: a packet", true, false);
+    passes(60); // 1.5 s, the look's time long over
+    expect_gate("a packet, 1.5 s on", true, false);
+
+    // a fade (a satellite's pass): gone 200 ms, back
+    air_noise = 255;
+    passes(200 / SAMPLE_MS);
+    expect_gate("a packet's signal gone 200 ms", true, false);
+    air_noise = 60;
+    passes(1);
+    air_noise = 255;
+    passes(GATE_HANG_MS / SAMPLE_MS - 1);
+    expect_gate("back, then gone 225 ms", true, false);
+    log_reset();
+    passes(2);
+    expect_gate("gone 250 ms: the packet's end", false, false);
+    check(has("trx_af_out(0)"), "the packet's end: the FD6818's audio out not muted again under the closed squelch");
+
+    // the squelch closing in a packet (the signal weaker, still under the gate): the FD6818's audio out kept on for
+    // the APRS receiver (#393), muted at the packet's end
+    air_noise = 40;
+    passes(1);
+    flag_runs += 6;
+    passes(SQUELCH_READS);
+    expect_gate("a packet under an open squelch", true, true);
+    log_reset();
+    air_noise = 63; // over the squelch's level + 3 (61), not over the gate's (64)
+    passes(SQUELCH_READS);
+    expect_squelch("the squelch closed in a packet", false, false);
+    expect_gate("the squelch closed in a packet", true, false);
+    check(!has("trx_af_out(0)"), "the squelch closed in a packet: the FD6818's audio out muted");
+    air_noise = 255;
+    log_reset();
+    passes(GATE_HANG_MS / SAMPLE_MS + 1);
+    expect_gate("that packet's end", false, false);
+    check(has("trx_af_out(0)"), "that packet's end: the FD6818's audio out not muted again");
+
+    // just after a tune the reading is not settled: no look
+    chan(&c, CODEPLUG_MODE_FM, 14480000);
+    air_noise = 60;
+    tune(&c);
+    expect_gate("a signal in the settle after a tune", false, false);
+    passes(1);
+    expect_gate("a signal once settled", true, false);
+
+    // the receiver stopped (a scan): the switch high
+    log_reset();
+    radio_set_scanning(true);
+    passes(1);
+    check(!rs.aprs_running && has("aprs_radio_stop"), "the APRS receiver kept over a scan");
+    expect_gate("the APRS receiver stopped", false, false);
+    radio_set_scanning(false);
+}
+
+// A voice: 3 loud halves without a flag run (after the first 128 ms), 6 with a few; the switch high again
+static void aprs_gate_voice(void)
+{
+    aprs_channel(5);
+    air_noise = 60;
+    passes(1);
+    expect_gate("a signal: looked at", true, false);
+    // the switch just moved (the audio out opened, the carrier rising): loud halves not counted
+    loud_halves += 5;
+    passes(GATE_TRANSIENT_PASSES - 1);
+    expect_gate("5 loud halves in the first 128 ms", true, false);
+    loud_halves += 2;
+    passes(1);
+    expect_gate("2 loud halves after the first 128 ms", true, false);
+    loud_halves += 1;
+    passes(1);
+    expect_gate("3 loud halves, no flag run: a voice", false, false);
+    passes(20);
+    expect_gate("a voice: the switch kept high", false, false);
+    air_noise = 255;
+    passes(2);
+
+    // a flag run or a few (a short preamble, or a voice's chance one): 6 loud halves
+    air_noise = 60;
+    passes(1);
+    expect_gate("another signal: looked at again", true, false);
+    passes(GATE_TRANSIENT_PASSES - 1);
+    flag_runs += 2;
+    loud_halves += 5;
+    passes(1);
+    expect_gate("2 flag runs and 5 loud halves", true, false);
+    loud_halves += 1;
+    passes(1);
+    expect_gate("2 flag runs and 6 loud halves: a voice", false, false);
+    air_noise = 255;
+    passes(2);
+
+    // the signal gone while looking: the switch high, the next signal looked at
+    air_noise = 60;
+    passes(3);
+    expect_gate("a third signal", true, false);
+    air_noise = (uint8_t)(aprs_gate_level + 3);
+    passes(1);
+    expect_gate("noise at the gate's level + 3: not gone", true, false);
+    air_noise = (uint8_t)(aprs_gate_level + 4);
+    passes(1);
+    expect_gate("gone while looking", false, false);
+    air_noise = 60;
+    passes(1);
+    expect_gate("a fourth signal", true, false);
+}
+
+// A quiet carrier: no packet after aprs_gate_check_ms, the switch high unheard; the speaker's amplifier held off while
+// it is quiet under an open squelch, on from the first loud half
+static void aprs_gate_quiet(void)
+{
+    int look_passes = (int)(aprs_gate_check_ms / SAMPLE_MS);
+
+    aprs_channel(5);
+    air_noise = 60; // under the gate, the squelch closed
+    passes(1);
+    passes(look_passes - 1);
+    expect_gate("a quiet carrier looked at 975 ms", true, false);
+    passes(1);
+    expect_gate("a quiet carrier 1 s: the switch high", false, false);
+    passes(40);
+    expect_gate("the quiet carrier on: the switch kept high", false, false);
+    air_noise = 255;
+    passes(2);
+
+    // the squelch open as well: the amplifier off while it is quiet (the baseband's whine alone)
+    air_noise = 40;
+    passes(1);
+    expect_gate("a carrier under the squelch: looked at", true, false);
+    passes(1);
+    check(radio_has_carrier() && rs.speaker_open, "the squelch not open under the noise 40");
+    expect_gate("the squelch open, quiet: the amplifier held off", true, false);
+    passes(GATE_TRANSIENT_PASSES - 1);
+    loud_halves += 1;
+    passes(1);
+    expect_gate("the first loud half: the amplifier on (the voice through the baseband)", true, true);
+    check(rs.speaker_open, "the speaker closed by the gate");
+    loud_halves += 2;
+    passes(1);
+    expect_gate("3 loud halves: the amplifier off first, the switch still low", true, false);
+    passes(1);
+    expect_gate("25 ms later (20 ms for the amplifier): the switch high", false, false);
+    passes(1);
+    expect_gate("25 ms after the switch (10 ms to settle): the amplifier on", false, true);
+    air_noise = 255;
+    log_reset();
+    passes(2);
+    expect_gate("the voice gone", false, false);
+    check(has("trx_af_out(0)"), "the voice gone: the FD6818's audio out not muted");
+
+    // the squelch open and quiet for the whole look: high after it, and heard from then on
+    air_noise = 40;
+    passes(look_passes);
+    expect_gate("the squelch open, quiet 975 ms: the amplifier held off", true, false);
+    passes(1);
+    expect_gate("1 s: the switch high", false, false);
+    passes(1);
+    expect_gate("25 ms on: the amplifier on", false, true);
+}
+
+// The amplifier already on as a signal comes (squelch 1: the speaker always on): off first, the switch low 20 ms or
+// more after it, and the other way round at the packet's end
+static void aprs_gate_amp(void)
+{
+    aprs_channel(1);
+    expect_squelch("squelch 1", true, true);
+    air_noise = 60;
+    passes(1);
+    expect_gate("a signal with the amplifier on: the amplifier off first", false, false);
+    passes(1);
+    expect_gate("25 ms later: the switch low", true, false);
+    passes(GATE_TRANSIENT_PASSES - 1);
+    expect_gate("quiet: the amplifier held off", true, false);
+    flag_runs += 6;
+    passes(1);
+    passes(1);
+    expect_gate("a packet: the speaker as the squelch has it", true, true);
+    air_noise = 255;
+    passes(GATE_HANG_MS / SAMPLE_MS);
+    expect_gate("the packet gone 250 ms: the amplifier off first", true, false);
+    passes(1);
+    expect_gate("then the switch high", false, false);
+    passes(1);
+    expect_gate("then the amplifier on again", false, true);
+}
+
+// A voice found, the amplifier off: the switch high only APRS_GATE_AMP_STOP_MS (20) after it, also when the task is
+// woken sooner than its 25 ms pass (radio_wake(): a channel, the PTT, a beacon asked)
+static void aprs_gate_amp_wake(void)
+{
+    aprs_channel(5);
+    air_noise = 40;
+    passes(2);
+    passes(GATE_TRANSIENT_PASSES - 1);
+    loud_halves += 1;
+    passes(1);
+    expect_gate("the first loud half: the amplifier on", true, true);
+    loud_halves += 2;
+    passes(1);
+    expect_gate("3 loud halves: the amplifier off first", true, false);
+    pass_after(1);
+    expect_gate("a wake 1 ms after the amplifier went off", true, false);
+    pass_after(18);
+    expect_gate("the amplifier off 19 ms", true, false);
+    pass_after(1);
+    expect_gate("the amplifier off 20 ms: the switch high", false, false);
+}
+
+// The FM broadcast receiver playing keeps the switch high; its amplifier coming on while looking puts it high at once
+static void aprs_gate_broadcast(void)
+{
+    aprs_channel(5);
+    radio_broadcast_amp(true);
+    air_noise = 60;
+    passes(3);
+    expect_gate("the broadcast receiver playing: a signal not looked at", false, true);
+    radio_broadcast_amp(false);
+    passes(1);
+    expect_gate("the broadcast receiver off: the signal looked at", true, false);
+    // its amplifier on while looking or in a packet (fm_radio.c after a call): the switch high at once, no hang
+    radio_broadcast_amp(true);
+    passes(1);
+    expect_gate("the broadcast receiver's amplifier on while looking", false, true);
+    radio_broadcast_amp(false);
+    air_noise = 255;
+    passes(2);
+    air_noise = 60;
+    passes(1);
+    flag_runs += 6;
+    passes(1);
+    expect_gate("a packet", true, false);
+    radio_broadcast_amp(true);
+    passes(1);
+    expect_gate("the broadcast receiver's amplifier on in a packet", false, true);
+    radio_broadcast_amp(false);
+}
+
+/* #481: USB / LSB received through the CPU (ssb_radio.c, ssb_radio_wanted()): the DMR engine's set up and recording
+   (as the software receivers), the SSB demodulator started on the channel's frequency and sideband; the VFO's step only
+   retunes it; another channel stops it */
+static void ssb_rx(void)
+{
+    codeplug_channel_t c, n;
+
+    boot();
+    ssb_rx_on = true;
+    chan(&c, CODEPLUG_MODE_USB, 14420000);
+    tune(&c);
+    ORDER("USB through the CPU", "gpio(2f,0)", "gpio(2e,0)", "trx_set_dmr", "trx_set_frequency(14420000,0)",
+          "dmr_enter", "ssb_radio_start usb", "vox_setup");
+    check(count_prefix("ssb_radio_start") == 1, "USB: the SSB receiver started %d times",
+          count_prefix("ssb_radio_start"));
+    check(count_prefix("trx_set_demod") == 0 && count_prefix("modem_fm_receive") == 0,
+          "USB through the CPU: the FD6818's own SSB set up");
+    check(!is_analog(), "USB through the CPU read as analog (the FD6818's squelch and speaker)");
+    air_signal = 255;
+    air_noise = 0;
+    passes(3);
+    check(!radio_has_carrier() && pins[PIN_AUDIO_AMP] == 0, "USB through the CPU: the FD6818's squelch opened");
+
+    // the VFO's step (100 Hz, and 50 kHz at most): the oscillator moved, the receiver going on
+    copy(&n, &c);
+    n.rx_freq += 10;
+    n.tx_freq += 10;
+    tune(&n);
+    check(has("ssb_radio_retune") && !has("ssb_radio_stop") && count_prefix("ssb_radio_start") == 0,
+          "a 100 Hz step in USB not only retuned");
+    check(count_prefix("trx_set_frequency") == 0 && count_prefix("dmr_") == 0, "a 100 Hz step in USB set it up again");
+    check(radio_rx_frequency() == 14420010, "after a 100 Hz step radio_rx_frequency() %u", radio_rx_frequency());
+    n.rx_freq += 5000;
+    n.tx_freq += 5000;
+    tune(&n);
+    check(has("ssb_radio_retune") && !has("ssb_radio_stop"), "a 50 kHz step in USB not only retuned");
+    n.rx_freq += 5001;
+    n.tx_freq += 5001;
+    tune(&n);
+    ORDER("over 50 kHz in USB: set up again", "ssb_radio_stop", "trx_set_dmr", "ssb_radio_start usb");
+    check(!has("ssb_radio_retune"), "over 50 kHz in USB only retuned");
+
+    // the other sideband: started again for it
+    n.mode = CODEPLUG_MODE_LSB;
+    tune(&n);
+    ORDER("USB to LSB", "ssb_radio_stop", "ssb_radio_start lsb");
+    check(!has("ssb_radio_retune"), "USB to LSB only retuned");
+
+    // to FM, DMR, none: stopped, not started again
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    tune(&c);
+    ORDER("LSB to FM", "ssb_radio_stop", "dmr_leave", "modem_fm_receive(0,51)");
+    check(count_prefix("ssb_radio_start") == 0, "LSB to FM: the SSB receiver started");
+    chan(&c, CODEPLUG_MODE_USB, 14420000);
+    tune(&c);
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&c);
+    ORDER("USB to DMR", "ssb_radio_stop", "dmr_retune", "trx_set_dmr", "dmr_channel");
+    check(count_prefix("ssb_radio_start") == 0, "USB to DMR: the SSB receiver started");
+    chan(&c, CODEPLUG_MODE_LSB, 14420000);
+    tune(&c);
+    log_reset();
+    radio_set_channel(NULL);
+    passes(1);
+    ORDER("LSB to none", "ssb_radio_stop", "dmr_leave", "trx_idle");
+
+    // not wanted (ssb_radio_wanted() false): the FD6818's own SSB, the CPU's receiver not started
+    ssb_rx_on = false;
+    chan(&c, CODEPLUG_MODE_USB, 14420000);
+    tune(&c);
+    check(has("trx_set_demod(%d)", TRX_DEMOD_SSB) && count_prefix("ssb_radio_") == 0 && count_prefix("dmr_") == 0,
+          "USB not through the CPU: not the FD6818's own SSB");
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1730,6 +2230,11 @@ int main(int argc, char **argv)
         {"scan", scan},           {"read_skips", read_skips}, {"ptt", ptt},       {"beacon", beacon},
         {"beacon_eco", beacon_eco}, {"queued_channel", queued_channel},
         {"data", data},
+        {"squelch_curve", squelch_curve}, {"squelch_settle_reads", squelch_settle_reads},
+        {"aprs_gate_packet", aprs_gate_packet}, {"aprs_gate_voice", aprs_gate_voice},
+        {"aprs_gate_quiet", aprs_gate_quiet}, {"aprs_gate_amp", aprs_gate_amp},
+        {"aprs_gate_amp_wake", aprs_gate_amp_wake},
+        {"aprs_gate_broadcast", aprs_gate_broadcast}, {"ssb_rx", ssb_rx},
     };
 
     if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)

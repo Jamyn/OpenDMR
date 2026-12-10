@@ -88,12 +88,16 @@ void extra_option_set(uint32_t bit, bool on)
     fake_extra_saves++;
 }
 uint8_t extra_options_aprs_via(void) { return fake_aprs_via; }
+// As extra_options.c: the block keeps degrees + 1, 0 (erased) or past the top read as the default (20)
 uint8_t fake_sat_elevation = 20;
+static bool sat_erased = true; // the block's byte still 0: shown as fake_sat_elevation's default
+static uint8_t sat_stored(void) { return sat_erased ? 0 : (uint8_t)(fake_sat_elevation + 1); }
 uint8_t extra_options_sat_elevation(void) { return fake_sat_elevation; }
-void extra_options_set_sat_elevation(uint8_t degrees)
+void extra_options_set_sat_elevation(uint8_t degrees) // written only when the stored byte changes
 {
-    if (degrees <= EXTRA_OPTIONS_SAT_ELEVATION_MAX) {
+    if ((degrees <= EXTRA_OPTIONS_SAT_ELEVATION_MAX) && ((degrees + 1) != sat_stored())) {
         fake_sat_elevation = degrees;
+        sat_erased = false;
         fake_extra_saves++;
     }
 }
@@ -114,12 +118,16 @@ void extra_options_get_block(extra_options_block_t *copy)
     memset(copy, 0, sizeof(*copy));
     copy->bits = fake_extra_bits;
     copy->aprs_via = fake_aprs_via;
+    copy->sat_elevation = sat_stored();
 }
 void extra_options_set_block(const extra_options_block_t *copy)
 {
-    if ((copy->bits != fake_extra_bits) || (copy->aprs_via != fake_aprs_via)) {
+    if ((copy->bits != fake_extra_bits) || (copy->aprs_via != fake_aprs_via) ||
+        (copy->sat_elevation != sat_stored())) {
         fake_extra_bits = copy->bits;
         fake_aprs_via = copy->aprs_via;
+        sat_erased = (copy->sat_elevation == 0) || (copy->sat_elevation > EXTRA_OPTIONS_SAT_ELEVATION_MAX + 1);
+        fake_sat_elevation = sat_erased ? 20 : (uint8_t)(copy->sat_elevation - 1);
         fake_extra_saves++;
     }
 }

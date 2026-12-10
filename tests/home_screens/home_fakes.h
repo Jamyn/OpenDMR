@@ -93,6 +93,10 @@ extern void *entered_arg;
 extern bool dual_watch_on;
 extern int dual_watch_shows;
 extern uint32_t dmr_tx_id;
+extern uint16_t p25_tg_set; // p25_radio_set_target()'s talk group
+extern volatile uint8_t ssb_tx_enabled; // ssb_tx.h: the radio options' SSB TX
+extern bool clock_set;      // datetime_format_local_time(): the time known
+extern int battery_level;   // battery_percent()
 extern uint8_t ysf_dgid_set;
 extern uint8_t m17_can_set;
 extern bool monitor_on;

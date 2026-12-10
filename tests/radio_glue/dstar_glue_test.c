@@ -623,8 +623,42 @@ static void loopback(void)
     check("as encoded", same);
 }
 
+// #485 read_parts: the recording into samples() a few at a time as afrx.c reads it (8 - 32 samples, poll() after each)
+static void feed_parts(void)
+{
+    static const int sizes[] = {8, 8, 16, 24, 8, 32, 16};
+
+    channel_render();
+    for (int i = 0, k = 0; i < audio_n; k++) {
+        int n = (audio_n - i < sizes[k % 7]) ? (audio_n - i) : sizes[k % 7];
+
+        glue_feed(audio + i, n);
+        i += n;
+    }
+    audio_n = 0;
+}
+// The call of ds_rx_call fed in parts: the same header and message, ended, every voice frame decoded in order
+static void rx_parts(void)
+{
+    dstar_call_t c;
+
+    dstar_radio_start();
+    channel_quiet(1600);
+    air_header("VE3DST", "ID51", "CQCQCQ", true, true);
+    air_voice(0, 30, "hello from VE3DST");
+    feed_parts();
+    check("in parts: in the call, its header and message",
+          call_now(&c) && c.header && (strcmp(c.my1, "VE3DST") == 0) && (strcmp(c.msg, "hello from VE3DST") == 0));
+    air_end();
+    feed_parts();
+    glue_gone(40);
+    check("in parts: the end pattern ended it", !call_now(&c));
+    check_voice("in parts", 0, 30, 0);
+}
+
 const scenario_t dstar_scenarios[] = {
     {"ds_rx_call", rx_call},
+    {"ds_rx_parts", rx_parts},
     {"ds_rx_late", rx_late},
     {"ds_rx_bad_header", rx_bad_header},
     {"ds_rx_timeout", rx_timeout},

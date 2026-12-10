@@ -1517,8 +1517,39 @@ static void loopback(void)
     check_int("6 LDUs", sent_imbe_n, 54);
 }
 
+// #485 read_parts: the recording into samples() a few at a time as afrx.c reads it (8 - 32 samples, poll() after each)
+static void feed_parts(void)
+{
+    static const int sizes[] = {8, 8, 16, 24, 8, 32, 16};
+
+    channel_render();
+    for (int i = 0, k = 0; i < audio_n; k++) {
+        int n = (audio_n - i < sizes[k % 7]) ? (audio_n - i) : sizes[k % 7];
+
+        glue_feed(audio + i, n);
+        i += n;
+    }
+    audio_n = 0;
+}
+// The group call of p25_rx_call fed in parts: the same call shown and ended, every IMBE frame decoded in order
+static void rx_parts(void)
+{
+    p25_call_t c;
+
+    start();
+    air_call(NAC, 100, 1234, P25_ALGID_CLEAR, 4, false);
+    feed_parts();
+    check("in parts: in the call, talk group 100 from 1234", call_now(&c) && (c.tgid == 100) && (c.src == 1234));
+    air_tdu(NAC);
+    feed_parts();
+    glue_gone(60);
+    check("in parts: the TDU ended it", !call_now(&c));
+    check_voice("in parts", 0, 36);
+}
+
 const scenario_t p25_scenarios[] = {
     {"p25_rx_call", rx_call},
+    {"p25_rx_parts", rx_parts},
     {"p25_rx_late", rx_late},
     {"p25_rx_frames_early", rx_frames_early},
     {"p25_rx_timeout", rx_timeout},

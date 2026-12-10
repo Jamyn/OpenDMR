@@ -2,7 +2,8 @@
 // independent orbit model in tests/position): the keps as the CPS writes them in the flash, Ottawa from the settings.
 // What it needs first; the list of the passes in time order; the passes kept from one visit to the next and the track
 // worked out once a pass (#104); a pass: its Doppler corrected channel, the kinds of frequencies, the PTT (voice, or an
-// APRS beacon through the satellite, #55), the squelch; the passes of a satellite.
+// APRS beacon through the satellite, #55), the squelch; the passes of a satellite; the list's # filter by maximum
+// elevation and the pass's signal view (#438).
 #include <stdlib.h>
 
 #include "harness.h"
@@ -11,10 +12,12 @@
 #include "settings_fakes.h"
 
 #include "datetime.h"
+#include "extra_options.h"
 #include "lock_screen.h"
 #include "satellite.h"
 #include "satellite_screen.h"
 #include "settings.h"
+#include "theme.h"
 #include "widgets.h"
 
 #define KEPS_AT   0xF0000u    // in the stub flash, past the codeplug
@@ -556,6 +559,233 @@ static void sat_ptt_locked(void)
                                                    (ui_unit_notice_says() == TEXT_PTT));
 }
 
+// The passes above threshold degrees at their maximum, in time order (entries() filtered here)
+static int entries_above(entry_t *out, int threshold)
+{
+    entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
+    int n = entries(all);
+    int m = 0;
+
+    for (int i = 0; i < n; i++) {
+        if (satellite_max_elevation(all[i].sat, all[i].pass) > threshold) {
+            out[m++] = all[i];
+        }
+    }
+    return m;
+}
+
+// The list's first screen is the passes e[0 .. m - 1], by satellite and start
+static bool rows_are(const entry_t *e, int m)
+{
+    char at[16];
+
+    for (int row = 0; (row < LIST_VIEW_ROWS2) && (row < m); row++) {
+        hhmm(satellite_pass(e[row].sat, e[row].pass)->aos, at, sizeof(at));
+        if (!in_row(row, satellite_name(e[row].sat)) || !in_row(row, at)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The maxima satellite.c has not worked out yet
+static int maxima_unknown(void)
+{
+    int n = 0;
+
+    for (int s = 0; s < satellite_count(); s++) {
+        for (int p = 0; p < satellite_pass_count(s); p++) {
+            n += (satellite_pass(s, p)->max_elevation < 0);
+        }
+    }
+    return n;
+}
+
+// #438: # lists only the passes whose maximum is above the threshold (Sat filter elevation, 20 degrees at first), the
+// threshold in the title; "Predicting" while the maxima are worked out, the keys still taken; # again: every pass; the
+// filter kept from a pass back to the list, off at the next visit
+static void sat_filter(void)
+{
+    entry_t all[SATELLITE_MAX * SATELLITE_PASSES];
+    entry_t e[SATELLITE_MAX * SATELLITE_PASSES];
+    char want[48];
+
+    ready();
+    open_screen();
+    predict();
+    int n = entries(all);
+    screen();
+    snprintf(want, sizeof(want), "1/%d", n);
+    check("the filter off at first: every pass", screen_has(want));
+    // the rows drawn have their maxima; more than satellite_screen.c FILTER_BUDGET (2) left: not all in one turn
+    check("maxima not worked out yet", maxima_unknown() > 2);
+
+    tap(UI_KEY_HASH);
+    screen();
+    check("#: predicting while the maxima are worked out", screen_has(text(TEXT_PREDICTING)));
+    tap(UI_KEY_GREEN);
+    check("GREEN then: nothing opened", tuned() == UI_CHANNEL_UNDER);
+    tap(UI_KEY_HASH);
+    screen();
+    check("# again then: the filter off, every pass at once", screen_has(want) && rows_are(all, n));
+    tap(UI_KEY_HASH);
+    check("# once more: worked out within its timers", predict() >= 0);
+
+    int m = entries_above(e, 20);
+    check("passes above 20 degrees and passes under", (m > 0) && (m < n));
+    snprintf(want, sizeof(want), ">20\xC2\xB0   1/%d", m);
+    check("the threshold and the passes above it in the title", screen_has(want));
+    check("the passes above it in time order", rows_are(e, m));
+    if (m > 1) {
+        tap(UI_KEY_DOWN);
+        tap(UI_KEY_GREEN);
+        screen();
+        check("GREEN: the second pass above it opened", screen_has(satellite_name(e[1].sat)) &&
+                                                        (tuned() != UI_CHANNEL_UNDER));
+        tap(UI_KEY_RED);
+        screen();
+        snprintf(want, sizeof(want), ">20\xC2\xB0   2/%d", m);
+        check("RED: back on the filtered list, the same pass selected", screen_has(want));
+    }
+    tap(UI_KEY_HASH);
+    screen();
+    snprintf(want, sizeof(want), "1/%d", n);
+    check("#: every pass again, the first selected", screen_has(want) && rows_are(all, n));
+
+    // the threshold a pass's own maximum: that pass not listed (above it, not at it)
+    int at = -1;
+    for (int i = 0; (i < n) && (at < 0); i++) {
+        int max = satellite_max_elevation(all[i].sat, all[i].pass);
+        at = ((max > 0) && (max < EXTRA_OPTIONS_SAT_ELEVATION_MAX)) ? max : -1;
+    }
+    check("a pass with its maximum between 1 and 88 degrees", at >= 0);
+    if (at >= 0) {
+        fake_sat_elevation = (uint8_t)at;
+        m = entries_above(e, at);
+        tap(UI_KEY_HASH);
+        screen();
+        snprintf(want, sizeof(want), ">%d\xC2\xB0   1/%d", at, m);
+        check("a pass at the threshold itself: left out", screen_has(want) && rows_are(e, m));
+        tap(UI_KEY_HASH);
+    }
+    fake_sat_elevation = EXTRA_OPTIONS_SAT_ELEVATION_MAX;
+    m = entries_above(e, EXTRA_OPTIONS_SAT_ELEVATION_MAX);
+    tap(UI_KEY_HASH);
+    screen();
+    snprintf(want, sizeof(want), ">89\xC2\xB0   %d/%d", (m > 0) ? 1 : 0, m);
+    check("89 degrees, the highest: only a pass overhead", screen_has(want));
+    if (m == 0) {
+        check("none: the list empty", screen_has(text(TEXT_LIST_EMPTY)));
+        tap(UI_KEY_GREEN);
+        screen();
+        check("GREEN on the empty list: nothing opened", screen_has(text(TEXT_LIST_EMPTY)) && screen_has(want));
+    }
+    fake_sat_elevation = 0;
+    tap(UI_KEY_HASH);
+    tap(UI_KEY_HASH);
+    screen();
+    m = entries_above(e, 0);
+    snprintf(want, sizeof(want), ">0\xC2\xB0   1/%d", m);
+    check("0 degrees: every pass above the horizon", screen_has(want));
+    tap(UI_KEY_RED);
+    check("RED: left", !on_screen());
+
+    open_screen();
+    screen();
+    snprintf(want, sizeof(want), "1/%d", n);
+    bool threshold_shown = false;
+    for (int i = 0; i < shown_count; i++) {
+        threshold_shown = threshold_shown || (shown[i].text[0] == '>');
+    }
+    check("the next visit: the filter off", screen_has(want) && !threshold_shown);
+    tap(UI_KEY_RED);
+}
+
+// The S meter's reading in the signal view ("S7" at the left margin, s_meter_draw()); NULL: none
+static const shown_t *s_reading(void)
+{
+    for (int i = 0; i < shown_count; i++) {
+        const char *t = shown[i].text;
+
+        if ((shown[i].x == WIDGET_MARGIN) && (t[0] == 'S') && (t[1] >= '0') && (t[1] <= '9') && (t[2] == '\0')) {
+            return &shown[i];
+        }
+    }
+    return NULL;
+}
+
+// The frequency cards' TX labels drawn
+static int tx_cards(void)
+{
+    int n = 0;
+
+    for (int i = 0; i < shown_count; i++) {
+        n += (strcmp(shown[i].text, text(TEXT_UI_TX)) == 0);
+    }
+    return n;
+}
+
+static bool no_reading(void) { return screen_has("-- dBm") && !s_reading(); }
+
+// #438: DOWN on a pass: the signal view, the downlink's dBm and S meter only while the radio receives on the
+// satellite's channel (on its frequency, not transmitting, a signal), the reading in the receive colour with the
+// squelch open; no TX card without an uplink; DOWN again the plot; a pass opens on the plot
+static void sat_signal_view(void)
+{
+    theme_set(theme_id(0)); // the colours: all 0 without a theme
+    ready();
+    open_screen();
+    predict();
+    open_pass_of(0); // ISS, voice
+    screen();
+    check("a pass: the plot, no dBm", !screen_has("-- dBm") && !screen_has("-80 dBm") && (tx_cards() == 1));
+    tap(UI_KEY_DOWN);
+    screen();
+    check("DOWN: the signal view, the radio elsewhere: no reading", no_reading());
+    check_int("the uplink's card", tx_cards(), 1);
+    fake_sat_rx_frequency = tuned()->rx_freq;
+    fake_sat_signal = 0;
+    screen();
+    check("on the downlink, no signal: no reading", no_reading());
+    fake_sat_signal = 40;
+    screen();
+    const shown_t *r = s_reading();
+    check("a signal on the downlink: its dBm", screen_has("-80 dBm"));
+    check_str("and the S meter", r ? r->text : "", "S7");
+    check("the squelch closed: the reading in the text colour", r && (r->colour == theme_colour(THEME_COLOUR_TEXT)));
+    fake_sat_receiving = true;
+    screen();
+    r = s_reading();
+    check("the squelch open: in the receive colour, not the text one",
+          r && (r->colour == theme_colour(THEME_COLOUR_RX)) &&
+              (theme_colour(THEME_COLOUR_RX) != theme_colour(THEME_COLOUR_TEXT)));
+    fake_sat_transmitting = true;
+    screen();
+    check("transmitting: no reading", no_reading());
+    fake_sat_transmitting = false;
+    fake_sat_rx_frequency = tuned()->rx_freq + 1;
+    screen();
+    check("the radio 10 Hz off the channel: no reading", no_reading());
+    fake_sat_rx_frequency = tuned()->rx_freq;
+    screen();
+    check("on it again: the reading", screen_has("-80 dBm") && s_reading());
+
+    tap(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
+    screen();
+    check("CW Rx, no uplink: no TX card in the signal view", screen_has(text(TEXT_CW_RX)) && (tx_cards() == 0));
+    tap(UI_KEY_DOWN);
+    screen();
+    check("DOWN: the plot again, no dBm", !screen_has("-- dBm") && !screen_has("-80 dBm"));
+    check_int("the plot: its TX card still drawn", tx_cards(), 1);
+    tap(UI_KEY_DOWN);
+    tap(UI_KEY_RED);
+    tap(UI_KEY_GREEN);
+    screen();
+    check("a pass opened again: the plot", !screen_has("-- dBm") && !screen_has("-80 dBm"));
+    hold(UI_KEY_RED);
+}
+
 const scenario_t satellite_screen_scenarios[] = {
     {"sat_not_ready", sat_not_ready},
     {"sat_kept", sat_kept},
@@ -564,6 +794,8 @@ const scenario_t satellite_screen_scenarios[] = {
     {"sat_pass_no_tone", sat_pass_no_tone},
     {"sat_in_pass", sat_in_pass},
     {"sat_passes", sat_passes},
+    {"sat_filter", sat_filter},
+    {"sat_signal_view", sat_signal_view},
     {"sat_ptt_locked", sat_ptt_locked},
     {NULL, NULL},
 };

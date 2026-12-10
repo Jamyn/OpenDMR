@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from testlib.cc import CProgram
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fault, fixed, plain, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,7 +48,6 @@ SCENARIOS = (
     'channel_up_down',
     'channel_zone',
     'channel_zone_last_past_end',
-    'channel_modes',
     'channel_for_now',
     'channel_vfo_toggle',
     'channel_menus',
@@ -83,10 +82,23 @@ SCENARIOS = (
     'vfo_tone_scan_wrap',
     'vfo_api',
     'vfo_monitor',
+    'channel_tx_contact',
+    'channel_tx_contact_outside',
+    'channel_p25_hold',
+    'vfo_p25_hold',
+    'top_bar',
+    'channel_squelch_range',
 )
 
 
 FAULTS = (
+    fault('vfo_ssb_rx_only', "vfo_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
+                             "#481 (codeplug.h:81-86) whatever the SSB TX option: with it off (every start) a USB VFO "
+                             "shows its power, not Rx Only, though the PTT does nothing",
+          'USB VFO, SSB TX off: Rx Only, not its power'),
+    fault('channel_modes', "channel_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
+                           "#481 whatever the menu's SSB TX: with it off (every start) a USB channel shows its power, "
+                           "not Rx Only", 'USB: 3K, receive only'),
     fault('channel_sorted_return', "Dist sort: channel_screen.c load() keeps the position in the sorted zone as the "
                                    "zone's last used channel, select_zone() reads it as a position in the codeplug's "
                                    "order: another zone and back, or the sort turned off, lands on another channel",
@@ -98,14 +110,8 @@ FAULTS = (
     fault('vfo_scan_frames', "audit C-05: vfo_screen.c scan_kind() the same for the VFO",
           'M17 VFO: paused on a frame heard', 'YSF VFO: paused on a frame heard',
           'D-STAR VFO: paused on a frame heard'),
-    fault('channel_scan_stop_again', "channel_screen.c scan_begin() for SCAN_KEY_AGAIN (#382): a Stop mode scan "
-                                     "stopped on a call starts again on that channel, finds the same call and stops "
-                                     "there again: UP / DOWN and the knob cannot move on while the call lasts",
-          'UP with the call still on: off the channel it stopped on',
-          'the knob with the call still on: off the channel it stopped on'),
-    fault('vfo_scan_stop_again', "vfo_screen.c scan_begin() the same for the VFO",
-          'UP with the call still on: off the frequency it stopped on',
-          'the knob with the call still on: off the frequency it stopped on'),
+    fixed('channel_scan_stop_again'),  # #444
+    fixed('vfo_scan_stop_again'),  # #444
     fault('vfo_back_deletes_digit', 'manual 4: the back key deletes one digit of a frequency being typed (its soft key '
                                     'says Delete); digit_entry.c ends the whole entry on its release',
           'the back key deleted one digit: still typing', 'the menu key sets the three left: 435.00000'),

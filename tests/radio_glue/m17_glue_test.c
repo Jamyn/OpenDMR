@@ -643,8 +643,41 @@ static void loopback(void)
     check("as encoded", same);
 }
 
+// #485 read_parts: the recording into samples() a few at a time as afrx.c reads it (8 - 32 samples, poll() after each)
+static void feed_parts(void)
+{
+    static const int sizes[] = {8, 8, 16, 24, 8, 32, 16};
+
+    channel_render();
+    for (int i = 0, k = 0; i < audio_n; k++) {
+        int n = (audio_n - i < sizes[k % 7]) ? (audio_n - i) : sizes[k % 7];
+
+        glue_feed(audio + i, n);
+        i += n;
+    }
+    audio_n = 0;
+}
+// The call of m17_rx_call fed in parts: the same call shown and ended, every Codec 2 frame decoded in order
+static void rx_parts(void)
+{
+    m17_call_t c;
+
+    m17_radio_start();
+    channel_quiet(1600);
+    air_lsf(NULL, "VE3ABC", true, true);
+    air_streams(0, 10, false);
+    feed_parts();
+    check("in parts: in the call, the caller from the LSF", call_now(&c) && (strcmp(c.src, "VE3ABC") == 0));
+    air_streams(10, 2, true);
+    feed_parts();
+    glue_gone(50);
+    check("in parts: the last frame ended it", !call_now(&c));
+    check_c2("in parts", 0, 24);
+}
+
 const scenario_t m17_scenarios[] = {
     {"m17_rx_call", rx_call},
+    {"m17_rx_parts", rx_parts},
     {"m17_rx_eot", rx_eot},
     {"m17_rx_timeout", rx_timeout},
     {"m17_rx_late_lich", rx_late_lich},

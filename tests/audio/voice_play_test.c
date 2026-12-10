@@ -14,7 +14,7 @@
 #include "scenario.h"
 
 #define PATH_SETTLE 10 // ms, voice_play.c header: silence after the path switched, before the amplifier
-#define AMP_START   75 // ms, the amplifier on before the sound (DELAYED_BEEP_DURATION_MS)
+#define AMP_START   10 // ms, the amplifier on before the sound (#485: it plays at once, was 75)
 #define AMP_STOP    20 // ms, the amplifier off before the path switches back
 #define FIFO_BLOCKS 4  // the modem's prompt FIFO: 4 blocks (8 ms)
 #define FRAMES      8
@@ -738,6 +738,177 @@ static void vp_tail(void)
     check(line, (played >= 0) && (amp_off >= played + 2));
 }
 
+/* ---- the receive AGC (#448) ---- */
+
+// #448: the voice's peak made 2000 times the setting's factor (1, 2, 4, 8, 16), at most 32 times as loud, a block the
+// gain would take past 30000 played at most at 30000 at once; quiet blocks (a kerchunk, 200 or less) leave the gain as
+// it was; the gain back to its default at each call; none with the setting 0 or on a voice without it (SSB)
+static int agc_amplitude;
+static int32_t agc_tapped_peak;
+static void agc_tap(const int16_t *x, int n)
+{
+    for (int i = 0; i < n; i++) {
+        int32_t m = (x[i] < 0) ? -(int32_t)x[i] : x[i];
+        agc_tapped_peak = (m > agc_tapped_peak) ? m : agc_tapped_peak;
+    }
+}
+
+// a frame every 20 ms: a square wave, its peak the amplitude in every block of 16
+static void feed_agc(void)
+{
+    if ((now % 20) != 0) {
+        return;
+    }
+    int16_t *f = voice_play_frame();
+    if (f) {
+        for (int i = 0; i < VOICE_PLAY_SAMPLES; i++) {
+            f[i] = (int16_t)(((i / 8) % 2) ? -agc_amplitude : agc_amplitude);
+        }
+        voice_play_put();
+    }
+}
+
+// the loudest sample written from sample from on
+static int peak_from(int from)
+{
+    int p = 0;
+    for (int i = from; i < out_n; i++) {
+        int a = (out[i] < 0) ? -out[i] : out[i];
+        p = (a > p) ? a : p;
+    }
+    return p;
+}
+
+// A call begun (voice_play_start(), the setting, the header), its voice at the amplitude for ms
+static void agc_call_begin(bool on, uint8_t setting, int amplitude, int ms)
+{
+    voice_play_cfg_t c = cfg;
+    c.agc = on;
+    c.tap = agc_tap;
+    settings.dmr_rx_agc = setting;
+    agc_amplitude = amplitude;
+    agc_tapped_peak = 0;
+    out_n = 0;
+    voice_play_start(&c);
+    voice_play_prepare();
+    on_tick = feed_agc;
+    run(ms);
+}
+
+static void agc_call_end(void)
+{
+    on_tick = NULL;
+    voice_play_end();
+    run(200);
+}
+
+static void vp_agc_levels(void)
+{
+    static const struct {
+        const char *what;
+        bool on;
+        uint8_t setting;
+        int amplitude, want;
+    } cases[] = {
+        {"a voice without the AGC (SSB's): as decoded", false, 3, 500, 500},
+        {"Rx AGC off (0): as decoded", true, 0, 500, 500},
+        {"Rx AGC 1: a quiet voice raised to 2000", true, 1, 500, 2000},
+        {"Rx AGC 1: a loud voice lowered to 2000", true, 1, 8000, 2000},
+        {"Rx AGC 2: 2000 times 2", true, 2, 500, 4000},
+        {"Rx AGC 3: 2000 times 4", true, 3, 500, 8000},
+        {"Rx AGC 4: at most 32 times as loud", true, 4, 250, 250 * 32},
+        {"Rx AGC 5: held at 30000 (2000 times 16 would be 32000)", true, 5, 2000, 30000},
+    };
+    for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+        char line[160];
+        agc_call_begin(cases[k].on, cases[k].setting, cases[k].amplitude, 1500);
+        int from = out_n;
+        run(300);
+        int got = peak_from(from);
+        int want = cases[k].want;
+        snprintf(line, sizeof(line), "%s: peak %d in, %d out", cases[k].what, cases[k].amplitude, got);
+        check(line, (got <= want) ? (got >= want - (want / 20)) : ((want < 30000) && (got <= want + (want / 20))));
+        snprintf(line, sizeof(line), "%s: the tap given the voice as decoded (peak %d)", cases[k].what,
+                 (int)agc_tapped_peak);
+        check(line, agc_tapped_peak == cases[k].amplitude);
+        agc_call_end();
+    }
+}
+
+// A loud block after a quiet voice: at most 30000 from its first block on, then the gain follows the loud talker
+static void vp_agc_attack(void)
+{
+    agc_call_begin(true, 1, 500, 1500);
+    int from = out_n;
+    agc_amplitude = 16000; // the gain of 4 would take it to 64000
+    run(100);
+    int at = from;
+    while ((at < out_n) && (out[at] <= 3000) && (out[at] >= -3000)) {
+        at++;
+    }
+    char line[120];
+    snprintf(line, sizeof(line), "a loud block after a quiet voice: at most 30000 at once (peak %d)", peak_from(from));
+    check(line, (at < out_n) && (peak_from(from) <= 30000));
+    int first = (at / 16) * 16;
+    int p = 0;
+    for (int i = first; (i < first + 16) && (i < out_n); i++) {
+        int a = (out[i] < 0) ? -out[i] : out[i];
+        p = (a > p) ? a : p;
+    }
+    snprintf(line, sizeof(line), "its first block held at 30000, not lower (peak %d)", p);
+    check(line, (p >= 29000) && (p <= 30000));
+    run(900);
+    from = out_n;
+    run(300);
+    snprintf(line, sizeof(line), "the loud talker 1 s on: at 2000 (peak %d)", peak_from(from));
+    check(line, (peak_from(from) >= 1900) && (peak_from(from) <= 2100));
+    agc_call_end();
+}
+
+// A kerchunk's quiet blocks (peak 200 or less) leave the gain of the voice before them
+static void vp_agc_kerchunk(void)
+{
+    agc_call_begin(true, 1, 500, 1500);
+    agc_amplitude = 100;
+    run(1000);
+    int from = out_n;
+    run(300);
+    char line[120];
+    snprintf(line, sizeof(line), "quiet blocks after a peak of 500: its gain of 4 kept (peak %d)", peak_from(from));
+    check(line, (peak_from(from) >= 380) && (peak_from(from) <= 420));
+    agc_call_end();
+}
+
+// Each call starts at the default gain, not the last call's
+static void vp_agc_reset(void)
+{
+    agc_call_begin(true, 1, 8000, 1500);
+    int from = out_n;
+    run(300);
+    check("the first call lowered to 2000", (peak_from(from) >= 1900) && (peak_from(from) <= 2100));
+    on_tick = NULL;
+    voice_play_end();
+    run(200);
+    out_n = 0;
+    agc_amplitude = 500;
+    voice_play_prepare();
+    on_tick = feed_agc;
+    run(300);
+    int at = 0;
+    while ((at < out_n) && (out[at] == 0)) {
+        at++;
+    }
+    int p = 0;
+    for (int i = at; (i < at + 16) && (i < out_n); i++) {
+        int a = (out[i] < 0) ? -out[i] : out[i];
+        p = (a > p) ? a : p;
+    }
+    char line[120];
+    snprintf(line, sizeof(line), "the next call's first block at the default gain (peak %d; the last call's gain: 125)", p);
+    check(line, (at < out_n) && (p == 500));
+    agc_call_end();
+}
+
 static const scenario_t scenarios[] = {
     {"vp_call", vp_call},
     {"vp_threshold", vp_threshold},
@@ -750,6 +921,10 @@ static const scenario_t scenarios[] = {
     {"vp_fifo_full", vp_fifo_full},
     {"vp_held", vp_held},
     {"vp_tail", vp_tail},
+    {"vp_agc_levels", vp_agc_levels},
+    {"vp_agc_attack", vp_agc_attack},
+    {"vp_agc_kerchunk", vp_agc_kerchunk},
+    {"vp_agc_reset", vp_agc_reset},
     {NULL, NULL},
 };
 

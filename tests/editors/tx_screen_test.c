@@ -267,25 +267,42 @@ static void tx_timeout(void)
     check("latched: closed by itself 3 s on", !on_tx());
 }
 
-// The timeout warning: a beep each 5 s of the last tx_timeout_beep_x5_secs x 5 s
-static void tx_timeout_beeps(void)
+// The seconds before a 30 s timeout at which the warning beep (SOUND_TOT_WARN) plays, with Timeout beep at beep
+static void timeout_beeps_heard(uint8_t beep, char *heard, size_t size)
 {
-    settings.tx_timeout_beep_x5_secs = 2; // the last 10 s
-    codeplug_channel_t ch = fm(2);        // 30 s
+    settings.tx_timeout_beep_x5_secs = beep;
+    codeplug_channel_t ch = fm(2); // 30 s
     open_tx(&ch);
     key_up();
-    char heard[64] = "";
+    heard[0] = '\0';
     while (on_tx() && ui_unit_timer_running() && ((int32_t)(ui_unit_timer_due() - (t0 + 29900)) <= 0)) {
         fake_advance_ms(ui_unit_timer_due() - fake_now_ms());
         fake_sound = NULL;
         timer();
-        if (fake_sound == SOUND_KEY) {
+        if (fake_sound == SOUND_TOT_WARN) {
             char t[16];
             snprintf(t, sizeof(t), "%lu ", (unsigned long)((t0 + 30000 - fake_now_ms() + 500) / 1000));
-            strncat(heard, t, sizeof(heard) - strlen(heard) - 1);
+            strncat(heard, t, size - strlen(heard) - 1);
         }
     }
-    check_str("beeps 10 and 5 s before the timeout", heard, "10 5 ");
+    elapse_to(30100);
+    release(UI_KEY_PTT);
+}
+
+// #470: Timeout beep on: one beep a second in the last 5 s of the timeout, its own sound; off: none. A value stored
+// by the older 5 s steps (1 .. 4) counts as on
+static void tx_timeout_beeps(void)
+{
+    char heard[64];
+
+    timeout_beeps_heard(2, heard, sizeof(heard));
+    check_str("on: a beep each of the last 5 s before the timeout", heard, "5 4 3 2 1 ");
+    timeout_beeps_heard(0, heard, sizeof(heard));
+    check_str("off: no beep", heard, "");
+    timeout_beeps_heard(4, heard, sizeof(heard));
+    check_str("an older 20 s value: the same 5 beeps", heard, "5 4 3 2 1 ");
+    timeout_beeps_heard(1, heard, sizeof(heard));
+    check_str("an older 5 s value: the same 5 beeps", heard, "5 4 3 2 1 ");
 }
 
 // DMR: the start beep first (the options), keyed once it has played; the timeslot and colour code shown

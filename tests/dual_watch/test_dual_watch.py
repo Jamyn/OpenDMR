@@ -14,7 +14,7 @@ DUAL_WATCH = CProgram('dual_watch_screen', sources=('tests/dual_watch/dual_watch
 
 
 SCENARIOS = ('alternate', 'checking', 'hold', 'ptt_path', 'tx_id', 'on_off', 'keys', 'vfo_and_squelch', 'panels',
-             'p25_paths')
+             'p25_paths', 'name_redraw', 'path_zones')
 FAULTS = (
     fault('frame_paths', "audit C-05: dual_watch.c signal_seen() knows FM, DMR and P25 only: an NXDN, M17, YSF or "
           "D-STAR path is read by the FM carrier, never set there, so a call on it is not checked (the dual watch "
@@ -25,12 +25,7 @@ FAULTS = (
           "only when ui_under() is true; from the VFO, vfo_screen_leave() replaces the home screen, whose enter() shows "
           "the dual watch again and reloads kept[] from the codeplug, so the squelch changed there is lost",
           'UP to A from the VFO: the home screen given its squelch back', 'UP to A from the VFO: listened to with it'),
-    fault('autolock', "#458: dual_watch.c handle() takes every data event as its own (the paths read again), so the "
-          "auto lock idle.c posts (UI_DATA_AUTOLOCK) never reaches the home screen under the dual watch: no lock",
-          'the auto lock: given to the home screen under the dual watch',
-          'auto lock with other changes: only the auto lock given down',
-          'the auto lock, lock PIN: not redrawn here',
-          'the auto lock, lock PIN: the watch not started again under the lock page'),
+    fixed('autolock'),  # #461
 )
 
 

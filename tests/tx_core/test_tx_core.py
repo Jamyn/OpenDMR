@@ -1,7 +1,7 @@
 """The radio task's transmit side (src/services/radio_tx.c) and VOX (src/services/radio_vox.c, vox.c) through the real
 task, state machine, transmit check and receive side: the power levels, FM key-up / key-down order, the FM tones,
-MDC1200 and the tail, the DMR / P25 / NXDN / M17 / YSF backends, the refusals, the beacon and data burst, the VOX's
-keying, hang and holds. The chips and the other radio parts are fakes in tests/tx_core/radio_tx_test.c. The GPIO
+MDC1200 and the tail, the DMR / P25 / NXDN / M17 / YSF backends, SSB transmit and the cable's SSB test (#481), the
+DMR table after SSB (#484), YSF's GPS (#483), the refusals, the beacon and data burst, the VOX's keying, hang and holds. The chips and the other radio parts are fakes in tests/tx_core/radio_tx_test.c. The GPIO
 writes that switch the PA (src/hal/gpio.c), interrupted."""
 import pytest
 
@@ -22,12 +22,23 @@ RADIO_TX = CProgram(
 )
 
 SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',
-             'vox_keying', 'vox_off', 'vox_holds', 'vox_release_ptt_held')
+             'vox_keying', 'vox_off', 'vox_holds', 'vox_release_ptt_held', 'ssb_tx', 'ssb_tx_cpu', 'ssb_test',
+             'ssb_to_digital', 'ysf_gps')
 BUGS = (
     fixed('vox_release_refused'),
     fault('vox_late_start', "radio_vox.c vox_setup(): vox_next_ms (0 at start) is not set when the VOX goes on, so "
           "after 24.86 days of uptime (now - vox_next_ms >= 2^31) no sample is ever taken (audit C-08)",
           'not keyed when first on after 24.86 days of uptime'),
+    fault('vox_ssb_off', "codeplug.h codeplug_mode_can_transmit() (#481): USB / LSB can transmit whatever the menu's "
+          "SSB TX, so with it off (every start) the VOX goes on and keys on a USB / LSB channel; radio_tx.c then "
+          "sends nothing", 'USB, SSB TX off: the VOX off, not keyed',
+          'LSB, SSB TX off: the VOX off, not keyed'),
+    fault('ssb_test_dmr', "radio_tx.c radio_ssb_test() (#481): only rs.is_transmitting is checked, so the cable's SSB "
+          "test (ssb tone / env / wave / fm, docs/cli.md: while transmitting FM) starts during a DMR transmission: the "
+          "FD6818's baseband, the FM TX RAM and the SSB interrupt on the PA while the DMR engine sends; ssb off then "
+          "puts the mic on the FD6818 for the rest of the DMR transmission",
+          'a DMR transmission: the SSB test not refused', 'a DMR transmission: the FD6818 set up for SSB',
+          'a DMR transmission, the SSB test off: the mic left to the modem'),
 )
 
 

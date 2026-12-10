@@ -721,8 +721,41 @@ static void loopback(void)
     check_playback("loopback", fake_decoded_n);
 }
 
+// #485 read_parts: the recording into samples() a few at a time as afrx.c reads it (8 - 32 samples, poll() after each)
+static void feed_parts(void)
+{
+    static const int sizes[] = {8, 8, 16, 24, 8, 32, 16};
+
+    channel_render();
+    for (int i = 0, k = 0; i < audio_n; k++) {
+        int n = (audio_n - i < sizes[k % 7]) ? (audio_n - i) : sizes[k % 7];
+
+        glue_feed(audio + i, n);
+        i += n;
+    }
+    audio_n = 0;
+}
+// The group call of nx_rx_group_call fed in parts: the same call shown and ended, every voice frame decoded in order
+static void rx_parts(void)
+{
+    nxdn_call_t c;
+
+    start(5);
+    channel_quiet(1600);
+    air_begin(1234, 100, 5, NXDN_CALL_GROUP, true);
+    air_voice(8);
+    feed_parts();
+    check("in parts: in the call, 1234 to the group 100", call_now(&c) && (c.src == 1234) && (c.dst == 100));
+    air_end();
+    channel_quiet(800);
+    feed_parts();
+    check("in parts: the TX_REL ended it", !call_now(&c));
+    check_voice("in parts", 0, 32);
+}
+
 const scenario_t nxdn_scenarios[] = {
     {"nx_rx_group_call", rx_group_call},
+    {"nx_rx_parts", rx_parts},
     {"nx_rx_encrypted", rx_encrypted},
     {"nx_rx_timeout", rx_timeout},
     {"nx_rx_individual_ours", rx_individual_ours},

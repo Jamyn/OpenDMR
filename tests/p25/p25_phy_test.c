@@ -1411,6 +1411,216 @@ static void afrec_late_early(void)
     afrec_stop();
 }
 
+/* #485 read_parts (afrec_start(bw, true)): the half being written read as it comes, at least 8 samples at a time, those
+   written 2 ms before (p25_phy.h); none of it before the second change of FM_ADDR_SW (its time unknown till then) */
+static int parts_reads, parts_n_min, parts_before_two, parts_half_ends;
+static int64_t parts_age_min, parts_age_max; // the newest sample of each read in parts: how long since it was written
+
+static void afrec_parts_reset(void)
+{
+    afrec_reset_reader();
+    parts_reads = parts_before_two = parts_half_ends = 0;
+    parts_n_min = 256;
+    parts_age_min = INT64_MAX;
+    parts_age_max = 0;
+}
+
+// one read as afrec_poll(), the reads in parts measured
+static int afrec_parts_poll(void)
+{
+    int16_t out[256];
+    bool half_end = true;
+    int n = afrec_read(out, &half_end);
+
+    if ((n > 0) && !half_end) {
+        parts_reads++;
+        parts_before_two += parts_half_ends < 2;
+        parts_n_min = (n < parts_n_min) ? n : parts_n_min;
+        for (uint64_t k = now_us / 125; k + 600 > now_us / 125; k--) { // the newest sample's place in the AF input
+            if ((af_sample(k) == out[n - 1]) && ((n < 2) || (af_sample(k - 1) == out[n - 2]))) {
+                int64_t age = (int64_t)now_us - (int64_t)((k + 1) * 125);
+                parts_age_min = (age < parts_age_min) ? age : parts_age_min;
+                parts_age_max = (age > parts_age_max) ? age : parts_age_max;
+                break;
+            }
+        }
+    }
+    parts_half_ends += (n > 0) && half_end;
+    if ((n == 0) && half_end) {
+        half_ends_bad++;
+    }
+    if (first_half_end < 0) {
+        if (half_end) {
+            first_half_end = 0;
+        }
+        return half_end ? -1 : n;
+    }
+    if (got_n + n <= (int)(sizeof(got) / sizeof(got[0]))) {
+        memcpy(&got[got_n], out, (size_t)n * sizeof(out[0]));
+        got_n += n;
+    }
+    if (half_end && (got_n % 256)) {
+        half_ends_bad++;
+    }
+    return half_end ? -1 : n;
+}
+
+// Polled every 1 ms (afrx.c with read_parts): every sample of the AF input in order, whole halves with their ends told,
+// each half in some 30 reads of 8 or more, never a sample written less than 2 ms before, each read up to those
+static void afrec_parts(void)
+{
+    int gaps;
+
+    regs_dmr();
+    afrec_parts_reset();
+    p25_phy_work_mode = 0x02;
+    check("in parts: started", afrec_start(AFREC_BW_NXDN, true));
+    check_afrec_regs("in parts", AFREC_BW_NXDN);
+    for (int t = 0; t < 2000; t++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        afrec_parts_poll();
+    }
+    char line[160];
+    check_int("in parts: nothing of a half being written before the second half switch", parts_before_two, 0);
+    int halves = halves_from(0, &gaps);
+    snprintf(line, sizeof(line), "in parts: whole halves of the AF input, in order (%d samples)", got_n);
+    check(line, (halves >= (2000 / 32) - 3) && (gaps == 0));
+    check_int("in parts: each half's end told with its last samples", half_ends_bad, 0);
+    snprintf(line, sizeof(line), "in parts: %d reads for %d halves, some 30 each", parts_reads, halves);
+    check(line, parts_reads >= 25 * halves);
+    snprintf(line, sizeof(line), "in parts: at least 8 samples a read (%d)", parts_n_min);
+    check(line, parts_n_min >= 8);
+    snprintf(line, sizeof(line), "in parts: no sample written less than 2 ms before (%lld us)",
+             (long long)parts_age_min);
+    check(line, parts_age_min >= 2000);
+    // the half switch seen up to the 1 ms poll late, a sample's 125 us
+    snprintf(line, sizeof(line), "in parts: each read up to the samples written 2 ms before (%lld us)",
+             (long long)parts_age_max);
+    check(line, parts_age_max <= 3125 + 200);
+    afrec_stop();
+    check("in parts: stopped", !p25_phy_active());
+    check_regs_dmr("in parts");
+
+    // polled every 0.5 ms (4 samples written between reads): still 8 or more a read
+    regs_dmr();
+    afrec_parts_reset();
+    check("every 0.5 ms: started", afrec_start(AFREC_BW_NXDN, true));
+    for (int t = 0; t < 2000; t++) {
+        advance(500);
+        afrec_parts_poll();
+    }
+    snprintf(line, sizeof(line), "every 0.5 ms: at least 8 samples a read (%d)", parts_n_min);
+    check(line, (parts_reads > 100) && (parts_n_min >= 8));
+    halves = halves_from(0, &gaps);
+    check("every 0.5 ms: whole halves of the AF input, in order", (halves >= 25) && (gaps == 0));
+    afrec_stop();
+
+    // the next start without parts: whole halves and quarters again
+    regs_dmr();
+    afrec_parts_reset();
+    check("whole halves after parts: started", afrec_start(AFREC_BW_NXDN, false));
+    for (int t = 0; t < 500; t += 4) {
+        vTaskDelay(pdMS_TO_TICKS(4));
+        afrec_parts_poll();
+    }
+    check_int("whole halves after parts: the half being written read only as its first quarter", parts_n_min, 128);
+    afrec_stop();
+}
+
+// A reader held up: 30 ms after a half switch was seen, the half being written given up (counted) and the rest of it
+// read at its end, no sample lost; over a half away (two switches unseen), whole halves lost, each sample after in its
+// place in a half
+static void afrec_parts_late(void)
+{
+    int gaps, skips = 0;
+    bool away = false;
+
+    regs_dmr();
+    afrec_parts_reset();
+    uint32_t late = afrec_early_late;
+    check("started", afrec_start(AFREC_BW_NXDN, true));
+    for (int t = 0; t < 2000; t++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        int n = afrec_parts_poll();
+        if ((n == -1) && (t > 200) && ((t % 300) < 32) && (t < 1700)) { // a half's end just seen: some parts, then away
+            for (int i = 0; i < 10; i++) {
+                vTaskDelay(pdMS_TO_TICKS(1));
+                afrec_parts_poll();
+            }
+            vTaskDelay(pdMS_TO_TICKS(20)); // 30 ms after the switch was seen, before the half's end (32)
+            skips += (afrec_parts_poll() == 0);
+        }
+    }
+    check("30 ms after the switch seen: nothing", skips >= 4);
+    char line[120];
+    snprintf(line, sizeof(line), "each half given up counted (%u for %d)", (unsigned)(afrec_early_late - late), skips);
+    check(line, afrec_early_late - late >= (uint32_t)skips);
+    int halves = halves_from(0, &gaps);
+    check("given up: the rest of each half at its end, every sample in order", (halves > 50) && (gaps == 0));
+    check_int("given up: each half's end told", half_ends_bad, 0);
+    afrec_stop();
+
+    // away 70 ms some 10 ms into a half
+    regs_dmr();
+    afrec_parts_reset();
+    check("started again", afrec_start(AFREC_BW_NXDN, true));
+    for (int t = 0; t < 1500; t++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        int n = afrec_parts_poll();
+        if ((n > 0) && (t > 500) && !away && (got_n % 256 >= 64)) {
+            vTaskDelay(pdMS_TO_TICKS(70));
+            away = true;
+        }
+    }
+    check("read in parts, then away", away);
+    uint64_t k = UINT64_MAX, lost = 0;
+    int jumps = 0, jump_at = -1;
+    for (uint64_t j = 0; (j * 256 <= af_k) && (got_n > 1); j++) { // got[0]: a half's first sample
+        if ((af_sample(j * 256) == got[0]) && (af_sample(j * 256 + 1) == got[1])) {
+            k = j * 256;
+            break;
+        }
+    }
+    bool same = (k != UINT64_MAX) && (got_n > 256 * 20);
+    for (int i = 0; same && (i < got_n); i++) {
+        if (got[i] == af_sample(k + lost + (uint64_t)i)) {
+            continue;
+        }
+        uint64_t m = 1; // halves lost here
+        while ((m < 8) && (got[i] != af_sample(k + lost + (m * 256) + (uint64_t)i))) {
+            m++;
+        }
+        same = (m < 8);
+        lost += m * 256;
+        jumps++;
+        jump_at = i;
+    }
+    check("away 70 ms in parts: the AF input with whole halves lost", same);
+    check_int("away 70 ms in parts: one place samples are lost", jumps, 1);
+    check("away 70 ms in parts: there, where the parts stopped", (jump_at % 256) >= 64);
+    check_int("away 70 ms in parts: two halves' samples lost", (int64_t)lost, 512);
+    afrec_stop();
+}
+
+// A reader in parts never late (polled every 1 ms): no half given up, afrec_early_late ("the reader came too late")
+// left as it was
+static void afrec_parts_never_late(void)
+{
+    regs_dmr();
+    afrec_parts_reset();
+    uint32_t late = afrec_early_late;
+    check("started", afrec_start(AFREC_BW_NXDN, true));
+    for (int t = 0; t < 1000; t++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+        afrec_parts_poll();
+    }
+    char line[120];
+    snprintf(line, sizeof(line), "in parts, never late: none given up: %u counted",
+             (unsigned)(afrec_early_late - late));
+    check(line, afrec_early_late == late);
+    afrec_stop();
+}
+
 #ifdef OPENDMR_DEBUG_MODEM
 // DEBUG=modem: an early quarter that changed before its half was finished is counted
 static void afrec_changed(void)
@@ -1516,6 +1726,9 @@ static const scenario_t scenarios[] = {
     {"afrec", afrec},
     {"afrec_late", afrec_late},
     {"afrec_late_early", afrec_late_early},
+    {"afrec_parts", afrec_parts},
+    {"afrec_parts_late", afrec_parts_late},
+    {"afrec_parts_never_late", afrec_parts_never_late},
     {"nxdn_capture", nxdn_capture},
     {"tx_frames", tx_frames},
 #ifdef OPENDMR_DEBUG_MODEM

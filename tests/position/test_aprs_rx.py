@@ -10,7 +10,7 @@ import pytest
 
 from testlib import ROOT, need_module
 from testlib.cc import CProgram, build_c
-from testlib.known_fault import fault, plain, run
+from testlib.known_fault import fixed, plain, run
 
 PARSE = CProgram('aprs_parse_pc', sources=('tools/aprs/c/aprs_parse_pc.c', 'src/services/aprs_parse.c'),
                  includes=('src/services',))
@@ -80,12 +80,7 @@ def test_afsk_demod(compiler, demod, tmp_path, tilt, snr):
 
 
 PARSE_FAULTS = (
-    fault('past_the_ends', "aprs_parse.c position() and mic_e(): the degrees and minutes are not checked against "
-                           "90 / 180 and 60 (only a Mic-E longitude's degrees are), and the largest compressed values "
-                           "decode past the ends: a station 'heard' past a pole or the date line, or 75 minutes "
-                           "taken as 1 degree 15",
-          "uncompressed 91 30' N", "uncompressed 181 30' W", "Mic-E 91 30' N", 'compressed past the ends',
-          "uncompressed 45 75' N"),
+    fixed('past_the_ends'),  # #446: degrees and minutes checked against 90 / 180 and 60
 )
 
 

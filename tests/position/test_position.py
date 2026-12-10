@@ -19,7 +19,7 @@ APRS = CProgram('position_aprs', sources=('tests/position/aprs_test.c', 'src/ser
 APRS_SCENARIOS = (
     'frame_plain', 'frame_hemispheres', 'frame_compressed',
     'ambiguity', 'qsy', 'paths', 'gps_moving', 'settings_location', 'manual_refused', 'frequency', 'digital_call',
-    'dmr_report', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
+    'dmr_report', 'ysf_burst', 'ysf_via', 'auto_decay', 'auto_retry', 'ptt', 'smart', 'satellite',
     'first_course',
     'minutes_round_up',  # 45 00.996' sent as 4500.100N, 9 characters (fixed by #379)
 )

@@ -256,7 +256,9 @@ static void d_agc(void)
     agc_case("AGC 1: a loud call to 2000 too", 1, 8000, 2000, 0.05);
     agc_case("AGC 3: 2000 times 4", 3, 500, 8000, 0.05);
     agc_case("AGC 4: at most 32 times", 4, 250, 250 * 32, 0.05);
-    agc_case("AGC 8: clipped to full scale", 8, 2000, 32767, 0.001);
+    // #448: the attack, a buffer the gain would take past 30000 played at most at 30000 (5 and 8 aim at 32000, 256000)
+    agc_case("AGC 5: held at 30000", 5, 2000, 30000, 0.01);
+    agc_case("AGC 8: held at 30000, not clipped to full scale", 8, 2000, 30000, 0.01);
 
     // a kerchunk's quiet buffers (peak 200 or less) leave the average: played with the gain of the voice before
     settings.dmr_rx_agc = 1;
@@ -272,7 +274,7 @@ static void d_agc(void)
     snprintf(line, sizeof(line), "quiet buffers after a peak of 500: their gain kept (peak %d)", played_peak());
     check(line, abs(played_peak() - 400) <= 20);
 
-    // clipped, never wrapped round
+    // a loud call at the loudest setting: every sample at most 30000 (#448: the attack), its sign kept
     settings.dmr_rx_agc = 8;
     amplitude = 4000;
     soundStopMicCapture(); // the last call's playback over
@@ -282,7 +284,9 @@ static void d_agc(void)
         int16_t want = tone(400 - 12, i); // the last buffer played: 12 behind the last decoded
         sign_kept = sign_kept && (((want > 0) && (played(i) > 0)) || ((want < 0) && (played(i) < 0)) || (want == 0));
     }
-    check("clipped samples keep their sign", sign_kept);
+    check("a loud call's samples keep their sign", sign_kept);
+    snprintf(line, sizeof(line), "a loud call at AGC 8: peak %d, at most 30000", played_peak());
+    check(line, (played_peak() > 29000) && (played_peak() <= 30000));
 
 }
 

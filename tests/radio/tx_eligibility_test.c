@@ -46,10 +46,6 @@ static void refusals(void)
     channel.flag3 = 0;
     channel.mode = CODEPLUG_MODE_AM;
     check("AM is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
-    channel.mode = CODEPLUG_MODE_USB;
-    check("USB is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
-    channel.mode = CODEPLUG_MODE_LSB;
-    check("LSB is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
 
     rs.channel = fm;
     rs.has_channel = true;
@@ -58,6 +54,52 @@ static void refusals(void)
     check("UI reports no pending channel until requested", radio_tx_check(), RADIO_TX_NO_CHANNEL);
     rs.has_requested = true;
     check("UI checks requested channel while radio still has a different channel", radio_tx_check(), RADIO_TX_RX_ONLY);
+}
+
+// #481: USB / LSB transmit only while Radio options' SSB TX is on (RAM only, off at every start); off, refused as AM
+// is (the transmit screen shows why from this check, radio.c fsm_ptt_refused())
+volatile uint8_t ssb_tx_enabled;
+
+static void ssb_tx_off(void)
+{
+    codeplug_channel_t channel = {.mode = CODEPLUG_MODE_USB, .tx_freq = 14652000};
+
+    ssb_tx_enabled = 0;
+    check("SSB TX off: USB is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
+    channel.mode = CODEPLUG_MODE_LSB;
+    check("SSB TX off: LSB is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);
+}
+
+static void ssb_tx_on(void)
+{
+    static const uint8_t modes[2] = {CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB};
+
+    ssb_tx_enabled = 1;
+    for (int m = 0; m < 2; m++) {
+        const char *name = (m == 0) ? "USB" : "LSB";
+        char label[96];
+        codeplug_channel_t channel = {.mode = modes[m], .tx_freq = 14652000};
+
+        snprintf(label, sizeof(label), "SSB TX on: %s can transmit", name);
+        check(label, tx_check(&channel, true), RADIO_TX_OK);
+        channel.flag4 = FLAG4_RX_ONLY;
+        snprintf(label, sizeof(label), "SSB TX on: %s on a receive-only channel refused", name);
+        check(label, tx_check(&channel, true), RADIO_TX_RX_ONLY);
+        channel.flag4 = 0;
+        channel.tx_freq = 12000000;
+        snprintf(label, sizeof(label), "SSB TX on: %s in the air band refused", name);
+        check(label, tx_check(&channel, true), RADIO_TX_OUT_OF_BAND);
+        channel.tx_freq = 15500000;
+        settings.tx_freq_limited = 1;
+        snprintf(label, sizeof(label), "SSB TX on: %s outside the band limits refused", name);
+        check(label, tx_check(&channel, true), RADIO_TX_OUT_OF_BAND);
+        settings.tx_freq_limited = 0;
+        channel.tx_freq = 14652000;
+        locked = false;
+        snprintf(label, sizeof(label), "SSB TX on: %s without RF lock refused", name);
+        check(label, tx_check(&channel, true), RADIO_TX_RF_NO_LOCK);
+        locked = true;
+    }
 }
 
 static void band_limits(void)
@@ -92,14 +134,23 @@ static void band_limits(void)
     }
 }
 
+// argv: the scenario, then --no-dump (testlib known_fault.run(): nothing else is printed here anyway)
 int main(int argc, char **argv)
 {
+    if ((argc == 3) && (strcmp(argv[2], "--no-dump") == 0)) {
+        argc = 2;
+    }
     if ((argc == 2) && (strcmp(argv[1], "refusals") == 0)) {
         refusals();
     } else if ((argc == 2) && (strcmp(argv[1], "bands") == 0)) {
         band_limits();
+    } else if ((argc == 2) && (strcmp(argv[1], "ssb_tx_off") == 0)) {
+        ssb_tx_off();
+    } else if ((argc == 2) && (strcmp(argv[1], "ssb_tx_on") == 0)) {
+        ssb_tx_on();
     } else {
         return 2;
     }
+    printf("END %d\n", failures);
     return failures != 0;
 }

@@ -11,6 +11,7 @@
 #include "hotspot_screen.h"
 #include "list_screen.h"
 #include "menus.h"
+#include "widgets.h"
 
 // cable_link.c CPS_ACCESS_x: the areas the CPS names
 #define AREA_FLASH      1
@@ -62,13 +63,13 @@ static bool deliver(void)
 
 static bool on_cps(void) { return ui_top_screen() == &cps_screen; }
 
-// The percentage drawn ("42%"); NULL: none
+// The part's percentage drawn ("42%"); NULL: none. #414: the top bar always shows the battery's, not counted
 static const char *percent_shown(void)
 {
     for (int i = 0; i < shown_count; i++) {
         size_t n = strlen(shown[i].text);
 
-        if ((n > 1) && (shown[i].text[n - 1] == '%')) {
+        if ((shown[i].y >= WIDGET_STATUS_BAR_HEIGHT) && (n > 1) && (shown[i].text[n - 1] == '%')) {
             return shown[i].text;
         }
     }

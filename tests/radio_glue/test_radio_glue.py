@@ -40,7 +40,7 @@ GLUE = CProgram(
 NXDN = ('nx_rx_group_call', 'nx_rx_timeout', 'nx_rx_individual_ours', 'nx_rx_individual_other', 'nx_rx_other_ran', 'nx_rx_ignored_then_late', 'nx_rx_late_other_unit',
         'nx_rx_late_entry', 'nx_rx_two_calls', 'nx_rx_noise', 'nx_rx_playback_full', 'nx_rx_stop_start',
         'nx_tx_group_call', 'nx_tx_partial', 'nx_tx_individual_low', 'nx_tx_key_fails', 'nx_tx_lead_clamp',
-        'nx_tx_ptt', 'nx_loopback')
+        'nx_tx_ptt', 'nx_loopback', 'nx_rx_parts')
 NXDN_BUGS = (
     fault('nx_rx_other_unit_facch', "audit C-21: nxdn_radio.c on_frame(): in another unit's individual call (ignored), "
           "any FACCH1 with a good CRC clears 'ignored', and message() returns early for a message that is not a VCALL "
@@ -66,7 +66,7 @@ def test_nxdn_glue(check_c, scenario, checks):
 
 M17 = ('m17_rx_call', 'm17_rx_eot', 'm17_rx_timeout', 'm17_rx_late_lich', 'm17_rx_late_lich_misread', 'm17_rx_muted', 'm17_rx_playback_full', 'm17_rx_noise',
        'm17_rx_sms', 'm17_rx_stop_start', 'm17_tx_call', 'm17_tx_partial', 'm17_tx_dc_block', 'm17_tx_key_fails',
-       'm17_tx_underruns_low', 'm17_tx_sms', 'm17_tx_sms_stop', 'm17_tx_ptt', 'm17_loopback')
+       'm17_tx_underruns_low', 'm17_tx_sms', 'm17_tx_sms_stop', 'm17_tx_ptt', 'm17_loopback', 'm17_rx_parts')
 M17_BUGS = (
     fault('m17_rx_retune', "audit C-05: m17_radio.c sets heard on every stream frame in a call, those read on the "
           "noise without their sync too; a retune keeps the receiver locked for up to 3 of them: the scan's next "
@@ -84,7 +84,11 @@ def test_m17_glue(check_c, scenario, checks):
 
 YSF = ('ysf_rx_call', 'ysf_rx_late', 'ysf_rx_late_caller', 'ysf_rx_timeout', 'ysf_rx_other_dgid', 'ysf_rx_muted',
        'ysf_rx_playback_full', 'ysf_rx_noise', 'ysf_rx_stop_start', 'ysf_tx_call', 'ysf_tx_partial', 'ysf_tx_lead',
-       'ysf_tx_key_fails', 'ysf_tx_dgid_range', 'ysf_dtmf', 'ysf_dtmf_stop', 'ysf_tx_ptt', 'ysf_loopback')
+       'ysf_tx_key_fails', 'ysf_tx_dgid_range', 'ysf_dtmf', 'ysf_dtmf_stop', 'ysf_tx_ptt', 'ysf_loopback',
+       # #483: the GPS packet (ysf_gps.c) against ysf/facts.md; a call's position, ours in our calls, the beacon
+       'ysf_gps_captures', 'ysf_gps_layout', 'ysf_gps_round_trip', 'ysf_gps_limits', 'ysf_gps_refused',
+       'ysf_gps_reassembly', 'ysf_rx_gps', 'ysf_rx_gps_none', 'ysf_rx_gps_late', 'ysf_tx_gps', 'ysf_tx_gps_off',
+       'ysf_gps_beacon')
 YSF_BUGS = (
     fixed('ysf_dtmf_no_callsign'),
 )
@@ -97,7 +101,7 @@ def test_ysf_glue(check_c, scenario, checks):
 
 DSTAR = ('ds_rx_call', 'ds_rx_late', 'ds_rx_bad_header', 'ds_rx_timeout', 'ds_rx_playback_full', 'ds_rx_noise',
          'ds_rx_stop_start', 'ds_tx_call', 'ds_tx_repeater', 'ds_tx_settings_bad', 'ds_tx_route_fixed',
-         'ds_tx_partial_lead', 'ds_tx_key_fails', 'ds_tx_ptt', 'ds_loopback')
+         'ds_tx_partial_lead', 'ds_tx_key_fails', 'ds_tx_ptt', 'ds_loopback', 'ds_rx_parts')
 DSTAR_BUGS = (
     fault('ds_rx_heard', "audit C-05: dstar_radio.c has no frame-heard signal (dstar_radio_heard_within()), so the "
           "scan and the dual watch read D-STAR as analog, by the FM carrier, never set there: a D-STAR call never "
@@ -116,7 +120,7 @@ P25 = ('p25_rx_call', 'p25_rx_late', 'p25_rx_frames_early', 'p25_rx_timeout', 'p
        'p25_trunk_off', 'p25_trunk_lockout', 'p25_trunk_encrypted', 'p25_trunk_voice_encrypted',
        'p25_trunk_filter_tg', 'p25_trunk_filter_rxg', 'p25_trunk_refused', 'p25_trunk_return_refused', 'p25_tx_call', 'p25_tx_partial',
        'p25_tx_rf_after', 'p25_tx_lead', 'p25_tx_fifo_full', 'p25_tx_key_fails', 'p25_tx_test_frames', 'p25_tx_tone', 'p25_tx_target',
-       'p25_tx_ptt', 'p25_loopback')
+       'p25_tx_ptt', 'p25_loopback', 'p25_rx_parts')
 P25_BUGS = (
     fault('p25_rx_no_tdu', "p25_radio.c call_begin(): an HDU while the last call is still on (its TDU lost) keeps that "
           "call: the new talk group shown with the last caller, and last heard given the last caller on the new talk "
@@ -132,6 +136,8 @@ def test_p25_glue(check_c, scenario, checks):
     run_known(check_c, GLUE, scenario, checks)
 
 
+# *_rx_parts: a call fed a few samples at a time, as afrx.c's read_parts gives them (#485)
+
 # The receivers' task itself (src/services/afrx.c, faked in GLUE above): the recording's halves to a receiver, the PTT,
 # data, the samples' clock, the transmit FIFO. The C test is tests/radio_glue/afrx_test.c
 AFRX = CProgram(
@@ -144,11 +150,15 @@ AFRX = CProgram(
 )
 
 AFRX_SCENARIOS = ('a_start_stop', 'a_halves', 'a_missed', 'a_missed_even', 'a_ptt', 'a_data', 'a_data_stale', 'a_clock',
-                  'a_fifo')
+                  'a_fifo', 'a_parts')  # a_parts: #485's read_parts
 AFRX_BUGS = (
     fault('a_missed_early', "afrx.c task_main(): the halves missed are counted as (now - last_half) / 32 ms - 1, "
           "truncated: two halves lost, the half after them read sooner after its end than half 10 was, counted as one",
           'the halves that went by unread counted'),
+    fault('a_parts_latency', "p25_phy.c afrec_read() (lines 341-343): in parts the half being written is given up "
+          "LATE_US (30 ms) after its switch was seen, 2 ms before the modem's 32 ms half ends, so its samples from "
+          "~28 ms come only at the half's end, some 5 ms late (#485; as tests/p25 afrec_parts_never_late)",
+          'each sample to the receiver within 4 ms of its recording'),
 )
 
 

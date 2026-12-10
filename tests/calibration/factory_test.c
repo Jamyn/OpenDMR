@@ -195,7 +195,7 @@ static void deviation(void)
     check_deviation("the default table: none", 43500000, 0);
 }
 
-// Known fault: point 0's byte written and points 2 and 4's erased (0xFF): taken as 255, not as never written
+// #445: point 0's byte written and points 2 and 4's erased (0xFF): never written, no deviation added
 static void deviation_erased(void)
 {
     static const uint8_t uhf[3] = {100, 0xFF, 0xFF};

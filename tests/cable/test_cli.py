@@ -29,12 +29,14 @@ CLI = CProgram(
 SCENARIOS = (
     # the line, its words and numbers, help, version, the state groups
     'framing', 'numbers', 'help', 'version', 'state_groups', 'state_ui', 'state_channel_vfo', 'state_channel_memory',
-    'state_dual', 'state_radio', 'state_aprs_sms',
+    'state_dual', 'state_radio', 'state_aprs_sms', 'state_ysf',
     # keys, the knob, the PTT, a redraw, a notice; set and dual through the UI task
     'key_names', 'key_kinds', 'key_busy', 'ptt', 'redraw', 'notice', 'set_vfo', 'set_refusals', 'set_channel',
     'set_not_home', 'set_vfo_named', 'dual',
     # the radio's: APRS, text messages, a data burst; the debug ones
     'aprs', 'sms', 'data', 'mem', 'call', 'fd_read', 'fm', 'flash_write',
+    # the SSB transmit tests (#481): each command's words and limits, the test handed to the radio, refused, off
+    'ssb_tone', 'ssb_env', 'ssb_wave', 'ssb_fm', 'ssb_off',
     # numbers past 31 bits refused whatever the host; strtol() / strtoul() as the radio's 32-bit long has them
     'number_range', 'long32',
 )

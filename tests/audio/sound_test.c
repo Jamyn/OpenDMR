@@ -437,7 +437,8 @@ static void stop_at(int blocks)
 static void s_prompt_modes(void)
 {
     static const int16_t *const prompts[] = {SOUND_KEY, SOUND_KEY_LONG, SOUND_KEY_FIRST_ITEM, SOUND_ACK, SOUND_NACK,
-                                             SOUND_RX_BEGIN, SOUND_RX_END, SOUND_DMR_TX_START, SOUND_SMS};
+                                             SOUND_RX_BEGIN, SOUND_RX_END, SOUND_DMR_TX_START, SOUND_SMS,
+                                             SOUND_TOT_WARN};
     settings.audio_prompt_mode = SOUND_PROMPT_SILENT;
     for (unsigned i = 0; i < sizeof(prompts) / sizeof(prompts[0]); i++) {
         sound_play(prompts[i]);
@@ -463,6 +464,11 @@ static void s_prompt_modes(void)
     play(SOUND_ACK);
     int end = check_melody("no key beep: a prompt", SOUND_ACK, 0, 2);
     check_int("no key beep: only the prompt", out_n, end);
+    // #470: the time-out countdown, once a second in the last 5 s, is no key beep: heard with No key beep
+    out_n = 0;
+    play(SOUND_TOT_WARN);
+    end = check_melody("no key beep: the time-out warning", SOUND_TOT_WARN, 0, 2);
+    check("the time-out warning shorter than its second", (end > 0) && (end < 8000));
 
     settings.audio_prompt_mode = SOUND_PROMPT_BEEP;
     out_n = 0;
@@ -591,8 +597,8 @@ static void s_boot(void)
     check_int("a boot melody too long: the power on one", out_n, melody_samples(SOUND_POWER_ON));
 }
 
-// The low battery beep: when nothing plays, not while transmitting, then again each 5 minutes; again at once after
-// the battery was fine
+// The low battery beep: when nothing plays, not while transmitting, then again every 2 minutes (#470); again at
+// once after the battery was fine
 static TickType_t until;
 static bool idle_until(int n)
 {
@@ -610,12 +616,12 @@ static void s_low_battery(void)
 
     transmitting = false;
     TickType_t t0 = now;
-    until = now + (10 * 60000) + 2000;
+    until = now + (4 * 60000) + 2000;
     run_task(idle_until);
-    check_int("low battery for 10 minutes: three beeps", begins, 3);
+    check_int("low battery for 4 minutes: three beeps", begins, 3);
     check("the first within a second", begin_t[0] - t0 <= 1000);
-    check("the second 5 minutes on", (begin_t[1] - begin_t[0] >= 300000) && (begin_t[1] - begin_t[0] <= 302000));
-    check("the third 5 minutes on", (begin_t[2] - begin_t[1] >= 300000) && (begin_t[2] - begin_t[1] <= 302000));
+    check("the second 2 minutes on", (begin_t[1] - begin_t[0] >= 120000) && (begin_t[1] - begin_t[0] <= 122000));
+    check("the third 2 minutes on", (begin_t[2] - begin_t[1] >= 120000) && (begin_t[2] - begin_t[1] <= 122000));
     check_melody("the low battery beep", SOUND_LOW_BATTERY, 0, 2);
 
     battery_low = false;

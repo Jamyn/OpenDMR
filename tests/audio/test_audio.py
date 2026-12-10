@@ -1,5 +1,5 @@
 """The radio's sounds on the PC: the prompt FIFO's writer (src/services/voice_play.c) mixing a receiver's voice and the
-beeps, switching the path and the amplifiers in their order (#107); the beeps and melodies (src/services/sound.c);
+beeps, switching the path and the amplifiers in their order (#107), its receive AGC (#448); the beeps and melodies (src/services/sound.c);
 the DMR call audio (src/dmr/dmr_sound.c): its buffers, playback, receive AGC and mic capture.
 The C tests are tests/audio/*_test.c, one scenario a run."""
 import pytest
@@ -17,7 +17,7 @@ VOICE_PLAY = CProgram('voice_play', sources=('tests/audio/voice_play_test.c', 't
                       includes=INCLUDES, flags=FLAGS)
 
 VP = ('vp_call', 'vp_threshold', 'vp_queue_full', 'vp_stop', 'vp_underrun', 'vp_beep', 'vp_beep_in_call', 'vp_mix',
-      'vp_fifo_full', 'vp_held')
+      'vp_fifo_full', 'vp_held', 'vp_agc_levels', 'vp_agc_attack', 'vp_agc_kerchunk', 'vp_agc_reset')
 VP_BUGS = (
     fault('vp_tail', "voice_play.c feed_task(): the amplifier (the voice's and a beep's) goes off as soon as the last "
           "block is written, its last blocks still in the prompt FIFO (4 blocks, 8 ms, in the test's model), unplayed",

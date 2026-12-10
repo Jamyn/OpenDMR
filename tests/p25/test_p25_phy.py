@@ -21,7 +21,8 @@ PHY = CProgram('p25_phy', sources=SOURCES, includes=INCLUDES, flags=FLAGS)
 PHY_MODEM = CProgram('p25_phy_modem', sources=SOURCES, includes=INCLUDES, flags=FLAGS + ('-DOPENDMR_DEBUG_MODEM',))
 
 SCENARIOS = ('rx_stream', 'rx_capture', 'tx_test_call', 'tx_loop', 'tx_stream', 'tx_underrun', 'tx_begin_at',
-             'refused', 'afrec', 'afrec_late', 'afrec_late_early', 'nxdn_capture', 'tx_frames')
+             'refused', 'afrec', 'afrec_late', 'afrec_late_early', 'nxdn_capture', 'tx_frames',
+             'afrec_parts', 'afrec_parts_late')  # #485: the recording read in parts
 CLAMP = (
     fault('tx_test_clamp', "p25_phy.c tx_task_main(): at the end of the 20 s test call the transmit FIFO holds 4608 "
           "of its 4096 dibits, and the call on the air has its LDUs out of turn and a TDU before its last LDUs",
@@ -38,6 +39,13 @@ BUGS = CLAMP + FAR + (
           "zeros go on the air in the middle of the pattern",
           '100 dibits: the FIFO within its 4096 dibits', '100 dibits: the pattern of 100 again and again, then zeros'),
 )
+PARTS = (
+    fault('afrec_parts_never_late', "p25_phy.c afrec_read(): in parts the half being written is given up LATE_US "
+          "(30 ms) after its switch was seen, 2 ms before the modem's 32 ms half ends: a reader polled every 1 ms, "
+          "never late, counts afrec_early_late (the reader came too late) at nearly every half (#485)",
+          'in parts, never late: none given up'),
+)
+BUGS = BUGS + PARTS
 MODEM = ('rx_capture_many', 'afrec_changed', 'rx_capture', 'tx_stream', 'afrec', 'nxdn_capture')
 MODEM_BUGS = CLAMP  # the same call in both builds
 

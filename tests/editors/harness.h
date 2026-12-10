@@ -23,6 +23,7 @@ typedef struct {
     int32_t x;
     int32_t y;
     font_align_t align;
+    uint16_t colour; // native, as font_draw_text() was given it (0: a switch)
     char text[64];
 } shown_t;
 #define SHOWN_MAX 512

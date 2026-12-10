@@ -289,7 +289,7 @@ static const char *const DOC_COMMANDS[] = {
     "version", "help", "state", "set", "dual", "key", "knob", "ptt", "redraw", "notice", "aprs beacon",
     "aprs position", "aprs gateway", "aprs via", "aprs rx", "sms format", "sms send", "data", "mem read", "mem write", "mem get",
     "mem set", "mem bits", "call", "reboot", "power off", "fd read", "fm read", "fm write",
-    "flash write",
+    "flash write", "ssb tone", "ssb env", "ssb wave", "ssb fm", "ssb off", // #481: the SSB transmit tests
 };
 #define DOC_COMMAND_COUNT ((int)(sizeof(DOC_COMMANDS) / sizeof(DOC_COMMANDS[0])))
 
@@ -320,7 +320,9 @@ static void scenario_help(void)
 
     reply_is("help_group", "help aprs", "aprs beacon\naprs position\naprs gateway\naprs via\naprs rx\n");
     reply_is("help_mem", "help mem", "mem read\nmem write\nmem get\nmem set\nmem bits\n");
-    reply_is("help_state", "help state", "state\nstate groups: ui channel dual radio aprs sms reset counters\n");
+    reply_is("help_ssb", "help ssb", "ssb tone\nssb env\nssb wave\nssb fm\nssb off\n"); // #481
+    // #483: the ysf group
+    reply_is("help_state", "help state", "state\nstate groups: ui channel dual radio aprs sms ysf reset counters\n");
     reply_is("help_none", "help nothing", "");
     posts_are("help_posts", 0);
 }
@@ -345,7 +347,8 @@ static void scenario_version(void)
 
 static void scenario_state_groups(void)
 {
-    static const char *const GROUPS[] = {"ui", "channel", "dual", "radio", "aprs", "sms", "reset", "counters"};
+    // #483: ysf after sms
+    static const char *const GROUPS[] = {"ui", "channel", "dual", "radio", "aprs", "sms", "ysf", "reset", "counters"};
     char each[CABLE_LINK_BUFFER_SIZE + 1] = "";
 
     fake.target_id = 91;
@@ -557,8 +560,43 @@ static void scenario_state_aprs_sms(void)
     fake.aprs_lon = 1512000000;
     reply_is("aprs", "state aprs",
              "aprs_via=2\naprs_gateway=310999\naprs_flags=2147483653\naprs_lat=-337000000\naprs_lon=1512000000\n");
+    // #483: Send via YSF and All, read as the menu saved them (the cable's "aprs via" sets only afsk, dmr, both)
+    extra_options_set_aprs_via(APRS_VIA_YSF);
+    expect(strstr(cli("state aprs"), "aprs_via=3\n") != NULL, "aprs_via_ysf", "state aprs: via YSF is 3");
+    extra_options_set_aprs_via(APRS_VIA_ALL);
+    expect(strstr(cli("state aprs"), "aprs_via=4\n") != NULL, "aprs_via_all", "state aprs: via All is 4");
+    refused("aprs_via_ysf_word", "aprs via ysf", "error: args\n");
     extra_options_set_sms_format(DMR_SMS_DMR);
     reply_is("sms", "state sms", "sms_format=2\n");
+}
+
+// #483: the last YSF call, its position from the DT fields; its fields stay after it ends
+static void scenario_state_ysf(void)
+{
+    reply_is("ysf_blank", "state ysf",
+             "ysf_active=0\nysf_src=\nysf_dst=\nysf_dgid=0\nysf_has_location=0\nysf_lat=0\nysf_lon=0\n");
+    snprintf(fake.ysf_call.src, sizeof(fake.ysf_call.src), "%s", "KD0ABC");
+    snprintf(fake.ysf_call.dst, sizeof(fake.ysf_call.dst), "%s", "ALL");
+    fake.ysf_call.active = true;
+    fake.ysf_call.dgid = 99;
+    fake.ysf_call.has_location = true;
+    fake.ysf_call.latitude_e5 = 4053750;    // 40.5375 N
+    fake.ysf_call.longitude_e5 = -10511980; // 105.1198 W
+    fake.ysf_active = true;
+    reply_is("ysf_call", "state ysf",
+             "ysf_active=1\nysf_src=KD0ABC\nysf_dst=ALL\nysf_dgid=99\nysf_has_location=1\nysf_lat=4053750\n"
+             "ysf_lon=-10511980\n");
+    fake.ysf_active = false; // the call over: its fields kept
+    reply_is("ysf_after", "state ysf",
+             "ysf_active=0\nysf_src=KD0ABC\nysf_dst=ALL\nysf_dgid=99\nysf_has_location=1\nysf_lat=4053750\n"
+             "ysf_lon=-10511980\n");
+    fake.ysf_call.has_location = false; // a call without GPS data
+    fake.ysf_call.latitude_e5 = fake.ysf_call.longitude_e5 = 0;
+    fake.ysf_call.src[0] = '\0';        // late entry: the caller not known yet
+    fake.ysf_active = true;
+    reply_is("ysf_no_location", "state ysf",
+             "ysf_active=1\nysf_src=\nysf_dst=ALL\nysf_dgid=99\nysf_has_location=0\nysf_lat=0\nysf_lon=0\n");
+    posts_are("ysf_posts", 0);
 }
 
 /* ---- Keys, the knob, the PTT, a redraw, a notice ---- */
@@ -1087,8 +1125,9 @@ static void scenario_aprs(void)
     expect(fake.aprs_sends == 7, "beacon_frame_flags_refused", "no frame sent for a refused line");
     refused("beacon_frame_alone", "aprs beacon frame", "error: frame\n");
     refused("beacon_frame_word", "aprs beacon 14439000 flags", "error: args\n");
-    refused("beacon_frame_three", "aprs beacon 14439000 frame 1", "error: args\n");
-    expect(fake.aprs_sends == 5, "beacon_frame_sends", "only the two good frame lines sent");
+    // #475: a third word after "frame" is FLAGS, 1 the fewest
+    reply_is("beacon_frame_flags_min", "aprs beacon 14439000 frame 1", "ok\n");
+    expect((fake.aprs_sends == 8) && (fake.aprs_test_flags == 1), "beacon_frame_flags_min", "1 flag, the fewest");
 
     // aprs rx on|off: the receiver on any FM channel, in RAM (#381)
     reply_is("rx_on", "aprs rx on", "ok\n");
@@ -1542,6 +1581,141 @@ static void scenario_fm(void)
     reply_is("write_i2c", "fm write 2 1", "error: i2c\n");
 }
 
+/* ---- The SSB transmit tests (#481, docs/cli.md "ssb tone|env|wave|fm|off"): the test handed to the radio ---- */
+
+// The test the radio was last handed is want, field for field; pa_pin is the radio's to fill in, left 0
+static void ssb_is(const char *check, const ssb_tx_test_t *want)
+{
+    const ssb_tx_test_t *got = &fake.ssb;
+
+    if ((got->tone1_hz != want->tone1_hz) || (got->tone2_hz != want->tone2_hz) || (got->lsb != want->lsb) ||
+        (got->peak != want->peak) || (got->env_lo != want->env_lo) || (got->env_hi != want->env_hi) ||
+        (got->pa_pin != 0) || (got->mic != want->mic) || (got->wave != want->wave) || (got->fm_amp != want->fm_amp)) {
+        fail(check, "test tones %u %u lsb %d peak %u env %u..%u pin %u mic %d wave %d fm_amp %u, expected tones %u %u "
+             "lsb %d peak %u env %u..%u pin 0 mic %d wave %d fm_amp %u", got->tone1_hz, got->tone2_hz, got->lsb,
+             got->peak, got->env_lo, got->env_hi, (unsigned)got->pa_pin, got->mic, got->wave, got->fm_amp,
+             want->tone1_hz, want->tone2_hz, want->lsb, want->peak, want->env_lo, want->env_hi, want->mic, want->wave,
+             want->fm_amp);
+    }
+}
+
+// A line taken: ok, one test handed over, not "off", nothing posted to the UI
+static void ssb_taken(const char *check, const char *line, const ssb_tx_test_t *want)
+{
+    int calls = fake.ssb_calls;
+
+    refused(check, line, "ok\n");
+    expect((fake.ssb_calls == calls + 1) && !fake.ssb_off, check, formatted("\"%s\": one test handed over", line));
+    ssb_is(check, want);
+}
+
+// A line refused before the radio: its error, the radio not asked
+static void ssb_not_asked(const char *check, const char *line, const char *want)
+{
+    int calls = fake.ssb_calls;
+
+    refused(check, line, want);
+    expect(fake.ssb_calls == calls, check, formatted("\"%s\": the radio not asked", line));
+}
+
+// PEAK as ssb_tx.h's peak: Q15 of the PA curve's top, 100 % its 32767
+static uint16_t q15_percent(int percent)
+{
+    return (uint16_t)((percent * 32767) / 100);
+}
+
+// The Hz limits are not in docs/cli.md: 50 .. 3500 for a tone (0: no second one), 1 .. 3500 for the other tests'
+static void scenario_ssb_tone(void)
+{
+    ssb_taken("tone_two", "ssb tone 700 1900 usb 50",
+              &(ssb_tx_test_t){.tone1_hz = 700, .tone2_hz = 1900, .peak = q15_percent(50)});
+    ssb_taken("tone_one", "ssb tone 1000 0 lsb 100",
+              &(ssb_tx_test_t){.tone1_hz = 1000, .lsb = true, .peak = 32767});
+    ssb_taken("tone_limits", "ssb tone 50 3500 usb 1",
+              &(ssb_tx_test_t){.tone1_hz = 50, .tone2_hz = 3500, .peak = q15_percent(1)});
+    ssb_taken("tone_hex", "ssb tone 0x3e8 0 usb 0x64", &(ssb_tx_test_t){.tone1_hz = 1000, .peak = 32767});
+    ssb_not_asked("tone_low", "ssb tone 49 0 usb 50", "error: 49\n");
+    ssb_not_asked("tone_high", "ssb tone 3501 0 usb 50", "error: 3501\n");
+    ssb_not_asked("tone2_high", "ssb tone 1000 3501 usb 50", "error: 3501\n");
+    ssb_not_asked("tone2_minus", "ssb tone 1000 -1 usb 50", "error: -1\n");
+    ssb_not_asked("tone_side", "ssb tone 1000 0 am 50", "error: am\n");
+    ssb_not_asked("tone_side_case", "ssb tone 1000 0 USB 50", "error: USB\n");
+    ssb_not_asked("tone_peak_0", "ssb tone 1000 0 usb 0", "error: 0\n");
+    ssb_not_asked("tone_peak_101", "ssb tone 1000 0 usb 101", "error: 101\n");
+    ssb_not_asked("tone_peak_word", "ssb tone 1000 0 usb half", "error: half\n");
+    ssb_not_asked("tone_short", "ssb tone 1000 0 usb", "error: args\n");
+    ssb_not_asked("tone_long", "ssb tone 1000 0 usb 50 1", "error: args\n");
+    ssb_not_asked("tone_none", "ssb tone", "error: args\n");
+    ssb_not_asked("ssb_alone", "ssb", "error: ssb\n");
+    // refused by the radio (not transmitting FM, a test already on): handed over, the reply refused
+    fake.ssb_refuse = true;
+    reply_is("tone_refused", "ssb tone 1000 0 usb 50", "error: refused\n");
+    expect(fake.ssb_calls == 5, "tone_refused", "the refused test was handed over");
+}
+
+static void scenario_ssb_env(void)
+{
+    ssb_taken("env", "ssb env 100 3000 50", &(ssb_tx_test_t){.tone1_hz = 50, .env_lo = 100, .env_hi = 3000});
+    ssb_taken("env_limits", "ssb env 0 4095 3500", &(ssb_tx_test_t){.tone1_hz = 3500, .env_hi = 4095});
+    ssb_taken("env_least", "ssb env 0 1 1", &(ssb_tx_test_t){.tone1_hz = 1, .env_hi = 1});
+    // ssb_tx.h: env_hi 0 is no PA test, so HI is 1 at least
+    ssb_not_asked("env_hi_0", "ssb env 0 0 50", "error: 0\n");
+    ssb_not_asked("env_lo_over", "ssb env 4096 4095 50", "error: 4096\n");
+    ssb_not_asked("env_hi_over", "ssb env 0 4096 50", "error: 4096\n");
+    ssb_not_asked("env_lo_minus", "ssb env -1 4095 50", "error: -1\n");
+    ssb_not_asked("env_hz_0", "ssb env 0 4095 0", "error: 0\n");
+    ssb_not_asked("env_hz_over", "ssb env 0 4095 3501", "error: 3501\n");
+    ssb_not_asked("env_short", "ssb env 0 4095", "error: args\n");
+    ssb_not_asked("env_long", "ssb env 0 4095 50 1", "error: args\n");
+    fake.ssb_refuse = true;
+    reply_is("env_refused", "ssb env 0 4095 50", "error: refused\n");
+}
+
+static void scenario_ssb_wave(void)
+{
+    ssb_taken("wave_usb", "ssb wave usb 60",
+              &(ssb_tx_test_t){.peak = q15_percent(60), .mic = true, .wave = true});
+    ssb_taken("wave_lsb", "ssb wave lsb 100", &(ssb_tx_test_t){.lsb = true, .peak = 32767, .mic = true, .wave = true});
+    ssb_taken("wave_least", "ssb wave usb 1", &(ssb_tx_test_t){.peak = q15_percent(1), .mic = true, .wave = true});
+    ssb_not_asked("wave_side", "ssb wave fm 50", "error: fm\n");
+    ssb_not_asked("wave_peak_0", "ssb wave usb 0", "error: 0\n");
+    ssb_not_asked("wave_peak_101", "ssb wave usb 101", "error: 101\n");
+    ssb_not_asked("wave_short", "ssb wave usb", "error: args\n");
+    ssb_not_asked("wave_long", "ssb wave usb 50 50", "error: args\n");
+    fake.ssb_refuse = true;
+    reply_is("wave_refused", "ssb wave usb 50", "error: refused\n");
+}
+
+// The amplitude's limit (5000 units) is not in docs/cli.md; ssb_tx.h: fm_amp 0 is no FM test
+static void scenario_ssb_fm(void)
+{
+    ssb_taken("fm", "ssb fm 400 2000 1500", &(ssb_tx_test_t){.tone1_hz = 400, .fm_amp = 2000, .env_hi = 1500});
+    ssb_taken("fm_limits", "ssb fm 3500 5000 4095", &(ssb_tx_test_t){.tone1_hz = 3500, .fm_amp = 5000, .env_hi = 4095});
+    ssb_taken("fm_least", "ssb fm 1 1 1", &(ssb_tx_test_t){.tone1_hz = 1, .fm_amp = 1, .env_hi = 1});
+    ssb_not_asked("fm_hz_0", "ssb fm 0 2000 1500", "error: 0\n");
+    ssb_not_asked("fm_hz_over", "ssb fm 3501 2000 1500", "error: 3501\n");
+    ssb_not_asked("fm_amp_0", "ssb fm 400 0 1500", "error: 0\n");
+    ssb_not_asked("fm_amp_over", "ssb fm 400 5001 1500", "error: 5001\n");
+    ssb_not_asked("fm_drive_0", "ssb fm 400 2000 0", "error: 0\n");
+    ssb_not_asked("fm_drive_over", "ssb fm 400 2000 4096", "error: 4096\n");
+    ssb_not_asked("fm_short", "ssb fm 400 2000", "error: args\n");
+    ssb_not_asked("fm_long", "ssb fm 400 2000 1500 1", "error: args\n");
+    fake.ssb_refuse = true;
+    reply_is("fm_refused", "ssb fm 400 2000 1500", "error: refused\n");
+}
+
+// ssb off: back to FM, ok whatever the radio answers (nothing to refuse)
+static void scenario_ssb_off(void)
+{
+    refused("off", "ssb off", "ok\n");
+    expect((fake.ssb_calls == 1) && fake.ssb_off, "off", "the radio asked back to FM");
+    fake.ssb_refuse = true;
+    reply_is("off_any", "ssb off", "ok\n");
+    expect((fake.ssb_calls == 2) && fake.ssb_off, "off_any", "back to FM asked, ok whatever the radio answered");
+    ssb_not_asked("off_word", "ssb off now", "error: args\n");
+    ssb_not_asked("off_case", "ssb OFF", "error: ssb\n");
+}
+
 static uint32_t may_write_from, may_write_to; // the octets the "flash write" line being sent names (none: equal)
 static unsigned writes_elsewhere;              // flash_write() calls outside them
 
@@ -1599,6 +1773,7 @@ static const struct {
     {"state_dual", scenario_state_dual},
     {"state_radio", scenario_state_radio},
     {"state_aprs_sms", scenario_state_aprs_sms},
+    {"state_ysf", scenario_state_ysf},
     {"key_names", scenario_key_names},
     {"key_kinds", scenario_key_kinds},
     {"key_busy", scenario_key_busy},
@@ -1626,6 +1801,11 @@ static const struct {
     {"long32", scenario_long32},
     {"aprs_gateway_all_ones", scenario_aprs_gateway_all_ones},
     {"flash_write", scenario_flash_write},
+    {"ssb_tone", scenario_ssb_tone},
+    {"ssb_env", scenario_ssb_env},
+    {"ssb_wave", scenario_ssb_wave},
+    {"ssb_fm", scenario_ssb_fm},
+    {"ssb_off", scenario_ssb_off},
 };
 
 int main(int argc, char **argv)

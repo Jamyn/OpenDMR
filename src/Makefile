@@ -14,6 +14,7 @@ CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 OBJDUMP := $(CROSS)objdump
 READELF := $(CROSS)readelf
+NM      := $(CROSS)nm
 SIZE    := $(CROSS)size
 
 BUILD   := build
@@ -197,6 +198,18 @@ check-configs:
 	  then echo "  $$c: ok, $$(( 0x44400 - 0x$$($(CROSS)nm $$d/opendmr.elf | sed -n 's/ N g_top_irqstack$$//p') )) bytes of RAM free"; \
 	  else echo "  $$c: FAILED, $$d.log:"; grep -m2 -E "error|overflow|does not fit|runs into" $$d.log; fail=1; fi; \
 	done; [ -z "$$fail" ] && rm -rf build/check
+
+# No heap: hal/newlib.c's allocator always fails, so an object that calls it, or a newlib function that allocates
+# inside (the float conversions, streams, the *asprintf family), gets NULL on the radio
+HEAP_CALLS := malloc|calloc|realloc|free|memalign|aligned_alloc|strdup|strndup|_strdup_r|_sbrk|_sbrk_r|_malloc_r
+HEAP_CALLS := $(HEAP_CALLS)|_calloc_r|_realloc_r|_free_r|strtod|strtof|strtold|atof|asprintf|vasprintf|fopen|fdopen
+HEAP_CALLS := $(HEAP_CALLS)|setvbuf|tmpfile
+check-alloc: $(OBJS)
+	@if $(NM) -A -u $(OBJS) | grep -E ' U ($(HEAP_CALLS))$$'; then \
+	  echo "  ERROR: a heap call above: the firmware has no heap (hal/newlib.c), use a static buffer"; exit 1; fi
+
+$(TARGET).bin: check-alloc
+.PHONY: check-alloc
 
 clean:
 	rm -rf $(BUILD)

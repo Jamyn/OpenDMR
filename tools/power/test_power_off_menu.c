@@ -80,6 +80,7 @@ void security_set_lock_pin(bool on) { (void)on; }
 bool ui_list_places_kept(void) { return false; }
 void ui_list_places_keep(bool keep) { (void)keep; }
 void gps_set_enabled(bool on) { (void)on; }
+volatile uint8_t ssb_tx_enabled; // ssb_tx.c's, off at every start
 void (*ui_list_settings_take)(void);
 void (*ui_list_settings_restore)(void);
 void (*ui_list_settings_drop)(void);

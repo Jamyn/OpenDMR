@@ -41,6 +41,7 @@
 #include "gps.h"
 #include "power.h"
 #include "list_screen.h"
+#include "ssb_tx.h"
 #include "config_snapshot.h"
 
 static struct {
@@ -53,6 +54,7 @@ static struct {
     bool boot_pin;
     bool lock_pin;
     bool places_kept;
+    uint8_t ssb_tx; // RAM only: put back, never saved
 } copy;
 
 static bool gps_on(uint8_t mode)
@@ -70,6 +72,7 @@ void config_snapshot_take(void)
     copy.boot_pin = security_boot_pin_on();
     copy.lock_pin = security_lock_pin_on();
     copy.places_kept = ui_list_places_kept();
+    copy.ssb_tx = ssb_tx_enabled;
     copy.taken = true;
 }
 
@@ -101,6 +104,7 @@ void config_snapshot_restore(void)
         security_set_lock_pin(copy.lock_pin);
     }
     ui_list_places_keep(copy.places_kept);
+    ssb_tx_enabled = copy.ssb_tx;
     if (gps_on(settings.gps) != gps_was) {
         gps_set_enabled(gps_on(settings.gps));
     }

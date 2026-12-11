@@ -58,7 +58,7 @@ r.mode('vfo')                         # the home screen in VFO mode ('channel'),
 | `help [GROUP]` | names | The command names (no usage text in the firmware: this page is the usage) |
 | `state [GROUP]` | key=value | All groups, or one: `ui`, `channel`, `dual`, `radio`, `aprs`, `sms`, `reset`, `counters` |
 | `set [vfo=A\|B] KEY=VALUE ...` | ok | The VFO or channel shown, or (`vfo=`) that VFO whatever is shown; see below |
-| `dual on\|off` | ok | The dual watch on or off, as the quick menu does it (on: shown over the home screen) |
+| `dual on\|off` | ok | The dual watch on or off, as the editing screen's Dual watch tile does it (on: shown over the home screen) |
 | `key NAME[+NAME] [press\|release\|long]` | ok | A key. NAME: `green red up down left right star hash 0`-`9 sk1 sk2 ptt`; `sk1+star` is star with SK1 held; no kind: pressed and released |
 | `knob STEPS` | ok | The knob turned, + clockwise (-100 .. 100) |
 | `ptt on\|off` | ok | The PTT pressed or released: the press or release event straight into the UI queue |
@@ -130,6 +130,7 @@ set mode=FM rx_tone=88.5 tx_tone=D023N power=1 sql=5 bw=12.5
 | `cc` | DMR colour code 0 .. 15 |
 | `nac` | P25 NAC, hex, 0 .. FFF |
 | `ran` | NXDN RAN 0 .. 63 |
+| `rate` | NXDN only: `48` (NXDN48), `96` (NXDN96, received only) |
 | `can` | M17 CAN 0 .. 15 |
 | `dgid` | YSF DG-ID 0 .. 99 |
 
@@ -147,9 +148,9 @@ set mode=FM rx_tone=88.5 tx_tone=D023N power=1 sql=5 bw=12.5
 
 | Group | Keys |
 |---|---|
-| `ui` | `screen` (vfo, channel, list, quick_menu, ... other), a list's `title sel count row value`, `home` (vfo / channel) |
+| `ui` | `screen` (vfo, channel, list, channel_grid (the editing screen: `row` the tile, `value` its value), channel_value, ... other), a list's `title sel count row value`, `home` (vfo / channel) |
 | `dual` | `dual` (on / off), `dual_path1` `dual_path2` (A, B: the VFOs; else the channel's number), `dual_selected`, `dual_current` and `dual_tx` (1 / 2: the selected path, the one on the radio now, the one the PTT would transmit on), `dual_state` (watching, checking, receiving, hang) |
-| `channel` | VFO: `vfo rx tx mode scan`; channel: `channel name rx tx mode zone scan` (as stored); `use` (mode ts sql power bw tg in use); `on_rx on_tx on_name on_mode`: the channel the radio is on, key and `set` changes included, with its mode's value (`DMR cc=1`, `P25 NAC 293`, `NXDN ran=1`, `M17 can=0`, `YSF dgid=0`, `FM rx_tone=none tx_tone=none`) |
+| `channel` | VFO: `vfo rx tx mode scan`; channel: `channel name rx tx mode zone scan` (as stored); `use` (mode ts sql power bw tg in use); `on_rx on_tx on_name on_mode`: the channel the radio is on, key and `set` changes included, with its mode's value (`DMR cc=1`, `P25 NAC 293`, `NXDN ran=1 rate=48`, `M17 can=0`, `YSF dgid=0`, `FM rx_tone=none tx_tone=none`) |
 | `radio` | `receiving transmitting radio dbm signal noise lockouts rf_lock rf_chip rf_name rf_on_air` |
 | `aprs` | `aprs_via aprs_gateway aprs_flags aprs_lat aprs_lon` |
 | `sms` | `sms_format` |

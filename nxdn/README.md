@@ -14,6 +14,7 @@ OpenDMR 的 NXDN 研究和实现（分支 `feature/nxdn`）。只按公开规范
 | `py/pi.py`、`py/pi_switch.py`、`py/run_alt.py`、`py/sweep.py` | 树莓派热点（Pi-Star + pistar-signal-gen）：ssh 控制（地址、密码只放环境变量 `PISTAR_HOST` / `PISTAR_PASS`）、P25 / NXDN 交替发射、交替发射同时在电台上抓取、增益和频偏扫描 |
 | `py/radio_tx.py`、`py/radio_pair.py`、`py/chip96.py`、`py/patterns.py` | 电台对电台的 NXDN96：固件 `p25_phy_tx_test(..., 1)` 循环发 `p25_phy_tx_loop` 里的符号；先让接收端开始抓、发射时写频线保持安静、发完再读回；按 4800 符号/秒分析；简单图样帧 |
 | `py/tx_test.py`、`py/hs_sweep.py`、`py/hs_trace.py`、`py/hs_compare.py`、`py/tx_level.py`、`c/check_tx.py` | 固件发射的测试：两台电台一发一收看计数器；热点（MMDVMHost 开 NXDN）收我们的信号，扫参数看日志；从 MMDVMHost 的调制解调器跟踪里取帧、找 FSW、和我们发的帧逐比特比；用另一台电台的鉴频器量频偏；电脑上编译固件的发射部分和 `tx.py` 逐符号对比 |
+| `py/sym_errors.py` | 固件接收（`c/test_core.c` 用 `NXDN_DEBUG` 编译，`NXDN_SYM_OUT`）的符号误码：CRC 通过的 SACCH、FACCH1 重新编码就是发的符号，逐个和判决前的软符号比；按发送电平列出判成什么、均值、标准差 |
 | `py/probe_l2.py` | 排查用：各种交织、打孔、抽头顺序的组合，看哪种和录音对得上 |
 | `data/` | 下载的规范 PDF 和录音，**不进仓库**（`.gitignore`）：`spec/NXDN-TS-1-*.pdf`（qsl.net/k/kb9mwr 的镜像）、`iq/NXDN48 IQ.wav`、`iq/NXDN96 IQ.wav`（sigidwiki.com 的 NXDN_IQ.zip） |
 
@@ -268,3 +269,42 @@ COM22 用 `tap_grab.py` 抓 40 段 256 ms 录音，电脑上 `tap_ber.py`（`nxd
 - 复核（同日，修了 FD6818 切过 SSB 后中频为 0、AFC 关着的问题之后，`c110_*`，−113 dBm）：有信号的部分低通 1440 +
   重估电平 36 个错比特 / 208 帧，低通 2000 + 重估电平 4 个；发射结束后的噪声里偶尔锁上一次、解出两帧乱码（1440 时没有）。
   前两批录音是在 FD6818 被切坏的状态下录的，结论不变。
+
+## 固件里的 NXDN96 接收（2026-12-10，商用中继）
+
+- 本地有一个商用 NXDN96 中继（460.500 MHz 下行，DSD+ 能解）。录音：信道切到 M17 模式，读 M17 的原始录音抽头
+  （`m17_raw_tap`，和 `p25_soft/py/capture.py` 一样：平坦的鉴频输出，8 kHz，一次 12000 个采样 1.5 s）；DMR 模式下软件
+  接收一直占着录音，`nxdn_af_capture()` 不能用了（返回 −1）。`af_demod.py --baud 4800` 加 `frames.py` 解：
+  **9600 EHR、明语、RAN 3**，组呼 119 → TG 0；SACCH 里还有厂家 0x68 的 PROP_FORM。语音帧（4 个 VCH）和两个 FACCH1 的帧
+  （VCALL）一帧隔一帧，所以语音仍是每 80 ms 4 个 AMBE 帧，和 NXDN48 一样的节奏。
+- 固件：`nxdn_core.c` 加了速率参数（`nxdn_rx_init(..., nxdn96)`）：每符号 5/3 个采样，输入滤波用 DMR / P25 同速率的
+  根升余弦（`fsk4_rrc_4800`），其余（找同步、定时、解帧）是同一份代码。NXDN48 不变：生成的 NXDN48 信号上新旧代码的输出
+  逐比特相同。信道：信道详情的“速率”一项（flag3 0x02，`codeplug_channel_nxdn96()`，#509）；
+  NXDN96 只收（`codeplug_channel_rx_only()`），发射还是 NXDN48 的。
+- 4 段中继录音（−103 dBm，FD6818 用数字模式的 12.5 kHz 带宽），`sym_errors.py` 量 SACCH / FACCH1 的符号误码：
+
+  | 接收选项（`nxdn_rx_opt96`） | 符号误码 |
+  |---|---|
+  | 1 按判决重估电平（NXDN48 的） | 11.0 % |
+  | 1 + 2 三抽头均衡 | 4.4 % |
+  | 1 + 2 + 4 每帧用全部 192 个符号细调定时（±1/4 采样） | 4.7 % |
+
+  每段 36 帧全部锁上，LICH、SACCH、FACCH1 全对（卷积码扛得住），语音帧（只有 Golay）错得多。
+- 同样的接收代码，`tx.py --baud 4800` 生成的干净 NXDN96（鉴频到 8 kHz）：**0 个错**；12 dB 信噪比 0.7 %。所以 4 % 不是
+  解调的问题。查过的：没削波（峰值 ±9000）；最小二乘拟合均衡器，前后符号的线性码间干扰几乎是 0；撤销一阶高通更差；
+  定时偏 ±0.2 采样误码翻倍（眼图很窄），平均已经在最好处。误码和前后符号的组合有关、但不是线性的。
+- **原因是 FD6818 的中频带宽**：数字模式下寄存器 0x43 都是 0x4048（12.5 kHz 模式）。中继有信号时轮流换 0x43 录音
+  （同一段时间，−103 dBm）：
+
+  | 0x43 | 符号误码 |
+  |---|---|
+  | 0x4048（数字模式原来的，12.5 kHz） | 3.6 – 3.9 % |
+  | 0x7048（12.5 kHz，RF 滤波位放到最宽） | 3.9 – 4.5 % |
+  | 0x3028（FM 25 kHz 的值） | 0.00 – 0.05 % |
+  | 0x7028 | 0.00 % |
+
+  起作用的是带宽模式位（25 kHz），不是 RF 滤波位：NXDN96 的频偏 ±2400 Hz，比 P25（±1800 Hz，同一通路 0 误码）大，
+  12.5 kHz 模式把它弄坏了。现在 NXDN96 信道接收时用 25 kHz 的值（`radio_rx.c` `receive_on()` 传 wide，`trx.c`
+  `bandwidth()` 数字模式下 wide 就是 25 kHz；NXDN96 不发射，DMR 等其他数字模式不变）。
+- 25 kHz 带宽的 3 段录音上再比接收选项：1 是 1.09 %，1 + 2 是 0.05 %，**1 + 2 + 4 是 0.02 %**（9174 个符号错 2 个），
+  NXDN96 用 1 + 2 + 4（`nxdn_rx_opt96` 7）。

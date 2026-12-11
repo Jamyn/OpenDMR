@@ -45,13 +45,13 @@ def stop_scan(rx):
 
 
 def lockout_off(rx):
-    """the quick menu's Scan lockout on 144.100 set to Off"""
+    """the editing screen's Lockout tile on 144.100 set to Off (the knob back)"""
     rx.tune(144.1)
-    s = rx.quick_menu('Scan lockout')
+    s = rx.edit('Lockout')
     for _ in range(2):
         if s['value'] == 'Off':
             break
-        rx.key('left')
+        rx.knob(-1)
         s = rx.state()
     rx.home()
     return s['value']
@@ -112,14 +112,14 @@ def test_scan_lockouts(scanner, radio2, ptt):
         assert stands_on_144_1(rx) == 0, '2. the scan stood on 144.100 again'
         stop_scan(rx)
 
-    # 3. the quick menu on the current frequency: off / temporary / permanent (no signal needed)
+    # 3. the editing screen's tile on the current frequency: off / temporary / permanent, the knob changes it
     rx.tune(144.1)
-    assert rx.quick_menu('Scan lockout')['value'] == 'Permanent', '3. quick menu on 144.100'
-    for key, value, lockouts in (('left', 'Temp', '0,1,0'), ('left', 'Off', '0,0,0'), ('right', 'Temp', '0,1,0'),
-                                 ('right', 'Permanent', '0,0,1'), ('left', 'Temp', '0,1,0'), ('left', 'Off', '0,0,0')):
-        rx.key(key)
+    assert rx.edit('Lockout')['value'] == 'Permanent', '3. editing screen on 144.100'
+    for step, value, lockouts in ((-1, 'Temp', '0,1,0'), (-1, 'Off', '0,0,0'), (1, 'Temp', '0,1,0'),
+                                  (1, 'Permanent', '0,0,1'), (-1, 'Temp', '0,1,0'), (-1, 'Off', '0,0,0')):
+        rx.knob(step)
         s = rx.state()
-        assert (s['value'], s['lockouts']) == (value, lockouts), '3. %s: %s' % (key, value)
+        assert (s['value'], s['lockouts']) == (value, lockouts), '3. knob %+d: %s' % (step, value)
     rx.home()
 
     with ptt(tx):

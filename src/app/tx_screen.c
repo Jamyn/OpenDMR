@@ -467,7 +467,8 @@ static void draw_bottom(void)
 
     bottom.mode = codeplug_mode_name(tx.channel.mode);
     bottom.item1 = bars_power_label(power);
-    bottom.item2 = (tx.channel.mode == CODEPLUG_MODE_NXDN) ? "6.25K" : ((tx.channel.flag4 & FLAG4_WIDE) ? "25K" : "12.5K");
+    bottom.item2 = (tx.channel.mode == CODEPLUG_MODE_NXDN) ? (codeplug_channel_nxdn96(&tx.channel) ? "12.5K" : "6.25K")
+                                                           : ((tx.channel.flag4 & FLAG4_WIDE) ? "25K" : "12.5K");
     bars_draw_mode(&bottom);
 }
 

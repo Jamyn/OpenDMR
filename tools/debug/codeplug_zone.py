@@ -254,11 +254,11 @@ def go_to(radio, name, most=40):
 
 
 def new_channel(radio):
-    """The VFO, then its quick menu, VFO --> New Chan (the first press asks to confirm), back on the channel screen"""
+    """The VFO, then its editing screen, VFO --> New Chan (the first press asks to confirm), back on the channel screen"""
     channel_screen(radio)
     radio.key('red')
     radio.wait(lambda s: s['screen'] == 'vfo')
-    radio.quick_menu('VFO --> New Chan')
+    radio.edit('New chan')
     radio.key('green')
     radio.key('green')
     return radio.wait(lambda s: s['screen'] == 'channel')

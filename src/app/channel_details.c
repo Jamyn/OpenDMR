@@ -30,9 +30,8 @@
  * OpenDMR, screen: the channel details (menuChannelDetails.c, docs/ui-design.md 5.6). The 27 items of the
  * channel (or VFO) of the home screen, in a list as the settings: UP / DOWN move, LEFT / RIGHT (and the rotary) change
  * the value of the channel itself (the home screen's, channel_screen_edit() / vfo_screen_vfo()): the radio follows after
- * the event (ui_tune()). A change is kept only with OK (the left key: written to the codeplug, a VFO saved, home);
- * any other way out (the right key, held: home; the PTT's screen over it; the power off) puts the channel back as it
- * was. The soft keys: OK / Cancel once something changed, else Back.
+ * the event (ui_tune()). A change is in use at once and kept (no OK / Cancel): the channel is written to the codeplug
+ * (a VFO saved) once, when the screen is left (the right key, held: home) or at the power off.
  * Rx, Tx and DMR ID: the keypad enters a number (8 digits, then the left key or the 8th digit sets it, LEFT deletes,
  * the right key cancels); LEFT / RIGHT on Rx / Tx set Tx to Rx plus a repeater shift. The name is edited in place
  * with text_entry.c (keypad letters, LEFT / RIGHT move, SK2 + LEFT deletes, SK2 + RIGHT inserts).
@@ -58,6 +57,7 @@
 #include "text_entry.h"
 #include "power.h"
 #include "channel_details.h"
+#include "channel_actions.h"
 
 enum {
     ITEM_NAME = 0,
@@ -76,6 +76,7 @@ enum {
     ITEM_TOT,
     ITEM_RX_ONLY,
     ITEM_P25_TRUNK,
+    ITEM_NXDN_RATE,
     ITEM_ZONE_SKIP,
     ITEM_ALL_SKIP,
     ITEM_VOX,
@@ -128,13 +129,14 @@ static codeplug_channel_t *edit;    // the home screen's channel or VFO, changed
 static codeplug_channel_t original; // as it was when the screen was entered: written when it changed
 static int ref;                 // channel_details_current_ref() when it was opened
 static char name[NAME_LENGTH + 1];
-static bool active;    // on screen (the power off puts back what OK didn't keep)
-static bool confirmed; // OK: leave() writes it; else leave() puts it back
+static bool active; // on screen (the power off writes it)
 static bool name_editable; // not for a VFO
 static text_entry_t name_entry;
 static int shift_index;
 static digit_entry_t entry; // Rx, Tx, DMR ID
 static int entry_item;
+static bool entry_open;          // the grid's: an entry the menu key started, no digit typed yet
+static bool entry_keeps_offset; // the grid's: a receive frequency typed moves the transmit one along
 
 int channel_details_current_ref(void)
 {
@@ -197,11 +199,10 @@ static int *selected(void)
     return (int *)ui_state();
 }
 
-static void format_css(const char *direction, uint16_t tone, char *label, size_t label_size, char *out, size_t size)
+// The label: "Tone" the receive one, "Tone(TX)" the transmit one (CTCSS or DCS shows in the value: 88.5Hz, D023N)
+static void format_css(bool tx, uint16_t tone, char *label, size_t label_size, char *out, size_t size)
 {
-    bool dcs = ((tone != CODEPLUG_CSS_NONE) && (tone & TONES_DCS));
-
-    snprintf(label, label_size, "%s %s", direction, (dcs ? "DCS" : "CTCSS"));
+    snprintf(label, label_size, "%s%s", text(TEXT_UI_TONE), tx ? "(TX)" : "");
     if (edit->mode != CODEPLUG_MODE_FM) { // a channel with an APRS configuration too (#400): its voice uses them
         snprintf(out, size, "%s", text(TEXT_N_A));
     } else if (tone == CODEPLUG_CSS_NONE) {
@@ -399,6 +400,11 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
                 set_bit(&edit->flag3, CODEPLUG_FLAG3_P25_TRUNK, on);
             }
             break;
+        case ITEM_NXDN_RATE: // NXDN48 / NXDN96 (codeplug_channel_nxdn96())
+            if (is_nxdn()) {
+                set_bit(&edit->flag3, CODEPLUG_FLAG3_NXDN96, on);
+            }
+            break;
         case ITEM_ZONE_SKIP:
             set_bit(&edit->flag4, FLAG4_ZONE_SKIP, on);
             break;
@@ -409,9 +415,8 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
             set_bit(&edit->flag4, FLAG4_VOX, on);
             break;
         case ITEM_POWER:
-            if (!is_vfo()) {
-                step_value(&edit->libre_dmr_power, direction, 0, POWER_MAX);
-            }
+            // a VFO has its own power always (vfo_screen_vfo()): no "from the master"
+            step_value(&edit->libre_dmr_power, direction, is_vfo() ? 1 : 0, POWER_MAX);
             break;
         case ITEM_SQUELCH:
             if (fm) {
@@ -476,6 +481,10 @@ static void format_frequency(uint32_t frequency, char *out, size_t size)
 }
 
 // The label and the value of an item (menuChannelDetails.c updateScreen())
+// While the grid's items are found: N/A as a mark no text is (in Chinese N/A and None read the same)
+#define NA_MARK "\x01"
+static bool finding_na;
+
 static void format_item(int item, char *label, size_t label_size, char *out, size_t size)
 {
     static const text_id_t ta_values[] = {TEXT_OFF, TEXT_APRS, TEXT_TA_TEXT, TEXT_BOTH};
@@ -492,6 +501,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         [ITEM_TOT] = TEXT_TOT,
         [ITEM_RX_ONLY] = TEXT_RX_ONLY,
         [ITEM_P25_TRUNK] = TEXT_P25_TRUNK_FOLLOW,
+        [ITEM_NXDN_RATE] = TEXT_NXDN_RATE,
         [ITEM_ZONE_SKIP] = TEXT_ZONE_SKIP,
         [ITEM_ALL_SKIP] = TEXT_ALL_SKIP,
         [ITEM_POWER] = TEXT_CHANNEL_POWER,
@@ -504,7 +514,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         [ITEM_FORCE_DMO] = TEXT_DMR_FORCE_DMO,
     };
     bool fm = !is_dmr();
-    const char *na = text(TEXT_N_A);
+    const char *na = finding_na ? NA_MARK : text(TEXT_N_A);
 
     snprintf(label, label_size, "%s", text(labels[item]));
     out[0] = '\0';
@@ -609,20 +619,20 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             break;
         }
         case ITEM_RX_CSS:
-            format_css(text(TEXT_RX), edit->rx_tone, label, label_size, out, size);
+            format_css(false, edit->rx_tone, label, label_size, out, size);
             if (is_nxdn() || is_m17() || is_ysf() || is_dstar()) {
                 snprintf(out, size, "%s", na);
             }
             break;
         case ITEM_TX_CSS:
-            format_css(text(TEXT_TX), edit->tx_tone, label, label_size, out, size);
+            format_css(true, edit->tx_tone, label, label_size, out, size);
             if (is_nxdn() || is_m17() || is_ysf() || is_dstar()) {
                 snprintf(out, size, "%s", na);
             }
             break;
         case ITEM_BANDWIDTH:
-            if (is_nxdn()) { // NXDN48
-                snprintf(out, size, "6.25kHz");
+            if (is_nxdn()) { // as the rate: NXDN48, NXDN96 (Rate)
+                snprintf(out, size, "%s", codeplug_channel_nxdn96(edit) ? "12.5kHz" : "6.25kHz");
                 break;
             }
             snprintf(out, size, "%s", ((!fm || is_m17() || is_ysf() || is_dstar())
@@ -630,9 +640,15 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
                                                        : ((edit->flag4 & FLAG4_BANDWIDTH_25K) ? "25kHz" : "12.5kHz")));
             break;
         case ITEM_STEP: {
-            unsigned step = vfo_screen_step_of(edit);
+            unsigned step = vfo_screen_step_of(edit); // 10 Hz: 25kHz, 12.5kHz, 6.25kHz (no zeros after the point)
 
-            snprintf(out, size, "%u.%02ukHz", step / 100, step % 100);
+            if ((step % 100) == 0) {
+                snprintf(out, size, "%ukHz", step / 100);
+            } else if ((step % 10) == 0) {
+                snprintf(out, size, "%u.%ukHz", step / 100, (step % 100) / 10);
+            } else {
+                snprintf(out, size, "%u.%02ukHz", step / 100, step % 100);
+            }
             break;
         }
         case ITEM_TOT:
@@ -648,6 +664,9 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         case ITEM_P25_TRUNK:
             snprintf(out, size, "%s", is_p25() ? on_off(codeplug_channel_p25_trunk(edit)) : na);
             break;
+        case ITEM_NXDN_RATE:
+            snprintf(out, size, "%s", is_nxdn() ? (codeplug_channel_nxdn96(edit) ? "NXDN96" : "NXDN48") : na);
+            break;
         case ITEM_ZONE_SKIP:
             snprintf(out, size, "%s", on_off(edit->flag4 & FLAG4_ZONE_SKIP));
             break;
@@ -661,9 +680,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
                 ((fm && (edit->aprs_config_index != 0)) ? na : text((edit->flag4 & FLAG4_VOX) ? TEXT_ON : TEXT_OFF)));
             break;
         case ITEM_POWER:
-            if (is_vfo()) {
-                snprintf(out, size, "%s", na);
-            } else if (edit->libre_dmr_power == 0) {
+            if (edit->libre_dmr_power == 0) {
                 snprintf(out, size, "%s", text(TEXT_FROM_MASTER));
             } else {
                 snprintf(out, size, "%s", bars_power_label((edit->libre_dmr_power - 1) % POWER_MAX));
@@ -730,6 +747,11 @@ static bool entry_set(uint32_t value)
     } else if (!codeplug_frequency_is_valid(value)) {
         return false;
     } else if (entry_item == ITEM_RX) {
+        uint32_t tx = value + (edit->tx_freq - edit->rx_freq);
+
+        if (entry_keeps_offset && codeplug_frequency_is_valid(tx)) {
+            edit->tx_freq = tx;
+        }
         edit->rx_freq = value;
     } else {
         edit->tx_freq = value;
@@ -749,22 +771,33 @@ static bool handle_entry(const ui_event_t *ev)
 
 /* The screen */
 
-static void power_off_put_back(void);
+static void power_off_save(void);
 
-static void enter(void *arg)
+// The repeater shift Tx has now, when it is one of them (the next LEFT / RIGHT from there)
+static void find_shift(void)
+{
+    int32_t offset = (int32_t)(edit->tx_freq - edit->rx_freq);
+
+    for (int i = -SHIFT_MAX; i <= SHIFT_MAX; i++) {
+        if (((int32_t)shifts[(i < 0) ? -i : i] * ((i < 0) ? -10000 : 10000)) == offset) {
+            shift_index = i;
+            return;
+        }
+    }
+}
+
+void channel_details_open(void)
 {
     static bool registered;
 
-    (void)arg;
     if (!registered) {
         registered = true;
-        power_off_save_register(power_off_put_back);
+        power_off_save_register(power_off_save);
     }
     active = true;
-    confirmed = false;
     ref = channel_details_current_ref();
-    *selected() = ITEM_NAME;
     digit_entry_stop(&entry);
+    entry_open = false;
     shift_index = 0;
     edit = (ref < 0) ? vfo_screen_vfo(-1 - ref) : ((ref > 0) ? channel_screen_edit() : NULL);
     if (edit == NULL) {
@@ -774,10 +807,20 @@ static void enter(void *arg)
         return;
     }
     memcpy(&original, edit, sizeof(original));
+    find_shift();
 
     codeplug_name_to_string(edit->name, name, NAME_LENGTH);
     name_editable = !is_vfo();
     text_entry_start(&name_entry, name, NAME_LENGTH, false);
+}
+
+// Pushed: on the item arg - 1 (the grid's), else the first; back on top: where it was
+static void enter(void *arg)
+{
+    if (arg) {
+        *selected() = (int)(uintptr_t)arg - 1;
+    }
+    channel_details_open();
 }
 
 // The name (no empty one, as the CPS: then the one it had), and the channel into the codeplug when it changed
@@ -802,49 +845,200 @@ static void save(void)
     memcpy(&original, edit, sizeof(original));
 }
 
-// Something changed since the screen was entered (the channel, or the name being typed)
-static bool changed(void)
+// Switched off on this screen: written as leaving it does
+static void power_off_save(void)
 {
-    char was[NAME_LENGTH + 1];
-
-    if (ref == 0) {
-        return false;
+    if (active) {
+        save();
     }
-    codeplug_name_to_string(original.name, was, NAME_LENGTH);
-    return (memcmp(edit, &original, sizeof(original)) != 0) || (name_editable && (strcmp(was, name) != 0));
 }
 
-// Cancel: the channel or VFO as it was when the screen was entered, nothing written
-static void put_back(void)
+void channel_details_close(void)
 {
-    if (ref == 0) {
-        return;
-    }
-    memcpy(edit, &original, sizeof(original));
-    codeplug_name_to_string(edit->name, name, NAME_LENGTH);
-    text_entry_start(&name_entry, name, NAME_LENGTH, false);
-}
-
-// Switched off on this screen without OK: put back (a VFO saved again, its saver may have come first)
-static void power_off_put_back(void)
-{
-    if (active && !confirmed && changed()) {
-        put_back();
-        if (is_vfo()) {
-            vfo_screen_save(-1 - ref);
-        }
-    }
+    active = false;
+    save();
+    channel_actions_close();
 }
 
 static void leave(void)
 {
     ui_timer_stop();
-    active = false;
-    if (confirmed) {
-        save();
-    } else {
-        put_back();
+    channel_details_close();
+}
+
+/* For the channel grid (channel_grid.c): its tiles are these items, changed as here */
+
+// The grid's items in their order; those the channel's mode has no use for (N/A) are left out
+static const uint8_t grid_items[] = {
+    ITEM_POWER,     ITEM_MODE,     ITEM_SQUELCH,   ITEM_BANDWIDTH, ITEM_RX_CSS,    ITEM_TX_CSS,  ITEM_TIMESLOT,
+    ITEM_COLOUR_CODE, ITEM_CONTACT, ITEM_TG_LIST,  ITEM_NXDN_RATE, ITEM_P25_TRUNK, ITEM_STEP,    ITEM_TOT,
+    ITEM_VOX,       ITEM_ZONE_SKIP, ITEM_ALL_SKIP, ITEM_RX_ONLY,   ITEM_APRS,
+};
+
+int channel_details_grid_items(uint8_t *items, int max)
+{
+    int count = 0;
+
+    for (size_t i = 0; (i < sizeof(grid_items)) && (count < max); i++) {
+        char label[VALUE_SIZE];
+        char value[VALUE_SIZE * 2];
+
+        finding_na = true;
+        format_item(grid_items[i], label, sizeof(label), value, sizeof(value));
+        finding_na = false;
+        if (strcmp(value, NA_MARK) != 0) {
+            items[count++] = grid_items[i];
+        }
     }
+    return count + channel_actions_items(items + count, max - count); // then the radio's settings and the actions
+}
+
+void channel_details_format(int item, char *label, size_t label_size, char *value, size_t value_size)
+{
+    if (channel_actions_owns(item)) {
+        channel_actions_format(item, label, label_size, value, value_size);
+        return;
+    }
+    format_item(item, label, label_size, value, value_size);
+}
+
+void channel_details_change(int item, int direction)
+{
+    if (channel_actions_owns(item)) {
+        channel_actions_change(item, direction);
+        return;
+    }
+    change(item, direction, false, 0);
+}
+
+// The value an item would have after steps changes (the channel and the shift put back after)
+void channel_details_preview(int item, int steps, char *value, size_t value_size)
+{
+    codeplug_channel_t now = *edit;
+    int shift = shift_index;
+    char label[VALUE_SIZE];
+
+    if (channel_actions_owns(item)) {
+        channel_actions_preview(item, steps, value, value_size);
+        return;
+    }
+
+    for (int n = 0; n < ((steps < 0) ? -steps : steps); n++) {
+        change(item, (steps > 0) ? 1 : -1, false, 0);
+    }
+    format_item(item, label, sizeof(label), value, value_size);
+    *edit = now;
+    shift_index = shift;
+}
+
+static codeplug_channel_t marked; // channel_details_mark()
+
+void channel_details_mark(void)
+{
+    marked = *edit;
+    channel_actions_mark();
+}
+
+void channel_details_back_to_mark(void)
+{
+    *edit = marked;
+    channel_actions_back_to_mark();
+}
+
+bool channel_details_is_bool(int item)
+{
+    return channel_actions_owns(item) ? channel_actions_is_bool(item) : item_is_bool(item);
+}
+
+/* The grid's frequency cards: RX and TX */
+
+_Static_assert((ITEM_RX == CHANNEL_DETAILS_RX) && (ITEM_TX == CHANNEL_DETAILS_TX), "channel_details.h");
+
+void channel_details_frequency(bool tx, char *frequency, size_t frequency_size, char *offset, size_t offset_size)
+{
+    int32_t diff = (int32_t)(edit->tx_freq - edit->rx_freq); // 10 Hz
+    uint32_t size = (uint32_t)((diff < 0) ? -diff : diff);
+    char sign = (diff < 0) ? '-' : '+';
+
+    digit_entry_format_frequency(tx ? edit->tx_freq : edit->rx_freq, frequency, frequency_size);
+    if (!tx || (diff == 0)) {
+        offset[0] = '\0';
+    } else if ((size % 100000) == 0) {
+        snprintf(offset, offset_size, "%c%luM", sign, (unsigned long)(size / 100000));
+    } else {
+        snprintf(offset, offset_size, "%c%lu.%03luM", sign, (unsigned long)(size / 100000),
+                 (unsigned long)((size % 100000) / 100));
+    }
+}
+
+void channel_details_step_frequency(bool tx, int direction)
+{
+    if (tx) {
+        apply_shift(direction);
+        return;
+    }
+    int32_t step = (int32_t)vfo_screen_step_of(edit) * direction;
+    uint32_t rx = edit->rx_freq + (uint32_t)step;
+    uint32_t tx_freq = edit->tx_freq + (uint32_t)step;
+
+    if (!codeplug_frequency_is_valid(rx)) {
+        return;
+    }
+    edit->rx_freq = rx;
+    if (codeplug_frequency_is_valid(tx_freq)) {
+        edit->tx_freq = tx_freq;
+    }
+}
+
+bool channel_details_frequency_key(bool tx, const ui_event_t *ev)
+{
+    int digit = ui_key_digit(ev->key);
+    bool press = (ev->type == UI_EVENT_KEY_PRESS);
+
+    if (!entry_open && !digit_entry_active(&entry)) { // a digit (no frequency under 100 MHz) or the menu key starts it
+        if (!press || !((digit > 0) || ((digit < 0) && (ev->key == UI_KEY_GREEN))) || (ev->modifiers != 0)) {
+            return false;
+        }
+        entry = (digit_entry_t){.max = DIGITS, .dot_after = FREQ_DOT_AFTER, .zero_fill = true};
+        entry_item = tx ? ITEM_TX : ITEM_RX;
+        entry_keeps_offset = true;
+        entry_open = true;
+        if (digit < 0) {
+            return true;
+        }
+    }
+    if ((entry.count == 0) && (digit == 0)) {
+        return true; // no frequency under 100 MHz
+    }
+    if (!digit_entry_handle(&entry, ev, entry_set) && (entry.count == 0)) {
+        // nothing typed: the menu key or the back key ends it
+        if ((press && (ev->key == UI_KEY_GREEN)) || ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_RED))) {
+            entry_open = false;
+        }
+        return true;
+    }
+    if ((entry.count == 0) && (ev->key != UI_KEY_LEFT)) { // set, or the back key: done
+        entry_open = false;
+    }
+    return true;
+}
+
+const digit_entry_t *channel_details_frequency_entry(bool tx)
+{
+    if ((!entry_open && !digit_entry_active(&entry)) || (entry_item != (tx ? ITEM_TX : ITEM_RX))) {
+        return NULL;
+    }
+    return &entry;
+}
+
+void channel_details_heading(char *title, size_t title_size, char *frequency, size_t frequency_size, char *mode,
+                             size_t mode_size)
+{
+    char label[VALUE_SIZE];
+
+    format_item(ITEM_NAME, label, sizeof(label), title, title_size);
+    digit_entry_format_frequency(edit->rx_freq, frequency, frequency_size);
+    snprintf(mode, mode_size, "%s", codeplug_mode_name(edit->mode));
 }
 
 static bool handle(const ui_event_t *ev)
@@ -875,15 +1069,9 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
-    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN)) {
+    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN)) { // the name typed ends (save(): none empty)
         text_entry_commit(&name_entry);
-        if (name_editable && (name[0] == '\0')) { // no empty name, as the CPS
-            *selected() = ITEM_NAME;
-            return true;
-        }
-        confirmed = true;
-        ui_home(); // leave() writes it
-        return false;
+        return true;
     }
 
     if ((ev->type == UI_EVENT_KEY_PRESS) && (digit >= 0) && !(ev->modifiers & UI_MODIFIER_SK2)) {
@@ -892,7 +1080,16 @@ static bool handle(const ui_event_t *ev)
 
             entry = (digit_entry_t){.max = DIGITS, .dot_after = (id ? 0 : FREQ_DOT_AFTER), .zero_fill = !id};
             entry_item = item;
+            entry_keeps_offset = false;
             return digit_entry_handle(&entry, ev, entry_set);
+        }
+        if (!is_number_item(item)) { // elsewhere a digit jumps to the row of that number (list.c's)
+            int index = list_digit_jump(digit, ITEM_COUNT);
+
+            if (index >= 0) {
+                *selected() = index;
+            }
+            return true;
         }
         return false;
     }
@@ -908,7 +1105,7 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
-    list_handle_back(ev); // Cancel (leave() puts it back); held: home
+    list_handle_back(ev); // leave() writes it; held: home
     return false;
 }
 
@@ -938,20 +1135,6 @@ static void draw_entry(int item)
     bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_DELETE));
 }
 
-// The item's value differs from the one it had when the screen was entered (the copy kept to put back): in the accent
-// colour, as a settings list's
-static bool value_changed(int item, const char *value)
-{
-    codeplug_channel_t *now = edit;
-    char label[VALUE_SIZE];
-    char before[VALUE_SIZE * 2];
-
-    edit = &original; // format_item() shows edit's
-    format_item(item, label, sizeof(label), before, sizeof(before));
-    edit = now;
-    return strcmp(before, value) != 0;
-}
-
 static void draw(void)
 {
     int current = *selected();
@@ -970,6 +1153,7 @@ static void draw(void)
 
     snprintf(position, sizeof(position), "%d/%d", current + 1, ITEM_COUNT);
     bars_draw_title(text(TEXT_CHANNEL_DETAILS), position);
+    bool adjustable = false;
 
     for (int row = 0; row < LIST_VIEW_ROWS; row++) {
         int item = list_row_index(row, current, ITEM_COUNT);
@@ -988,20 +1172,19 @@ static void draw(void)
             .selected = (item == current),
             .adjustable = (item != ITEM_NAME) && (item != ITEM_DMR_ID) && (strcmp(value, text(TEXT_N_A)) != 0),
             .is_bool = item_is_bool(item),
-            .changed = value_changed(item, value),
+            .number = list_row_number(item),
             .cursor =
                 (((item == ITEM_NAME) && (item == current) && name_editable) ? text_entry_cursor(&name_entry, 0) : 0),
         };
 
+        adjustable |= data.selected && data.adjustable;
         list_view_draw_row(row, &data);
     }
 
-    // changed: OK (written, home) / Cancel (put back); else Back only
-    if (changed()) {
-        bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_CANCEL));
-    } else {
-        bars_draw_keys(NULL, text(TEXT_UI_BACK));
-    }
+    bars_hint_t arrows = {BARS_KEY_ARROWS, text(TEXT_UI_MOVE)};
+    bars_hint_t right = {adjustable ? BARS_KEY_KNOB : BARS_KEY_BACK, text(adjustable ? TEXT_UI_CHANGE : TEXT_UI_BACK)};
+
+    bars_draw_hints(NULL, &arrows, &right);
 }
 
 const ui_screen_t channel_details_screen = {

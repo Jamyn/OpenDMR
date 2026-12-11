@@ -3,6 +3,7 @@
 
   python nxdn/c/run.py [names ...] [-v]       e.g. stab_00 stab_01; default: all stab_*
   GCC=... to use another gcc (default: MSYS2's on Windows, gcc elsewhere)
+  NXDN96=1 python nxdn/c/run.py rpt/<name>    an NXDN96 recording (nxdn/data/radio/rpt: the repeater's)
 """
 import glob
 import os
@@ -19,7 +20,7 @@ GCC = os.environ.get('GCC') or ('C:/msys64/ucrt64/bin/gcc.exe' if os.name == 'nt
 
 def main():
     args = [a for a in sys.argv[1:] if a != '-v']
-    exe = os.path.join(DATA, 'test_core.exe')
+    exe = os.path.join(DATA, 'test_core.exe' if os.name == 'nt' else 'test_core')
     env = dict(os.environ)
     if os.path.dirname(GCC):  # its DLLs (MSYS2) beside it; a bare name is found on the PATH as it is
         env['PATH'] = os.path.dirname(GCC) + os.pathsep + env['PATH']

@@ -1,9 +1,13 @@
-"""NXDN48 from discriminator audio (8 kHz, as the radio's FM recording gives it, af_capture.py): resampled to 24 kHz
-(10 samples a symbol), optionally the DC blocked, low-passed, FSWs searched in every timing phase and both polarities,
+"""NXDN48 (or NXDN96, --baud 4800) from discriminator audio (8 kHz, as the radio's FM recording gives it,
+af_capture.py): resampled to 24 kHz (10 samples a symbol, 5 for NXDN96), optionally the DC blocked, low-passed,
+FSWs searched in every timing phase and both polarities,
 each frame timed and levelled on its FSW (demod.frames()), then decoded (frames.py: LICH, SACCH, VCH) and compared with
 the frames sent.
 
-  python nxdn/py/af_demod.py nxdn/data/radio/af_5F.af.npy [--reference frames.txt]
+  python nxdn/py/af_demod.py nxdn/data/radio/af_5F.af.npy [--reference frames.txt] [--baud 4800]
+
+The frames are also saved as <npy without .npy>.frames.npy: frames.py <npy without .npy> decodes the messages (VCALL:
+the call, its RAN and voice mode, EHR or EFR) and the voice.
 """
 import argparse
 import os
@@ -19,17 +23,18 @@ import frames as F  # noqa: E402
 import l2  # noqa: E402
 
 FS = 24000
-BAUD = 2400
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('npy')
     ap.add_argument('--reference')
+    ap.add_argument('--baud', type=int, default=2400, choices=(2400, 4800), help='symbols/s: 2400 NXDN48, 4800 NXDN96')
     ap.add_argument('--tau', type=float, default=0.0, help='undo a de-emphasis of this time constant, us (0: none)')
     ap.add_argument('--hpf', type=float, default=0.0, help='undo a first-order high-pass of this corner, Hz (0: none)')
     ap.add_argument('--wander', type=float, default=0.0, help='remove the baseline wander: high-pass at this, Hz (0: none)')
     a = ap.parse_args()
+    BAUD = a.baud
     x = np.load(a.npy)
     x = x - np.mean(x)
     if a.tau > 0:                                    # de-emphasis 1 / (1 + s tau): undone by 1 + s tau
@@ -74,6 +79,7 @@ def main():
         return
     hits = hits[phase + (hits + 192) * sps < len(f) - 1]   # whole frames only (the recording ends inside the last)
     fr = DM.frames(sign * f, sps, phase, 1, hits)
+    np.save(a.npy[:-len('.npy')] + '.frames.npy', fr)  # for frames.py
     if a.reference:
         from chip import reference_frames
         ref = reference_frames(a.reference)

@@ -73,7 +73,7 @@
 #include "channel_screen.h"
 #include "lockouts.h"
 #include "channel_details.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
 #include "vfo_screen.h"
 #include "power.h"
 #include "lock_screen.h"
@@ -806,16 +806,16 @@ static bool handle_key(const ui_event_t *ev)
             step_frequency(((ev->key == UI_KEY_UP) ? 1 : -1), editing_tx); // the one chosen (SK2 + up / down)
             return true;
         case UI_KEY_GREEN:
-            // held: the main menu; a press: the menu of the VFO (with SK2: its details)
+            // held: the VFO's grid; a press: the main menu (with SK2: the VFO's details)
             if ((ev->type == UI_EVENT_KEY_LONG) && green_down) {
                 green_down = false;
-                ui_push(&list_screen, (void *)&main_menu);
+                ui_push(&channel_grid_screen, NULL);
             } else if ((ev->type == UI_EVENT_KEY_RELEASE) && green_down) {
                 green_down = false;
                 if (ev->modifiers & UI_MODIFIER_SK2) {
                     ui_push(&channel_details_screen, NULL);
                 } else {
-                    quick_menu_open_vfo();
+                    ui_push(&list_screen, (void *)&main_menu);
                 }
             }
             return false;
@@ -1207,7 +1207,7 @@ static void draw(void)
         bottom.right = ts_cc; // right aligned
     }
     if (v->mode == CODEPLUG_MODE_NXDN) {
-        bottom.item2 = "6.25K"; // NXDN48
+        bottom.item2 = codeplug_channel_nxdn96(v) ? "12.5K" : "6.25K"; // NXDN96, NXDN48
     }
     if (codeplug_mode_is_ssb(v->mode)) {
         bottom.item2 = "3K";

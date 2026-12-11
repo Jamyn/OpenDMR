@@ -1,9 +1,8 @@
 /*
- * Switched off in a settings menu with a change not confirmed, on the PC: the input task's power off
- * (src/services/input.c, included) with src/services/settings.c, src/drivers/flash.c over a played 25Q128
- * (tests/lib/c/flashsim.c) and the menus' Cancel copy (src/app/config_snapshot.c, its power-off saver). The
- * change goes, as Cancel does, and sector 0x6000 (the settings, the PIN block, our options, the last channels) is
- * left as it was without an erase. A change kept at once is saved, with one erase.
+ * Switched off in a settings menu after a change, on the PC: the input task's power off (src/services/input.c,
+ * included) with src/services/settings.c, src/drivers/flash.c over a played 25Q128 (tests/lib/c/flashsim.c).
+ * A menu change is kept at once (list.c, no OK / Cancel): saved at the power off, with one erase; nothing changed:
+ * sector 0x6000 (the settings, the PIN block, our options, the last channels) left as it was without an erase.
  */
 
 #include <setjmp.h>
@@ -12,14 +11,6 @@
 
 #include "input.c"
 #include "flashsim.h"
-#include "config_snapshot.h"
-#include "extra_options.h"
-#include "gps.h"
-#include "language.h"
-#include "list_screen.h"
-#include "security.h"
-#include "sound.h"
-#include "ssb_tx.h"
 
 #define SETTINGS_SECTOR  0x6000U
 #define SETTINGS_ADDRESS (SETTINGS_SECTOR + 0x4B) // settings.c's
@@ -62,29 +53,6 @@ void power_off(void)
     cuts++;
     longjmp(cut, 1);
 }
-
-/* ---- what config_snapshot.c puts back besides the settings: unchanged here ---- */
-sound_tx_tones_t sound_tx_tones;
-void sound_tx_tones_changed(void) {}
-void sound_tx_tones_save(void) {}
-void extra_options_get_block(extra_options_block_t *copy) { memset(copy, 0, sizeof(*copy)); }
-void extra_options_set_block(const extra_options_block_t *copy) { (void)copy; }
-uint8_t language_get(void) { return 0; }
-void language_set(uint8_t index) { (void)index; }
-uint8_t display_theme_choice(void) { return 0; }
-void display_theme_choose(uint8_t choice) { (void)choice; }
-void display_apply_brightness(void) {}
-bool security_boot_pin_on(void) { return false; }
-bool security_lock_pin_on(void) { return false; }
-void security_set_boot_pin(bool on) { (void)on; }
-void security_set_lock_pin(bool on) { (void)on; }
-bool ui_list_places_kept(void) { return false; }
-void ui_list_places_keep(bool keep) { (void)keep; }
-void gps_set_enabled(bool on) { (void)on; }
-volatile uint8_t ssb_tx_enabled; // ssb_tx.c's, off at every start
-void (*ui_list_settings_take)(void);
-void (*ui_list_settings_restore)(void);
-void (*ui_list_settings_drop)(void);
 
 /* ---- what input.c calls besides, never reached before the power off ---- */
 uint32_t keys_read_keypad(void) { return 0; }
@@ -137,24 +105,16 @@ static unsigned switch_off(void)
 int main(void)
 {
     settings_t stored;
-    uint8_t was;
     unsigned erases;
 
-    config_snapshot_init();
-
-    // a settings list, an item changed (list.c: the copy taken, the settings changed), switched off without OK
+    // nothing changed: no erase, the sector as it was
     start();
-    was = settings.beep_volume_divider;
-    ui_list_settings_take();
-    settings.beep_volume_divider = (uint8_t)(was + 1);
-    settings_changed();
     erases = switch_off();
-    check("menu: the change gone", settings.beep_volume_divider == was);
-    check("menu: sector 0x6000 as before",
+    check("unchanged: sector 0x6000 as before",
           memcmp(before, &flashsim_memory[FLASH_WINDOW_BASE + SETTINGS_SECTOR], sizeof(before)) == 0);
-    check("menu: no erase at the power off", erases == 0);
+    check("unchanged: no erase at the power off", erases == 0);
 
-    // a change kept at once: saved at the power off, once
+    // a menu change (in effect at once): saved at the power off, once
     start();
     settings.beep_volume_divider = (uint8_t)(settings.beep_volume_divider + 1);
     settings_changed();

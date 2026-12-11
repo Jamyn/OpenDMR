@@ -177,7 +177,7 @@ py tools\release\make_release.py --publish    # 再建 GitHub Release（tag v<�
 | `ysf/`、`src/services/ysf_*` | 自己写的，依据八重洲公开的《Amateur Radio Digital Standards》；MMDVMHost 等开源实现只读了文档和事实（数值、表格），没有用代码。语音用 AMBE+2，同 `vocoder/` |
 | `dstar/`、`src/services/dstar_*` | 自己写的，依据 JARL 公开的 D-STAR 标准 STD 7.0；DSD 的帧头代码是 GPL，没有用；MMDVM 只用了串口协议的事实。语音是 AMBE 3600x2400（DVSI 的技术，同 `vocoder/`），码表来自 mbelib（ISC） |
 | `nxdn/`、`src/services/nxdn_*` | 自己写的，只依据公开的 NXDN TS 1-A 规范，没有用别人的代码。NXDN 的语音用 AMBE+2，同 `vocoder/` |
-| 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC，都是 SIL Open Font License 1.1（许可文本在同一目录） |
+| 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC、Saira、Atkinson Hyperlegible，都是 SIL Open Font License 1.1（许可文本在同一目录） |
 
 所以整个固件目前**不能商用**：要商用，至少要重写 DMR 引擎和热点，并确认 AMBE+2 的专利。
 

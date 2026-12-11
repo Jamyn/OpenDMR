@@ -161,6 +161,7 @@ uint16_t level_drive(uint32_t frequency, int level);
 uint16_t pa_drive(uint32_t frequency);
 void transmit_on(void);
 void transmit_off(void);
+void radio_tx_init(void); // radio_init(): before any transmission
 void tx_signal_update(void);
 radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid);
 

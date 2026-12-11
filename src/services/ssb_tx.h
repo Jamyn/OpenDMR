@@ -52,6 +52,7 @@ typedef struct ssb_tx_test {
     bool wave;         // with mic: two synthetic vowels (125 and 173.9 Hz) through the mic's path instead of the mic
     uint16_t fm_amp;   // not 0: the FM path test, the PA drive env_hi, the TX RAM a sine of fm_amp units at tone1_hz
                        // plus 1000 and 1250 Hz at a quarter of it (the references: a pure delay there)
+    const volatile bool *hold; // not NULL: the start goes on, and the PA switch comes on, only while this is true
 } ssb_tx_test_t;
 
 // The mic's complex FIR (300 - 2700 Hz, positive frequencies only, Q15, times 2; the receiver uses it too)
@@ -64,13 +65,15 @@ extern int16_t ssb_fir_im[SSB_FIR_TAPS];
 extern volatile uint8_t ssb_tx_enabled;
 
 // Starts the interrupt; the radio and the baseband set up first, the PA switch off and its drive 0 (radio_ssb_test()):
-// the interrupt turns the switch on at the signal's first sample above the gate. false: already running
+// the interrupt turns the switch on at the signal's first sample above the gate. Blocks while it finds the baseband's
+// sample grid (ssb_tx.c timer_start(), about 210 ms at most). false: already running, hold went false or TIMER4
+// doesn't count (nothing started)
 bool ssb_tx_start(const ssb_tx_test_t *test);
 void ssb_tx_stop(void); // the interrupt off, the PA drive 0, the PA switch left for the caller (any task, any time)
 bool ssb_tx_running(void);
 
 // Tuning over the cable (dm32dbg.py mwb): the envelope of the sample this many after the one the baseband plays now
-// (its FM path is about 2.2 ms slower than the PA, 1 ms of it the bias line: -25 with the line's model on, -17
+// (its FM path is about 2.2 ms slower than the PA, 1 ms of it the bias line: -24 with the line's model on, -17
 // without; measured 2026-12-05 with two tones); the bias line's model, a low pass of 1.3 ms (fitted 2026-12-05 to the
 // PA's envelope with vowels; 1 ms left the opposite sideband 3 - 4 dB higher): its step a sample
 // (1 - e^(-T / tau), Q12; 0: no model, the drive as the curve gives it) and that step's inverse (Q8): the drive that
@@ -111,5 +114,8 @@ extern volatile uint16_t ssb_tx_eq_alpha;
 // ticks, halves begun, halves begun before the last was full (late), ticks with the half full (waiting), mic
 // samples missing (the capture behind)
 extern volatile uint32_t ssb_tx_stats[5];
+// starts on the baseband's sample grid, starts without it (no turn of FM_ADDR_SW timed), the last grid start's
+// uncertainty (APB counts between the reads around the turn)
+extern volatile uint32_t ssb_tx_sync[3];
 
 #endif

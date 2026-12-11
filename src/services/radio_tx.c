@@ -36,6 +36,7 @@
 #include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include "semphr.h"
 #include "hw.h"
 #include "hal.h"
 #include "util.h"
@@ -155,32 +156,57 @@ void transmit_on(void)
     transmit_on_pa(true);
 }
 
-// SSB back to FM's settings; carrier: the FM carrier on again (an FM transmission goes on), else the PA left off
-static void ssb_undo(bool carrier)
+/* The SSB changeover, one task at a time (ssb_lock): an SSB start blocks while it finds the baseband's sample grid
+   (ssb_tx_start()), so a cable test, an "ssb off" or the transmission's end waits for it rather than racing it. Outside
+   the lock the baseband is SSB's only while ssb_tx_running(). voice_keyed: a PTT's FM or SSB transmission is on, past
+   its start tones and before its end; pa_taken: an SSB start turned an FM transmission's PA off (its carrier comes
+   back on "ssb off" with the PTT held, or before the FM end signalling sends anything) */
+static SemaphoreHandle_t ssb_lock;
+static StaticSemaphore_t ssb_lock_buffer;
+static bool voice_keyed;
+static bool pa_taken;
+
+void radio_tx_init(void)
 {
-    if (!ssb_tx_running()) {
-        return;
-    }
-    ssb_tx_stop();
+    ssb_lock = xSemaphoreCreateMutexStatic(&ssb_lock_buffer);
+}
+
+static void ssb_change_back(void) // the FD6818 and the baseband back to FM's settings
+{
     modem_fm_ram_transmit(false);
     trx_tx_baseband(false);
     gpio_output(PIN_MIC_MUT, true);
     trx_set_tx_tone(rs.channel.tx_tone);
-    if (carrier && rs.is_transmitting) {
+}
+
+// Under ssb_lock: SSB back to FM's settings; carrier: the FM carrier on again (an FM transmission goes on), else the
+// PA left off
+static void ssb_undo(bool carrier)
+{
+    if (ssb_tx_running()) {
+        ssb_tx_stop();
+        ssb_change_back();
+    }
+    if (carrier && pa_taken && rs.is_transmitting) {
         uint32_t tx = rs.channel.tx_freq;
         gpio_output((tx >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF, true);
         modem_pa_drive(pa_drive(tx));
+        pa_taken = false;
     }
 }
 
 void transmit_off(void)
 {
+    xSemaphoreTake(ssb_lock, portMAX_DELAY);
     ssb_undo(false); // no FM carrier between the SSB and the end
     modem_pa_drive(0);
     gpio_output(PIN_PA_VHF, false);
     gpio_output(PIN_PA_UHF, false);
     leds_red(false);
-    rs.is_transmitting = false;
+    voice_keyed = false;
+    pa_taken = false;
+    rs.is_transmitting = false; // under the lock: no SSB start after the undo
+    xSemaphoreGive(ssb_lock);
     receive_on();
     aprs_rx_update();
     post_signal();
@@ -191,28 +217,58 @@ void transmit_off(void)
    to FM as it was, its carrier on. From the cable task: a test, the radio task idles while FM is sent. The PA is off
    from before the changeover (no carrier while the FD6818 retunes) until the SSB's first sample above the gate */
 
-bool radio_ssb_test(const struct ssb_tx_test *test)
+// Under ssb_lock, only on a PTT's FM or SSB transmission with the PTT held: 1 started; 0 refused, nothing touched;
+// -1 refused after the changeover (undone, the PA left off): the PTT's release (it ends the search) is handled next
+static int ssb_start_locked(const struct ssb_tx_test *test)
 {
-    if (!test) {
-        ssb_undo(true);
-        return true;
-    }
-    if (!rs.is_transmitting || ssb_tx_running() || !trx_locked()) {
-        return false;
+    if (!rs.is_transmitting || !voice_keyed || !rs.ptt_down || ssb_tx_running() || !trx_locked()) {
+        return 0;
     }
     ssb_tx_test_t run = *test;
     run.pa_pin = (rs.channel.tx_freq >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF;
+    run.hold = &rs.ptt_down;
     modem_pa_drive(0);
     gpio_output(run.pa_pin, false);
+    pa_taken = true;
     trx_set_tx_tone(CODEPLUG_CSS_NONE);
     trx_tx_baseband(true);
     gpio_output(PIN_MIC_MUT, false);
     modem_fm_ram_transmit(true);
-    return ssb_tx_start(&run);
+    if (ssb_tx_start(&run)) {
+        return 1;
+    }
+    ssb_change_back();
+    return -1;
+}
+
+bool radio_ssb_test(const struct ssb_tx_test *test)
+{
+    bool ok = true;
+
+    xSemaphoreTake(ssb_lock, portMAX_DELAY);
+    if (!test) {
+        ssb_undo(rs.ptt_down); // released: the transmission's end sets the PA
+    } else {
+        int r = ssb_start_locked(test);
+        ok = (r > 0);
+        if (r < 0) {
+            ssb_undo(rs.ptt_down); // a refused test gives the FM transmission its carrier back
+        }
+    }
+    xSemaphoreGive(ssb_lock);
+    return ok;
 }
 
 /* The FM transmit tones (sound.h): on the air while transmitting, the radio task waits for them; on our speaker by the
    sound service, at the start while the air one goes */
+
+// Before FM signalling sends anything: a cable test's dark PA back to the FM carrier (nothing if none took it)
+static void carrier_back(void)
+{
+    xSemaphoreTake(ssb_lock, portMAX_DELAY);
+    ssb_undo(true);
+    xSemaphoreGive(ssb_lock);
+}
 
 static void air_tone(uint8_t pattern)
 {
@@ -221,6 +277,7 @@ static void air_tone(uint8_t pattern)
     if (!melody) {
         return;
     }
+    carrier_back();
     for (int i = 0; melody[i] >= 0; i += 2) {
         trx_tx_tone((uint16_t)melody[i], 0, (uint8_t)(sound_tx_tones.air_level * TX_TONE_GAIN_STEP));
         vTaskDelay(pdMS_TO_TICKS(melody[i + 1]));
@@ -257,6 +314,7 @@ static void tail(void)
         (rs.channel.tx_tone == CODEPLUG_CSS_NONE)) {
         return;
     }
+    carrier_back();
     trx_tx_tail(((rs.channel.tx_tone & TONES_DCS) != 0), (sound_tx_tones.tail == SOUND_TAIL_PHASE));
     vTaskDelay(pdMS_TO_TICKS(TAIL_MS));
     trx_tx_tail_end();
@@ -273,6 +331,7 @@ static void mdc1200(bool start)
     if ((mode != SOUND_MDC1200_BOTH) && (mode != (start ? SOUND_MDC1200_START : SOUND_MDC1200_END))) {
         return;
     }
+    carrier_back();
     for (int digit = 0; digit < 4; digit++) {
         unit |= (uint16_t)((id % 10) << (4 * digit));
         id /= 10;
@@ -319,10 +378,15 @@ static void tx_fm_start(void)
         mdc1200(true);
         air_tone(sound_tx_tones.air_start);
     }
+    voice_keyed = true; // a cable SSB test from here on
 }
 
 static void tx_fm_stop(void)
 {
+    xSemaphoreTake(ssb_lock, portMAX_DELAY); // a cable SSB test ended before the end signalling (carrier_back())
+    voice_keyed = false;
+    ssb_undo(false);
+    xSemaphoreGive(ssb_lock);
     signal_wanted[0] = 0;
     signal_wanted[1] = 0;
     tx_signal_update();
@@ -462,6 +526,7 @@ static void tx_ssb_start(void)
 {
     ssb_tx_test_t test = {0};
 
+    xSemaphoreTake(ssb_lock, portMAX_DELAY); // no cable test or "ssb off" between here and the SSB's start
     if (rs.ssbs_running) { // received through the CPU: that receiver and the DMR engine off, the FD6818's FM settings
         ssb_radio_stop();
         rs.ssbs_running = false;
@@ -472,15 +537,19 @@ static void tx_ssb_start(void)
         trx_set_fm(factory_cal_analog_rx_volume());
     }
     trx_set_demod(TRX_DEMOD_FM);
-    transmit_on_pa(false); // refused below (the PLL not locked): nothing sent until the release
+    transmit_on_pa(false); // refused below (the PLL not locked, the PTT released): nothing sent until the release
+    voice_keyed = true;
     modem_mic_gain(settings.mic_gain_dmr); // the codec's mic as DMR has it (FM's 26 dB clipped it)
     test.lsb = (rs.channel.mode == CODEPLUG_MODE_LSB);
     test.peak = ssb_tx_mic_peak;
     test.mic = true;
     sound_mic_start(); // first: it empties the buffers (shared with the playback: old audio in them)
-    if (!radio_ssb_test(&test)) {
+    if (ssb_start_locked(&test) <= 0) { // nothing sent, no cable test either, until the release
+        voice_keyed = false;
+        pa_taken = false;
         soundStopMicCapture();
     }
+    xSemaphoreGive(ssb_lock);
 }
 
 static void tx_ssb_stop(void)

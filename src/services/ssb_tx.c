@@ -33,6 +33,9 @@
  * error that leaves is made up by the next steps, so the phase never drifts off.
  */
 
+#include <stddef.h>
+#include "FreeRTOS.h"
+#include "task.h"
 #include "hw.h"
 #include "hal.h"
 #include "modem.h"
@@ -53,7 +56,7 @@
 #define SAMPLES     (2 * HALF)
 
 volatile uint8_t ssb_tx_enabled; // off at every start (ssb_tx.h)
-volatile int16_t ssb_tx_env_delay = -25;
+volatile int16_t ssb_tx_env_delay = -24; // with the ticks SYNC_COUNTS into each sample (timer_start())
 volatile uint16_t ssb_tx_line_step = 376;  // tau 1.3 ms
 volatile uint16_t ssb_tx_line_gain = 2792; // 1 / 0.0917
 volatile uint16_t ssb_tx_gate = 1000;
@@ -68,6 +71,7 @@ volatile uint16_t ssb_tx_agc_max = 2048; // 8 times (64 brought the pauses' nois
 volatile int32_t ssb_tx_mic_debug[8];
 volatile uint32_t ssb_tx_tap_left;
 volatile uint32_t ssb_tx_stats[5];
+volatile uint32_t ssb_tx_sync[3];
 
 // The PA curve: the carrier's amplitude (Q15 of the top) at PA bias DAC values, COM22 at 433.5 MHz (HackRF,
 // 2026-12-05): below about 900 nothing comes out, 1204 (its power 1) sits on the knee, 2400 nearly saturated. The
@@ -157,6 +161,7 @@ static struct {
     uint16_t fm_amp;
     uint32_t pa_pin;
     bool gated;                      // the PA switch off now
+    const volatile bool *hold;       // not NULL: the PA switch not turned on while this is false (the PTT released)
     uint16_t gate_below;             // samples below the gate in a row
     int32_t line;                    // the bias line's voltage as modelled (PA drive units, Q4)
     int32_t eq_lp;                   // the FM path's shelf as modelled (TX RAM units, Q4)
@@ -494,7 +499,7 @@ static void RAM_CODE tick(void)
         ssb_radio_tap_in[SSB_TX_TAP - ssb_tx_tap_left] = (int16_t)(pa | (off ? 0x8000 : 0));
         ssb_tx_tap_left--;
     }
-    if (off != s.gated) {
+    if ((off != s.gated) && (off || (s.hold == NULL) || *s.hold)) {
         gpio_output(s.pa_pin, !off);
         s.gated = off;
     }
@@ -531,6 +536,184 @@ static void make_dac_of(void)
     }
 }
 
+/* TIMER4 keeps the phase it starts with against the baseband's samples (one crystal): started at once, 0 - 125 us at
+   random, and the envelope lands differently against the frequency each PTT. So it first times a turn of FM_ADDR_SW
+   (a sample's start) as a stopwatch, its interrupt masked, then starts on that grid, SYNC_COUNTS after a sample */
+#define SYNC_COUNTS  1500 // APB counts (-24 as good from 100 to 2500); + the tick's latency and length < a sample
+#define SYNC_BRACKET 420  // a turn timed only between two valid reads this close (5 us): else something came between
+#define SYNC_COARSE  34   // scheduler ticks to find a turn in (a turn is 32 ms)
+#define SYNC_TRIES   4    // turns polled for once one is known to a tick, 32 ms apart; none timed: started unsynced
+#define SYNC_BURST   32   // FM_ADDR_SW reads in one masked burst
+#define SYNC_NARROW  3360 // a turn known within 40 us (an interrupt hid it last time): that window polled masked whole
+#define SYNC_MARGIN  420  // either side of it (the scheduler's tick keeps its phase against the turns: it would again)
+#define SYNC_SPIN    4000 // reads in one masked stretch at most (a stalled TIMER4 ends it)
+#define SYNC_LIMIT   170  // ms: no new try after this (the last may take ~40 more)
+
+static uint32_t watch(void) // the stopwatch: TIMER4 counting down from 2^32 - 1, as APB counts up
+{
+    return ~TIMER_CURRENT(TIMER_BLOCK);
+}
+
+static bool held(const volatile bool *hold)
+{
+    return (hold == NULL) || *hold;
+}
+
+static bool counting(void) // the stopwatch moving now (a stalled TIMER4 would give no tick)
+{
+    uint32_t at = watch();
+    for (int n = 0; n < 16; n++) {
+        if (watch() != at) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void timer_go(uint32_t period) // interrupts masked: the first tick a period from now
+{
+    TIMER_CONTROL(TIMER_BLOCK) = 0;
+    (void)TIMER_EOI(TIMER_BLOCK); // no stale expiry
+    TIMER_LOADCOUNT(TIMER_BLOCK) = period - 1; // the timer counts LOADCOUNT + 1
+    s.running = true;
+    TIMER_CONTROL(TIMER_BLOCK) = 0x03; // on, reload mode, its interrupt on
+}
+
+// The mic's blocks queued during the search, dropped (each would be latency for the whole PTT)
+static void mic_drain(void)
+{
+    if (s.mic && !s.wave) {
+        for (int i = 0; (i < 64) && sound_mic_take(s.mic_buf[0]); i++) {
+        }
+    }
+}
+
+// Polls until the turn expected within [*lo, *hi] is past by the guard (or the scheduler's ticks say it should be): 1
+// timed and the timer started on it, 0 not timed (*lo, *hi narrowed to the reads around it if seen), -1 hold false.
+// Masked from the turn's read through the first tick, run here, so every half gets all its samples
+static int sync_poll(uint32_t *lo, uint32_t *hi, uint32_t guard, const volatile bool *hold, uint32_t period)
+{
+    uint32_t end = *hi + guard;
+    uint32_t left = (end - watch()) / (clock_apb_hz / 1000u); // ms
+    TickType_t until = xTaskGetTickCount() + pdMS_TO_TICKS(((left < 40) ? left : 40) + 2);
+    bool narrow = (*hi - *lo) <= SYNC_NARROW;
+    uint32_t from = *lo - SYNC_MARGIN;
+    uint32_t span = (*hi - *lo) + 2 * SYNC_MARGIN;
+    int was = -1;
+    uint32_t was_at = 0;
+
+    for (;;) {
+        uint32_t psr = irq_save();
+        for (int k = 0;; k++) {
+            int half = modem_fm_ram_cpu_half();
+            uint32_t at = watch();
+            if ((half >= 0) && (was >= 0) && (half != was)) {
+                if (((at - was_at) > SYNC_BRACKET) || (at == was_at)) { // too far apart, or the stopwatch stopped
+                    *lo = was_at;
+                    *hi = at;
+                    irq_restore(psr);
+                    return 0;
+                }
+                int n = 0;
+                while ((n < SYNC_SPIN) && ((watch() - at) < SYNC_COUNTS)) { // masked to the start
+                    n++;
+                }
+                int r = 0; // the stopwatch stalled: not timed
+                if (n < SYNC_SPIN) {
+                    r = -1;
+                    if (held(hold)) {
+                        timer_go(period);
+                        tick(); // position 0 now, the half's first sample; the timer's first tick is position 1
+                        ssb_tx_sync[2] = at - was_at;
+                        r = 1;
+                    }
+                }
+                irq_restore(psr);
+                return r;
+            }
+            if (half >= 0) { // else no half: no news
+                was = half;
+                was_at = at;
+            }
+            bool inside = narrow && ((at - from) < span);
+            if ((k >= SYNC_BURST) && (!inside || (k >= SYNC_SPIN))) {
+                break;
+            }
+        }
+        irq_restore(psr);
+        if (((int32_t)(watch() - end) > 0) || ((int32_t)(xTaskGetTickCount() - until) > 0)) {
+            return 0; // none: woken after it
+        }
+        if (!held(hold)) {
+            return -1;
+        }
+    }
+}
+
+// TIMER4 started on the baseband's sample grid; the caller blocked meanwhile (30 - 65 ms, about 210 at most), busy
+// only around the expected turn. No turn timed: started at once (counted). false: hold went false or TIMER4 doesn't
+// count, nothing started
+static bool timer_start(const volatile bool *hold)
+{
+    uint32_t period = clock_apb_hz / TIMER_HZ;
+    uint32_t turn = period * HALF; // from one turn to the next, exactly
+    uint32_t ms = clock_apb_hz / 1000u;
+    uint32_t guard = ms / 4;
+    uint32_t lo = 0;
+    uint32_t hi = 0;
+    bool known = false;
+
+    TIMER_CONTROL(TIMER_BLOCK) = 0;
+    (void)TIMER_EOI(TIMER_BLOCK);
+    TIMER_LOADCOUNT(TIMER_BLOCK) = 0xFFFFFFFFu;
+    TIMER_CONTROL(TIMER_BLOCK) = 0x07; // on, reload mode, its interrupt masked: the stopwatch
+    TickType_t begun = xTaskGetTickCount();
+    int was = modem_fm_ram_cpu_half();
+    uint32_t was_at = watch();
+    for (int k = 0; (k < SYNC_COARSE) && !known && held(hold); k++) { // a turn to within a tick, blocked between
+        vTaskDelay(1);
+        int half = modem_fm_ram_cpu_half();
+        uint32_t at = watch();
+        if (half >= 0) {
+            known = (was >= 0) && (half != was);
+            lo = was_at;
+            hi = at;
+            was = half;
+            was_at = at;
+        }
+    }
+    TickType_t limit = pdMS_TO_TICKS(SYNC_LIMIT);
+    for (int k = 0; known && (k < SYNC_TRIES) && held(hold) && ((xTaskGetTickCount() - begun) < limit); k++) {
+        uint32_t now = watch(); // the next turn: blocked until just before it, then polled
+        uint32_t n = (now - lo) / turn + 1;
+        lo += n * turn;
+        hi += n * turn;
+        if ((lo - now) > (guard + ms)) {
+            vTaskDelay(pdMS_TO_TICKS((lo - now - guard) / ms));
+        }
+        mic_drain();
+        int r = sync_poll(&lo, &hi, guard, hold, period);
+        if (r > 0) {
+            ssb_tx_sync[0]++;
+            return true;
+        }
+        if (r < 0) {
+            break;
+        }
+    }
+    mic_drain();
+    uint32_t psr = irq_save();
+    bool go = held(hold) && counting(); // else no tick would come
+    if (go) {
+        timer_go(period);
+        ssb_tx_sync[1]++;
+    } else {
+        TIMER_CONTROL(TIMER_BLOCK) = 0;
+    }
+    irq_restore(psr);
+    return go;
+}
+
 bool ssb_tx_start(const ssb_tx_test_t *test)
 {
     if (s.running) {
@@ -546,6 +729,7 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.fm_amp = test->fm_amp;
     s.pa_pin = test->pa_pin;
     s.gated = true; // the caller turned the PA switch off: on at the first sample above the gate, not held on before it
+    s.hold = test->hold;
     s.gate_below = 0xFFFF;
     s.mic = test->mic;
     s.wave = test->wave;
@@ -588,11 +772,7 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     }
 
     irq_register(IRQ_TIMER4, tick);
-    TIMER_CONTROL(TIMER_BLOCK) = 0x02; // reload mode
-    TIMER_LOADCOUNT(TIMER_BLOCK) = clock_apb_hz / TIMER_HZ - 1; // the timer counts LOADCOUNT + 1
-    s.running = true;
-    TIMER_CONTROL(TIMER_BLOCK) |= 0x01;
-    return true;
+    return timer_start(test->hold);
 }
 
 void ssb_tx_stop(void)

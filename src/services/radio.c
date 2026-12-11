@@ -341,6 +341,7 @@ void radio_wake(void)
 
 void radio_init(void)
 {
+    radio_tx_init();
     rs.tx[RFSM_TX_KIND_VOICE] = tx_backend_of(NULL, false);
     rs.tx[RFSM_TX_KIND_BEACON] = tx_backend_beacon();
     rs.tx[RFSM_TX_KIND_DATA] = tx_backend_data();

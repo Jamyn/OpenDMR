@@ -531,8 +531,8 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.fir_at = 0;
     s.hp_in = 0;
     s.hp_out = 0;
-    if (s.agc == 0) { // the AGC goes on from the last transmission; the first starts at 16 times
-        s.agc = 4096 << 8;
+    if (s.agc == 0) { // the AGC goes on from the last transmission; the first starts at its top (ssb_tx_agc_max's
+        s.agc = 2048 << 8; // default), as a later PTT after a pause would: higher, the first syllable is limited hard
     }
     s.mic_seen = 0;
     for (int i = 0; i < 8; i++) {

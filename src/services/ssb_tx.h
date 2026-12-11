@@ -68,7 +68,7 @@ extern volatile uint8_t ssb_tx_enabled;
 
 // Starts the interrupt; the radio and the baseband set up first, the PA switch off and its drive 0 (radio_ssb_test()):
 // the interrupt turns the switch on at the signal's first sample above the gate. Blocks while it finds the baseband's
-// sample grid (ssb_tx.c timer_start(), about 210 ms at most). false: already running, hold went false or TIMER4
+// sample grid (ssb_tx.c timer_start(), about 100 ms, 250 at most). false: already running, hold went false or TIMER4
 // doesn't count (nothing started)
 bool ssb_tx_start(const ssb_tx_test_t *test);
 void ssb_tx_stop(void); // the interrupt off, the PA drive 0, the PA switch left for the caller (any task, any time)

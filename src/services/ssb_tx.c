@@ -538,7 +538,8 @@ static void make_dac_of(void)
    (a sample's start) as a stopwatch, its interrupt masked, then starts on that grid, SYNC_COUNTS after a sample */
 #define SYNC_COUNTS  1500 // APB counts (-24 as good from 100 to 2500); + the tick's latency and length < a sample
 #define SYNC_BRACKET 420  // a turn timed only between two valid reads this close (5 us): else something came between
-#define SYNC_COARSE  34   // scheduler ticks to find a turn in (a turn is 32 ms)
+#define SYNC_COARSE  34   // reads naming a half, a scheduler tick apart, to find a turn in (a turn is 32 ms); after
+                          // the changeover FM_ADDR_SW names none for one half, then the first half: a turn after ~64 ms
 #define SYNC_TRIES   4    // turns polled for once one is known to a tick, 32 ms apart; none timed: started unsynced
 #define SYNC_BURST   32   // FM_ADDR_SW reads in one masked burst
 #define SYNC_LEAD    8    // before a narrow window: shorter bursts, which go on masked into it (an interrupt just
@@ -547,7 +548,7 @@ static void make_dac_of(void)
 #define SYNC_MARGIN  420  // and this either side (the scheduler's tick keeps its phase against the turns: it would again)
 // Masked at most: a burst (~31 us) or a lead and the window to the turn (~55 us), then the wait (18 us), one tick()
 // (~33 us)
-#define SYNC_LIMIT   170  // ms: no new try after this (the last may take ~40 more)
+#define SYNC_LIMIT   170  // ms: no new try after this (the last may take ~75 more: a sleep to its turn, the poll)
 
 static uint32_t watch(void) // the stopwatch: TIMER4 counting down from 2^32 - 1, as APB counts up
 {
@@ -659,7 +660,7 @@ static int sync_poll(uint32_t *lo, uint32_t *hi, uint32_t guard, const volatile 
     }
 }
 
-// TIMER4 started on the baseband's sample grid; the caller blocked meanwhile (30 - 65 ms, about 210 at most), busy
+// TIMER4 started on the baseband's sample grid; the caller blocked meanwhile (about 100 ms, 250 at most), busy
 // only around the expected turn. No turn timed: started at once (counted). false: hold went false or TIMER4 doesn't
 // count, nothing started
 static bool timer_start(const volatile bool *hold)
@@ -677,13 +678,16 @@ static bool timer_start(const volatile bool *hold)
     TIMER_LOADCOUNT(TIMER_BLOCK) = 0xFFFFFFFFu;
     TIMER_CONTROL(TIMER_BLOCK) = 0x07; // on, reload mode, its interrupt masked: the stopwatch
     TickType_t begun = xTaskGetTickCount();
+    TickType_t limit = pdMS_TO_TICKS(SYNC_LIMIT);
     int was = modem_fm_ram_cpu_half();
     uint32_t was_at = watch();
-    for (int k = 0; (k < SYNC_COARSE) && !known && held(hold); k++) { // a turn to within a tick, blocked between
-        vTaskDelay(1);
+    int named = 0;
+    while ((named < SYNC_COARSE) && !known && held(hold) && ((xTaskGetTickCount() - begun) < limit)) {
+        vTaskDelay(1); // a turn to within a tick, blocked between reads
         int half = modem_fm_ram_cpu_half();
         uint32_t at = watch();
         if (half >= 0) {
+            named++;
             known = (was >= 0) && (half != was);
             lo = was_at;
             hi = at;
@@ -691,7 +695,6 @@ static bool timer_start(const volatile bool *hold)
             was_at = at;
         }
     }
-    TickType_t limit = pdMS_TO_TICKS(SYNC_LIMIT);
     for (int k = 0; known && (k < SYNC_TRIES) && held(hold) && ((xTaskGetTickCount() - begun) < limit); k++) {
         uint32_t now = watch(); // the next turn: blocked until just before it, then polled
         uint32_t n = (now - lo) / turn + 1;

@@ -31,7 +31,8 @@
  * and the position, seven rows from the first item to the last, the selected one in the middle while the list scrolls
  * (UP / DOWN wrap from the last to the first), the soft keys. UP / DOWN move (held: repeat), LEFT / RIGHT change
  * the value of a settings item (as the OpenGD77 menus), so does the rotary (it never moves), the left key selects,
- * the right key goes back (held: home). Leaving the list saves the settings when an item changed them.
+ * the right key goes back (held: home). A change takes effect at once (no OK / Cancel); leaving the list saves
+ * the settings when an item changed them.
  */
 
 #include <stdio.h>
@@ -42,6 +43,7 @@
 #include "custom_data.h"
 #include "power.h"
 #include "text.h"
+#include "systime.h"
 #include <string.h>
 
 #define VALUE_SIZE     24
@@ -54,21 +56,6 @@ static const ui_list_t *list(void)
 
 bool (*ui_list_quick_item)(const ui_event_t *ev, const ui_item_t *item);
 bool (*ui_list_quick_pick)(const ui_event_t *ev, const ui_pick_list_t *pick, int index);
-void (*ui_list_settings_take)(void);
-void (*ui_list_settings_restore)(void);
-void (*ui_list_settings_drop)(void);
-
-// The list with changes not confirmed yet (OK / Cancel); NULL: none. One at most: it opens nothing meanwhile
-static const ui_list_t *editing;
-
-// The values of the items changed meanwhile, as they were shown before (list_view.c: a value changed in the accent
-// colour); the first CHANGED_MAX items changed
-#define CHANGED_MAX 8
-static struct {
-    const ui_item_t *item;
-    char value[VALUE_SIZE];
-} changed_from[CHANGED_MAX];
-static uint8_t changed_count;
 
 void ui_list_open_item(const ui_item_t *item)
 {
@@ -142,35 +129,6 @@ static bool bit_is_on(const ui_bit_t *bit)
 
 static const char *format_value(const ui_item_t *item, char *buffer, size_t size);
 
-// Its value as it is, before its first change while editing
-static void remember_value(const ui_item_t *item)
-{
-    for (uint8_t i = 0; i < changed_count; i++) {
-        if (changed_from[i].item == item) {
-            return;
-        }
-    }
-    if (changed_count < CHANGED_MAX) {
-        const char *value = format_value(item, changed_from[changed_count].value, VALUE_SIZE);
-
-        if (value != changed_from[changed_count].value) {
-            snprintf(changed_from[changed_count].value, VALUE_SIZE, "%s", value ? value : "");
-        }
-        changed_from[changed_count++].item = item;
-    }
-}
-
-// Its value differs from the one before the changes (OK / Cancel to come)
-static bool value_changed(const ui_item_t *item, const char *value)
-{
-    for (uint8_t i = 0; i < changed_count; i++) {
-        if (changed_from[i].item == item) {
-            return strcmp(changed_from[i].value, value ? value : "") != 0;
-        }
-    }
-    return false;
-}
-
 // A bool variable (a switch, list_view.c): a bit, a choice of Off and On, a custom item saying so
 static bool item_is_bool(const ui_item_t *item)
 {
@@ -190,21 +148,9 @@ static bool item_adjustable(const ui_item_t *item)
            ((item->type == UI_ITEM_CUSTOM) && ((const ui_custom_t *)item->target)->change);
 }
 
-// LEFT (-1) / RIGHT (+1) on an item; true: it changed something to show. Before the list's first change, a copy of
-// the settings (Cancel puts it back)
+// LEFT (-1) / RIGHT (+1) on an item, in effect at once; true: it changed something to show
 static bool change_value(const ui_item_t *item, int direction, uint8_t modifiers)
 {
-    if ((item->type == UI_ITEM_BIT) || (item->type == UI_ITEM_CHOICE) || (item->type == UI_ITEM_NUMBER) ||
-        ((item->type == UI_ITEM_CUSTOM) && ((const ui_custom_t *)item->target)->change)) {
-        if (!editing && ui_list_settings_take) {
-            ui_list_settings_take();
-            editing = list();
-            changed_count = 0;
-        }
-        if (editing) {
-            remember_value(item);
-        }
-    }
     switch (item->type) {
         case UI_ITEM_BIT:
             bit_set(item->target, (direction > 0));
@@ -402,42 +348,29 @@ static void enter(void *arg)
 static void leave(void)
 {
     ui_list_remember(list_id(list()), *ui_state());
-    if (editing == list()) {
-        if (!ui_removing()) {
-            return; // covered (the PTT ...) with changes not confirmed: saved by OK only
-        }
-        ui_list_settings_restore(); // taken off without OK (home from a screen over it): Cancel
-        editing = NULL;
-        changed_count = 0;
-    }
     settings_save_if_changed();
     if (list()->leave) {
         list()->leave();
     }
 }
 
-// OK: the changes kept (saved by leave()); Cancel: everything as before the first one
-static void finish(bool ok, bool home)
-{
-    if (ok) {
-        ui_list_settings_drop();
-    } else {
-        ui_list_settings_restore();
-    }
-    editing = NULL;
-    changed_count = 0;
-    if (home) {
-        ui_home();
-    } else {
-        ui_pop();
-    }
-}
-
 // What all the lists do: UP / DOWN move (wrapping; on the first item its own key beep, as
-// menuSystemCheckForFirstEntryAudible()), the right key goes back (held: home); true: moved
+// menuSystemCheckForFirstEntryAudible()), digits jump to the row of that number (list_digit_jump()), the right key
+// goes back (held: home); true: moved
 static bool navigate(const ui_event_t *ev, int32_t *selected, int count)
 {
     int step = 0;
+    int digit = ui_key_digit(ev->key);
+
+    if ((ev->type == UI_EVENT_KEY_PRESS) && (digit >= 0) && !ev->modifiers && selected) {
+        int index = list_digit_jump(digit, count);
+
+        if (index >= 0) {
+            *selected = index;
+            return true;
+        }
+        return false;
+    }
 
     if (((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) && (count > 0)) {
         step = (ev->key == UI_KEY_DOWN) ? 1 : ((ev->key == UI_KEY_UP) ? -1 : 0);
@@ -455,6 +388,26 @@ static bool navigate(const ui_event_t *ev, int32_t *selected, int count)
         return true;
     }
     return false;
+}
+
+uint8_t list_row_number(int index)
+{
+    return (index < LIST_NUMBER_MAX) ? (uint8_t)(index + 1) : 0;
+}
+
+#define DIGITS_WITHIN_MS 500 // a digit this soon after the one before: the number's next digit
+
+int list_digit_jump(int digit, int count)
+{
+    static int typed;
+    static uint32_t typed_ms;
+    uint32_t now = systime_get_ms();
+    int more = (typed * 10) + digit;
+
+    // the next digit of the number typed while it is still a row; else a number of its own
+    typed = (((now - typed_ms) < DIGITS_WITHIN_MS) && (typed > 0) && (more <= count)) ? more : digit;
+    typed_ms = now;
+    return ((typed > 0) && (typed <= count)) ? (typed - 1) : -1;
 }
 
 int list_row_index(int row, int32_t selected, int count)
@@ -491,24 +444,10 @@ static bool handle(const ui_event_t *ev)
         navigate(ev, selected, 0);
         return false;
     }
-    if (editing == l) { // OK (the left key) / Cancel (the right key; held: home too); nothing opened meanwhile
-        if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN)) {
-            finish(true, false);
-            return false;
-        }
-        if (ev->key == UI_KEY_RED) {
-            if (ev->type == UI_EVENT_KEY_LONG) {
-                finish(false, true);
-            } else if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
-                finish(false, false);
-            }
-            return false;
-        }
-    }
-    if ((editing != l) && l->keys && l->keys(ev)) {
+    if (l->keys && l->keys(ev)) {
         return false;
     }
-    if ((editing != l) && ui_list_quick_item && ui_list_quick_item(ev, &l->items[*selected])) {
+    if (ui_list_quick_item && ui_list_quick_item(ev, &l->items[*selected])) {
         return false;
     }
 
@@ -557,21 +496,21 @@ static void draw(void)
             .selected = (index == selected),
             .adjustable = item_adjustable(&l->items[index]),
             .is_bool = item_is_bool(&l->items[index]),
+            .number = list_row_number(index),
         };
-
-        data.changed = (editing == l) && value_changed(&l->items[index], data.value);
 
         list_view_draw_row(row, &data);
     }
 
-    // Changed: OK / Cancel; else "Select" only where the left key does something (select_item()): not on a value
-    if (editing == l) {
-        bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_CANCEL));
-        return;
-    }
-    bars_draw_keys(((selected < l->count) && item_selectable(&l->items[selected])) ? text(TEXT_UI_SELECT)
-                                                                                             : NULL,
-                              text(TEXT_UI_BACK));
+    // as the keys sit: the menu key on the left where it does something (select_item()), the arrows in the middle,
+    // on the right the knob on a value, else the back key
+    bool value = (selected < l->count) && item_adjustable(&l->items[selected]);
+    bool opens = (selected < l->count) && item_selectable(&l->items[selected]);
+    bars_hint_t menu = {BARS_KEY_MENU, opens ? text(TEXT_UI_SELECT) : NULL};
+    bars_hint_t arrows = {BARS_KEY_ARROWS, text(TEXT_UI_MOVE)};
+    bars_hint_t right = {value ? BARS_KEY_KNOB : BARS_KEY_BACK, text(value ? TEXT_UI_CHANGE : TEXT_UI_BACK)};
+
+    bars_draw_hints(&menu, &arrows, &right);
 }
 
 const ui_screen_t list_screen = {
@@ -641,6 +580,7 @@ static void pick_draw(void)
             .name = name,
             .value = (value[0] ? value : NULL),
             .selected = (index == selected),
+            .number = list_row_number(index),
         };
 
         list_view_draw_row(row, &data);
@@ -651,7 +591,11 @@ static void pick_draw(void)
 
         list_view_draw_row(0, &empty);
     }
-    bars_draw_keys((count > 0) ? text(p->action ? p->action : TEXT_UI_SELECT) : NULL, text(TEXT_UI_BACK));
+    bars_hint_t arrows = {BARS_KEY_ARROWS, (count > 0) ? text(TEXT_UI_MOVE) : NULL};
+    bars_hint_t pick = {BARS_KEY_MENU, (count > 0) ? text(p->action ? p->action : TEXT_UI_SELECT) : NULL};
+    bars_hint_t back = {BARS_KEY_BACK, text(TEXT_UI_BACK)};
+
+    bars_draw_hints(&pick, &arrows, &back);
 }
 
 const ui_screen_t pick_list_screen = {

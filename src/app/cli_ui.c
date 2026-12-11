@@ -42,7 +42,8 @@
 #include "settings.h"
 #include "channel_screen.h"
 #include "vfo_screen.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
+#include "channel_value.h"
 #include "menus.h"
 #include "key_settings.h"
 #include "dual_watch.h"
@@ -67,6 +68,8 @@ static const struct {
     {&pick_list_screen, "pick_list"},
     {&dual_watch_screen, "dual_watch"},
     {&channel_details_screen, "channel_details"},
+    {&channel_grid_screen, "channel_grid"},
+    {&channel_value_screen, "channel_value"},
     {&fm_radio_screen, "fm_radio"},
     {&gps_screen, "gps"},
     {&rssi_screen, "rssi"},
@@ -97,9 +100,8 @@ static void state_ui(cli_out_t *out)
             screen = SCREENS[i].name;
         }
     }
-    if (quick_menu_describe(buffer, sizeof(buffer))) {
-        screen = "quick_menu";
-    } else if (!ui_list_describe(buffer, sizeof(buffer)) && !key_settings_describe(buffer, sizeof(buffer))) {
+    if (!ui_list_describe(buffer, sizeof(buffer)) && !key_settings_describe(buffer, sizeof(buffer)) &&
+        !channel_grid_describe(buffer, sizeof(buffer))) {
         buffer[0] = '\0';
     }
     cli_put(out, "screen", "%s", screen);

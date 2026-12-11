@@ -455,7 +455,7 @@ const ui_list_t main_menu = {
 };
 
 // The quick keys store the menus with the main firmware's numbers (menuSystem.h MENU_SCREENS), as the CPS knows them
-// The channel details are in the menus of the channel and VFO screens (quick_menu.c), not the main menu
+// The channel details are on the channel grid of the channel and VFO screens (channel_actions.c), not the main menu
 static const ui_item_t channel_details_item = {TEXT_CHANNEL_DETAILS, ICONS_CHANNEL, UI_ITEM_SCREEN,
                                                &channel_details_screen, NULL};
 

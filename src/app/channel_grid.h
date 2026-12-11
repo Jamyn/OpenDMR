@@ -26,15 +26,17 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef DM32_CONFIG_SNAPSHOT_H
-#define DM32_CONFIG_SNAPSHOT_H
+#ifndef DM32_CHANNEL_GRID_H
+#define DM32_CHANNEL_GRID_H
 
-// The menus' OK / Cancel: a copy of everything the settings menus change (the settings, the transmit tones, our extra
-// options, the language, the theme, the PINs on or off, the menus' places kept), taken before the first change in a
-// list and put back on Cancel or at the power off before OK (list.c, through ui_list_settings_*)
-void config_snapshot_init(void); // sets the list hooks, registers the power off restore
-void config_snapshot_take(void);
-void config_snapshot_restore(void); // put back, saved, applied (backlight, theme, language, GPS)
-void config_snapshot_drop(void);    // OK: the changes stay
+#include <stdbool.h>
+#include <stddef.h>
+#include "ui.h"
+
+// The channel grid: the home screen's channel or VFO as tiles (the menu key held). ui_push(&channel_grid_screen, NULL)
+extern const ui_screen_t channel_grid_screen;
+
+// The grid on top, as lines for the command line (cli_ui.c): sel count row value; false: another screen on top
+bool channel_grid_describe(char *out, size_t size);
 
 #endif

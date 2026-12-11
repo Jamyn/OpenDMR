@@ -32,7 +32,7 @@ radio info screens is blurred.
 
 | Key | What it does |
 |---|---|
-| **Menu key** (left, under the screen) | Menu / OK. On the main screens a **short press opens the menu of that screen** (quick menu), a **long press the main menu** |
+| **Menu key** (left, under the screen) | Menu / OK. On the main screens a **short press opens the main menu**, **holding it edits** the channel or VFO (see [3](#editing-hold-the-menu-key)) |
 | **Back key** (right, under the screen) | Back / delete a digit. **Long press: home.** On the channel screen a short press goes to the VFO, on the VFO back to the channel |
 | ▲ ▼ | Channel (channel mode), frequency (VFO), move in lists |
 | ◀ ▶ | Change the value of the selected row in lists; on the main screens the talk group (DMR) or the squelch (FM) |
@@ -41,8 +41,9 @@ radio info screens is blurred.
 | PTT | Transmit |
 | Digits, *, # | Channel numbers, frequencies, numbers; shortcuts on the main screens |
 
-The two labels of the bottom bar say what the menu key and the back key do on that screen (Select, OK, Save, Edit,
-Back, Delete, ...).
+The hint bar at the bottom follows the keys: on the left what the menu key (≡) does, in the middle the arrows (four
+small triangles), on the right the knob (a ring) or the back key, e.g. "≡ Edit · arrows Move · knob Change". Only the
+keys that do something there are shown.
 
 ### Shortcuts on the main screens (defaults)
 
@@ -101,7 +102,7 @@ Also: SK2 + menu key opens the channel details directly; SK2 + a digit is a quic
   shows the timeslot and colour code `TS1  CC1`; on lists what the two keys do.
 - **Lists** (menus, settings): the title bar shows the name and the position (`1/10`), menu items have coloured icons,
   the selected row is a faint band. On / off settings are switches; a percentage has a small bar before it; the value
-  being changed is between ‹ ›, a value changed but not confirmed yet is in the highlight colour. 7 rows a page,
+  being changed is between ‹ ›. **A change takes effect and is saved at once**: there is no OK / Cancel. 7 rows a page,
   ▲ ▼ wrap around at the ends.
 
 Colours mean something: green = receive, red = transmit, the highlight colour = selected / current, amber = warning
@@ -128,37 +129,56 @@ The radio starts in channel mode (in the VFO when it was left there).
 | Power | SK2 + ▶ ◀ |
 | Timeslot / bandwidth | * |
 | Go to the VFO | Back key |
-| Menu of the channel | Menu key |
-| Channel details | SK2 + menu key, or the first row of the menu |
+| Main menu | Menu key |
+| Edit this channel | Hold the menu key |
+| Channel details | SK2 + menu key, or the "Details ›" tile of the editing screen |
 
-### Channel quick menu (menu key)
+### Editing (hold the menu key)
 
-<img src="manual/en/channel-menu.png" alt="Channel quick menu"> <img src="manual/en/channel-menu-2.png" alt="Channel quick menu 2">
+The main screens only show the channel; **hold the menu key** and the same channel (or VFO) can be changed: its name
+with an "Edit" tag on the right, a row for the receive frequency and one for the transmit frequency, then its
+settings as tiles, 3 a row, 4 rows on the screen and more under them. The ▲ ▼ marks under the tiles say there are
+more tiles above / below (blue: more; grey: the end). The VFO's editing screen is the same.
 
-▲ ▼ choose a row, ◀ ▶ or the knob change its value (at once, to be heard); the menu key is OK: keeps the changes
-(or does the row's action) and closes the menu; the back key is Cancel: puts back the values of when the menu was
-opened and closes it. The VFO quick menu works the same.
+- **The arrows** move between the tiles: ◀ ▶ one after the other (round at the ends), ▲ ▼ up and down a column; ▲ on
+  the first row of tiles goes to the transmit frequency, again to the receive frequency.
+- **The knob** changes the selected tile, **at once** (to be heard); written into the codeplug when you leave (or at
+  power off), no OK / Cancel.
+- **The menu key** opens the tile's **value page** (below); on a tile with a **›** it does that action.
+- **The back key** goes back, held: home.
+- The frequencies: the knob on the receive frequency steps it (the transmit frequency moves with it, the same
+  offset), on the transmit frequency picks the next repeater shift; the digits (or the menu key) type a frequency,
+  set after the 8th digit or with the menu key, ◀ deletes a digit, the back key cancels; a receive frequency typed
+  keeps the offset. The transmit card shows the offset on the right (e.g. `-5M`), `MHz` when it is the same.
 
-| Row | What it does |
+The tiles: power, mode, squelch, bandwidth, Tone, Tone(TX), timeslot, colour code, contact,
+TG list ... (only those of use in the channel's mode), then:
+
+| Tile | What it does |
 |---|---|
-| Dual Watch | Dual watch on / off (see [8](#8-dual-watch)) |
-| Channel details | All the settings of this channel (below) |
-| Channel --> VFO | Copy this channel into the VFO in use, then go to the VFO |
-| VFO --> Channel | Overwrite this channel with the VFO in use (asks first) |
-| Filter | Analogue tone filter: `CTCSS\|DCS` hears only signals with the right tone, `None` hears all |
-| DMR Filter | None / this talk group / this contact / the talk groups of the RX group list; also which calls P25 trunk following takes ([P25 trunk following](#p25-trunk-following)) |
+| Dual | Dual watch on / off (see [8](#8-dual-watch)) |
+| Filter | Analogue tone filter: `Tone` hears only signals with the right tone, `None` hears all |
+| DMR filt | None / this talk group / this contact / the talk groups of the RX group list; also which calls P25 trunk following takes ([P25 trunk following](#p25-trunk-following)) |
 | CC Scan | On: finds the colour code by itself (the colour code filter off) |
 | TS Filter | On: only the channel's timeslot is heard |
-| Talkaround | On a repeater channel: talk direct on the receive frequency |
-| Dist sort | Channels of the zone in order of distance from you (needs your location) |
-| Add to zone | Pick a zone, then append this channel to it (the zone itself, not All Channels) |
+| Lockout | Off / Temp / Permanent (see [7](#7-scanning)) |
+| Direct | Talkaround: on a repeater channel: talk direct on the receive frequency; not there when both frequencies are the same |
+| Dist sort | Channels of the zone in order of distance from you (needs your location; not there in All Channels) |
+| Add zone › | Pick a zone, then append this channel to it (the zone itself, not All Channels) |
+| To VFO › | Copy this channel into the VFO in use, then go to the VFO |
+| Write ch › | Overwrite this channel with the VFO in use (asks first: the menu key yes, the back key no) |
+| Details › | All the settings of this channel (below) |
+
+**The value page**: the menu key on a tile. The value now in large type, the values before and after it listed under
+it; the knob or ◀ ▶ change it (at once, as on the tiles); the menu key (OK) goes back to the tiles, the back key
+(Undo) puts back the value it had and goes back.
 
 ### Channel details
 
 <img src="manual/en/channel-details.png" alt="Channel details 1"> <img src="manual/en/channel-details-2.png" alt="Channel details 2"> <img src="manual/en/channel-details-3.png" alt="Channel details 3"> <img src="manual/en/channel-details-4.png" alt="Channel details 4">
 
 Name, receive and transmit frequencies, mode, DMR ID, colour code (the NAC on a P25 channel, the RAN on an NXDN channel, the CAN on an M17 channel, the DG-ID on a YSF channel), timeslot, TG list, contact, receive and transmit
-CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, P25 trunking (a P25 control channel), Rate (NXDN48 / NXDN96, NXDN only), zone skip, all skip, VOX, channel power, squelch, beep, eco,
+CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, Trunking (P25 trunk following: a P25 control channel), Rate (NXDN48 / NXDN96, NXDN only), zone skip, all skip, VOX, power, squelch, beep, eco,
 talker alias transmit on TS1 / TS2, APRS configuration.
 
 - ▲ ▼ choose, ◀ ▶ or the knob change;
@@ -166,7 +186,8 @@ talker alias transmit on TS1 / TS2, APRS configuration.
   repeater shift;
 - Name: letters on the digit keys, ◀ ▶ move, SK2 + ◀ deletes, SK2 + ▶ inserts;
 - TG list, contact and APRS configuration are chosen by name;
-- **The menu key saves** (into the codeplug) and goes home; **the back key leaves without saving**.
+- **A change takes effect and is saved at once** (written into the codeplug when you leave the page): there is no
+  OK / Cancel; the back key leaves.
 
 ---
 
@@ -214,9 +235,9 @@ comes the talk group, with the NAC on the right of its line (e.g. `NAC 293`).
 - Known issues and the technical details: [docs/p25.md](p25.md) (in Chinese).
 
 <a id="p25-trunk-following"></a>**P25 trunk following** (Phase 1, receive only): set a P25 channel's
-**P25 trunking** (channel details) on: it is then a control channel and never transmits. Set its frequency to the
+**Trunking** (channel details) on: it is then a control channel and never transmits. Set its frequency to the
 system's control channel, its talk group to the one to listen to and its NAC to the system's (`F7E` if unknown). On the control channel the radio reads the band plan and the voice channel
-grants; a grant takes it to the voice channel, by the **DMR Filter** of the quick menu: None any talk group in clear
+grants; a grant takes it to the voice channel, by the **DMR filt** tile of the editing screen: None any talk group in clear
 (encrypted calls are skipped), TGL that talk group or one of the channel's TG list, TG and Ct that talk group. At the
 end of the call (a terminator, or about 0.4 s without voice) it goes back to the control channel. No registration, no affiliation and no
 transmitting on the system. Standard messages only (vendor grants such as Motorola's are not followed), no Phase 2
@@ -301,21 +322,20 @@ played, there is no callsign filter).
   with an MMDVM hotspot (it receives our transmissions at 0.0 % BER).
 - The CPS does not support D-STAR channels yet: use the VFO, or set a channel's mode to D-STAR in its details on the radio.
 
-### VFO quick menu (menu key)
+### Editing the VFO (hold the menu key)
 
-<img src="manual/en/vfo-menu.png" alt="VFO quick menu"> <img src="manual/en/vfo-menu-2.png" alt="VFO quick menu 2"> <img src="manual/en/vfo-menu-3.png" alt="VFO quick menu 3">
+As the channel's editing screen (see [3](#editing-hold-the-menu-key)); after the VFO's own tiles:
 
-| Row | What it does |
+| Tile | What it does |
 |---|---|
-| Dual Watch | See [8](#8-dual-watch) |
-| Channel details | All the settings of this VFO (as the channel details) |
-| VFO B / VFO A | ◀ ▶ or the knob switch VFO |
-| Tx <--> Rx | Swap the frequencies |
-| Rx --> Tx / Tx --> Rx | Copy the receive frequency to transmit / the other way |
-| Filter, DMR Filter, CC Scan, TS Filter | As in the channel menu |
-| VFO --> New Chan | Save the VFO as a new channel ("New channel N"); also appended to the zone in use, unless All Channels is selected |
-| Tone scan | Find the CTCSS / DCS tone the other station uses (any key stops on the tone found) |
-| Scan low = RX / Scan high = RX | OK or right: the receive frequency becomes the lower / upper limit of the VFO scan; left: cleared (None), the scan goes back to the whole band of the receive frequency |
+| Dual, Filter, DMR filt, CC Scan, TS Filter, Lockout | As on a channel |
+| VFO | The knob switches VFO A / B |
+| Tone scan › | The knob picks what to scan (all / CTCSS / DCS / iDCS), the menu key starts it: finds the tone the other station uses (any key stops on the tone found); FM only |
+| Scan lo › / Scan hi › | The menu key: the receive frequency becomes the lower / upper limit of the VFO scan; the knob left: cleared (None), the scan goes back to the whole band of the receive frequency |
+| Tx <-> Rx › | Swap the frequencies |
+| Rx -> Tx › / Tx -> Rx › | Copy the receive frequency to transmit / the other way |
+| New chan › | Save the VFO as a new channel ("New channel N"); also appended to the zone in use, unless All Channels is selected; asks first |
+| Details › | All the settings of this VFO (as the channel details) |
 
 ---
 
@@ -394,10 +414,10 @@ While transmitting:
   transmits; **any other key** stops it.
 - After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; any other
   key takes the card away (the channel or VFO screen as usual).
-- The channel or VFO quick menu's **Scan lockout** (Off / Temp / Permanent, with ◀ ▶ or the knob) is the current
-  channel or frequency: Temp locks it out until the radio is switched off (as a short **\***), Permanent for good (as
-  a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans, however it was locked out. As
-  every row of the quick menu, the menu key (OK) keeps it; the back key (Cancel) puts it back as it was.
+- **Lockout** on the channel's or VFO's editing screen (hold the menu key; Off / Temp / Permanent, with the
+  knob) is the current channel or frequency: Temp locks it out until the radio is switched off (as a short **\***),
+  Permanent for good (as a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans,
+  however it was locked out. It works at once.
 - Main menu → **Scan lockouts** lists all of them, the kind on the right: Temp (until power off), Saved (a VFO
   frequency), Zone skip / All skip (a channel, from the codeplug: also those set in the CPS or the channel details),
   and the P25 talk groups locked out of trunk following (`P25 TG …`, Temp or Saved).
@@ -420,8 +440,8 @@ While transmitting:
 Two paths watched at once, each **any channel or VFO A / B** (both may be the same). The dual watch is the home
 screen with one more path watched: the **selected path** is the home screen's channel or VFO, and the keys work as there.
 
-- **Switch it on**: Dual Watch, the first item of the channel or VFO menu (menu key): ◀ ▶ or the knob to On,
-  then the menu key (OK). The channel / VFO in use becomes
+- **Switch it on**: the Dual tile of the channel's or VFO's editing screen (hold the menu key): the knob to
+  On, then the back key. The channel / VFO in use becomes
   the selected path, on top; the other path is the other one of the last time (the first time VFO A, or VFO B when
   VFO A is in use).
 - **Select**: ▲ / ▼ select the upper / lower path, framed in the highlight colour, with the red transmit tag at its
@@ -446,9 +466,9 @@ screen with one more path watched: the **selected path** is the home screen's ch
 - **Transmit**: on the selected path; within 10 s after a signal on the other path, the PTT answers on that path (the
   red transmit tag is there then; it keeps its place, nothing jumps when it moves).
 - Bottom bar: Menu on the left; on the right where the back key goes (VFO or Channel), Close while SK2 is held.
-- **Switch it off**: **SK2 + back key**, or Dual Watch (the first item) in the selected path's menu (menu key);
-  starting a scan (SK1 + ▲ ▼) switches it off too. Off: back on the selected path's home screen. Menu key held: the
-  main menu. Kept over power off.
+- **Switch it off**: **SK2 + back key**, or the Dual tile of the selected path's editing screen (hold the menu
+  key); starting a scan (SK1 + ▲ ▼) switches it off too. Off: back on the selected path's home screen. Menu key
+  (short): the main menu. Kept over power off.
 
 ---
 
@@ -485,7 +505,7 @@ SK2 + # on a main screen: choose one and press the menu key, it becomes the tran
 
 ## 10. The main menu
 
-**Hold the menu key** on a main screen.
+**Press the menu key** on a main screen.
 
 <img src="manual/en/main-menu.png" alt="Main menu"> <img src="manual/en/main-menu-2.png" alt="Main menu 2">
 
@@ -495,8 +515,8 @@ SK2 + # on a main screen: choose one and press the menu key, it becomes the tran
 
 Choose the zone; "All Channels" is every channel of the codeplug.
 
-A channel already in the codeplug can be added to a zone from the radio: select it, then Quick Menu → Add to zone
-and pick the zone. Saving a VFO with VFO --> New Chan adds the new channel to the zone in use. Channels are appended at the end;
+A channel already in the codeplug can be added to a zone from the radio: on its editing screen (hold the menu key)
+the "Add zone ›" tile, then pick the zone. Saving a VFO with New chan adds the new channel to the zone in use. Channels are appended at the end;
 renaming zones and reordering channels still need the CPS.
 
 ### RSSI
@@ -617,9 +637,12 @@ APRS and the satellite screen can use the GPS location.
 ## 11. Options
 
 Main menu → Options. On every settings list: ▲ ▼ choose, **◀ ▶ (or the knob) change the value**, the menu key opens
-a sub list or does an action (it doesn't change a value; "Select" shows where it does something), the back key goes
+a sub list or does an action (it doesn't change a value; "≡ Select" shows where it does something), the back key goes
 back. Settings work at once and are saved at power off. **The CPS doesn't read or write
 these settings.**
+
+Each row of a list has its number in front: the digits jump to it; a number of two digits is typed within 0.5 s (1
+then 2: the 12th row), slower the digit is a number of its own; else ▲ ▼.
 
 <img src="manual/en/options.png" alt="Options">
 

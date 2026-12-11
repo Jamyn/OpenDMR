@@ -27,6 +27,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include "widgets.h"
 #include "draw.h"
 #include "fonts.h"
@@ -201,7 +202,9 @@ static void draw_aprs_mark(int32_t right, int32_t y)
 
 // The bottom bar raised over the screen: the card's colour, lighter at its top to darker at its foot, its top row lit,
 // a soft shadow over the rows above it (drawn after the screen); its text in the screen's text colours
-static void bottom_band(void)
+// The bottom bars' band from top down: a soft shadow over it, a light gradient on the cards' face (the mode bar, the
+// hint bar)
+static void bottom_band(int32_t top)
 {
     static const int32_t shadow[BOTTOM_SHADOW_ROWS] = {1, 2, 3, 4}; // of FB_ALPHA_OPAQUE, toward the bar
     uint16_t face = theme_card();
@@ -209,11 +212,10 @@ static void bottom_band(void)
     uint16_t black = paint_rgb(0x000000);
 
     for (int32_t i = 0; i < BOTTOM_SHADOW_ROWS; i++) {
-        fb_blend_span(0, FB_WIDTH, WIDGET_BOTTOM_BAR_TOP - BOTTOM_SHADOW_ROWS + i, black, shadow[i]);
+        fb_blend_span(0, FB_WIDTH, top - BOTTOM_SHADOW_ROWS + i, black, shadow[i]);
     }
-    paint_vgradient(0, WIDGET_BOTTOM_BAR_TOP, FB_WIDTH, FB_HEIGHT - WIDGET_BOTTOM_BAR_TOP, paint_mix(face, white, 40),
-                    paint_mix(face, black, 48));
-    fb_blend_span(0, FB_WIDTH, WIDGET_BOTTOM_BAR_TOP, white, 6);
+    paint_vgradient(0, top, FB_WIDTH, FB_HEIGHT - top, paint_mix(face, white, 40), paint_mix(face, black, 48));
+    fb_blend_span(0, FB_WIDTH, top, white, 6);
 }
 
 const char *bars_power_label(int level)
@@ -235,7 +237,7 @@ void bars_draw_mode(const bars_mode_t *data)
     if (!fb_window_rows(WIDGET_BOTTOM_BAR_TOP - BOTTOM_SHADOW_ROWS, FB_HEIGHT)) {
         return;
     }
-    bottom_band();
+    bottom_band(WIDGET_BOTTOM_BAR_TOP);
 
     if (data->mode) {
         // the mode on its box (card.c: the accent colour, one width for all modes)
@@ -273,66 +275,159 @@ void bars_draw_message(const char *message, theme_colour_t colour)
     if (!fb_window_rows(WIDGET_BOTTOM_BAR_TOP - BOTTOM_SHADOW_ROWS, FB_HEIGHT)) {
         return;
     }
-    bottom_band();
+    bottom_band(WIDGET_BOTTOM_BAR_TOP);
     draw_text(FB_WIDTH / 2, bar_top + ((FB_HEIGHT - bar_top - font->line_height) / 2), message, font,
               FONT_ALIGN_CENTER, colour);
 }
 
 void bars_draw_keys(const char *left, const char *right)
 {
-    const int32_t bar_top = WIDGET_BOTTOM_BAR_TOP + 2;
-    const int32_t bar_height = FB_HEIGHT - bar_top;
-    const font_t *font = &font_roboto17_bold;
-    const int32_t text_y = bar_top + ((bar_height - font->line_height) / 2);
+    bars_hint_t menu = {BARS_KEY_MENU, left};
+    bars_hint_t back = {BARS_KEY_BACK, right};
 
-    if (!fb_window_rows(WIDGET_BOTTOM_BAR_TOP - BOTTOM_SHADOW_ROWS, FB_HEIGHT)) {
-        return;
-    }
-    bottom_band();
-
-    if (left) {
-        draw_text(WIDGET_MARGIN, text_y, left, font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
-    }
-
-    int32_t edge = FB_WIDTH - WIDGET_MARGIN;
-
-    if (right) {
-        draw_text(edge, text_y, right, font, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT);
-        edge -= font_text_width(font, right) + 12;
-    }
-    draw_aprs_mark(edge, text_y);
+    bars_draw_hints(left ? &menu : NULL, NULL, right ? &back : NULL);
 }
 
-#define TITLE_X           (WIDGET_SAFE + 6) // as the list rows' text (list_view.c)
-#define TITLE_TILE_WIDTH  24
-#define TITLE_TILE_HEIGHT 22
-#define TITLE_TILE_RADIUS WIDGET_CORNER
+#define HINT_MARGIN   8 // the title's and the hint bar's text from the screen's sides
+#define HINT_FONT     (&font_roboto17) // what a key does (as Chinese: 17 px, the smallest)
+#define HINT_KEY_FONT (&font_roboto17_bold)
+#define HINT_KEY_GAP  4  // between a key and what it does
+#define HINT_BAR_SHADE 20 // of 256: the hint bar's face from the cards' toward black
+#define HINT_MARK_W   16 // the arrows', the knob's and the menu key's marks (as 17 px text)
 
-// The title bar: the title (after the icon of the menu item that opened the screen: ui_title_icon()), the position on
-// the right
+// The arrows: four small triangles around a centre
+static void draw_arrows_mark(int32_t x, int32_t cy, theme_colour_t colour)
+{
+    int32_t cx = x + (HINT_MARK_W / 2);
+
+    for (int32_t d = 0; d < 4; d++) {
+        draw_fill_rect(cx - d, cy - 8 + d, (2 * d) + 1, 1, colour); // up
+        draw_fill_rect(cx - d, cy + 8 - d, (2 * d) + 1, 1, colour); // down
+        draw_fill_rect(cx - 8 + d, cy - d, 1, (2 * d) + 1, colour); // left
+        draw_fill_rect(cx + 8 - d, cy - d, 1, (2 * d) + 1, colour); // right
+    }
+}
+
+// The knob: a ring with a notch at its top
+static void draw_knob_mark(int32_t x, int32_t cy, theme_colour_t colour)
+{
+    int32_t cx = x + (HINT_MARK_W / 2);
+
+    draw_ring(cx, cy, 7 * 4, 7, colour);
+    draw_fill_rect(cx - 1, cy - 8, 2, 5, colour);
+}
+
+// The menu key: three bars
+static void draw_menu_mark(int32_t x, int32_t cy, theme_colour_t colour)
+{
+    for (int32_t i = -1; i <= 1; i++) {
+        draw_fill_rect(x + 1, cy - 1 + (i * 5), HINT_MARK_W - 2, 2, colour);
+    }
+}
+
+static const char *hint_key_name(bars_key_t key)
+{
+    return text((key == BARS_KEY_MENU) ? TEXT_MENU : TEXT_UI_BACK);
+}
+
+// A key and what it does (the key alone when the two read the same: "Back"); draw false: only its width
+static int32_t draw_hint(int32_t x, int32_t text_y, int32_t cy, const bars_hint_t *hint, bool draw)
+{
+    int32_t start = x;
+
+    if ((hint->key == BARS_KEY_ARROWS) || (hint->key == BARS_KEY_KNOB) || (hint->key == BARS_KEY_MENU)) {
+        if (draw) {
+            ((hint->key == BARS_KEY_ARROWS) ? draw_arrows_mark
+                                            : ((hint->key == BARS_KEY_KNOB) ? draw_knob_mark : draw_menu_mark))(
+                x, cy, THEME_COLOUR_TEXT);
+        }
+        x += HINT_MARK_W + HINT_KEY_GAP;
+        if ((hint->key == BARS_KEY_MENU) && (strcmp(hint_key_name(hint->key), hint->action) == 0)) {
+            return HINT_MARK_W; // "Menu": the mark says it
+        }
+    } else {
+        const char *name = hint_key_name(hint->key);
+
+        if (draw) {
+            draw_text(x, text_y, name, HINT_KEY_FONT, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+        }
+        x += font_text_width(HINT_KEY_FONT, name);
+        if (strcmp(name, hint->action) == 0) {
+            return x - start;
+        }
+        x += HINT_KEY_GAP;
+    }
+    if (draw) { // on the key's baseline
+        draw_text(x, text_y + (HINT_KEY_FONT->ascent - HINT_FONT->ascent), hint->action, HINT_FONT, FONT_ALIGN_LEFT,
+                  THEME_COLOUR_TEXT_DIM);
+    }
+    return x + font_text_width(HINT_FONT, hint->action) - start;
+}
+
+void bars_draw_hints(const bars_hint_t *left, const bars_hint_t *middle, const bars_hint_t *right)
+{
+    const int32_t text_y =
+        WIDGET_HINT_BAR_TOP + ((FB_HEIGHT - WIDGET_HINT_BAR_TOP - HINT_KEY_FONT->line_height) / 2) + 1;
+    const int32_t cy = WIDGET_HINT_BAR_TOP + ((FB_HEIGHT - WIDGET_HINT_BAR_TOP) / 2) + 1;
+    const bars_hint_t *hints[3] = {left, middle, right};
+    int32_t widths[3] = {0, 0, 0};
+    int32_t room = FB_WIDTH - (2 * HINT_MARGIN);
+    int32_t shown = 0;
+
+    if (!fb_window_rows(WIDGET_HINT_BAR_TOP, FB_HEIGHT)) {
+        return;
+    }
+    // a plain face a shade under the cards', a sharp line over it (the mode bar's soft shadow looked blurred here)
+    paint_round_rect(0, WIDGET_HINT_BAR_TOP, FB_WIDTH, FB_HEIGHT - WIDGET_HINT_BAR_TOP, 0,
+                     paint_mix(theme_card(), paint_rgb(0x000000), HINT_BAR_SHADE), FB_ALPHA_OPAQUE);
+    draw_fill_rect(0, WIDGET_HINT_BAR_TOP, FB_WIDTH, 1, THEME_COLOUR_LINE);
+
+    for (int i = 0; i < 3; i++) {
+        if (hints[i] && hints[i]->action) {
+            widths[i] = draw_hint(0, text_y, cy, hints[i], false);
+            room -= widths[i];
+            shown++;
+        } else {
+            hints[i] = NULL;
+        }
+    }
+    // left on the left, right on the right; the middle one with the spaces on its sides the same when all three are
+    // there, else centred
+    int32_t at[3] = {HINT_MARGIN, (FB_WIDTH - widths[1]) / 2, FB_WIDTH - HINT_MARGIN - widths[2]};
+    int32_t edge = hints[2] ? at[2] : (FB_WIDTH - HINT_MARGIN);
+
+    if (shown == 3) {
+        at[1] = HINT_MARGIN + widths[0] + (room / 2);
+    }
+    for (int i = 0; i < 3; i++) {
+        if (hints[i]) {
+            (void)draw_hint(at[i], text_y, cy, hints[i], true);
+        }
+    }
+    draw_aprs_mark(edge - 10, text_y);
+}
+
+#define TITLE_LINE_Y 31 // the line under the title
+
+// The title bar, flat: the title bold on the left, the position dim on the right, a faint line under them
 void bars_draw_title(const char *title, const char *position)
 {
     const font_t *font = &font_roboto17_bold;
-    const int32_t text_y = (WIDGET_STATUS_BAR_HEIGHT - font->line_height) / 2;
-    int32_t x = TITLE_X;
-    uint8_t icon = ui_title_icon();
+    const int32_t text_y = (TITLE_LINE_Y - font->line_height) / 2;
+    int32_t right = FB_WIDTH - HINT_MARGIN;
 
-    if (!fb_window_rows(0, WIDGET_STATUS_BAR_HEIGHT + 2)) {
+    if (!fb_window_rows(0, WIDGET_MAIN_TOP)) {
         return;
     }
-    band_draw(0, WIDGET_STATUS_BAR_HEIGHT, theme_colour(THEME_COLOUR_PANEL), true);    // the panel, no line
-    draw_fill_rect(0, WIDGET_STATUS_BAR_HEIGHT, FB_WIDTH, 2, THEME_COLOUR_BACKGROUND); // as the status bar: 32 rows
+    draw_fill_rect(0, 0, FB_WIDTH, WIDGET_MAIN_TOP, THEME_COLOUR_BACKGROUND);
+    separator_draw(0, TITLE_LINE_Y, FB_WIDTH);
 
-    if (icon < ICONS_COUNT) { // the item's tile, a size smaller than the rows'
-        x = tile_draw(x - 2, (WIDGET_STATUS_BAR_HEIGHT - TITLE_TILE_HEIGHT) / 2, TITLE_TILE_WIDTH, TITLE_TILE_HEIGHT,
-                      TITLE_TILE_RADIUS, (icons_id_t)icon) +
-            8;
+    if (position) {
+        draw_text(right, text_y + (font->ascent - font_roboto17.ascent), position, &font_roboto17, FONT_ALIGN_RIGHT,
+                  THEME_COLOUR_TEXT_DIM);
+        right -= font_text_width(&font_roboto17, position) + 10;
     }
     if (title) {
-        draw_text(x, text_y, title, font, FONT_ALIGN_LEFT, THEME_COLOUR_PANEL_TEXT);
-    }
-    if (position) {
-        draw_text(FB_WIDTH - WIDGET_SAFE - 4, text_y, position, &font_roboto17, FONT_ALIGN_RIGHT,
-                  THEME_COLOUR_PANEL_LABEL);
+        draw_text_fitted(HINT_MARGIN, text_y, title, font, right - HINT_MARGIN, THEME_COLOUR_TEXT);
     }
 }

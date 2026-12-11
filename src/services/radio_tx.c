@@ -173,6 +173,7 @@ void radio_tx_init(void)
 
 static void ssb_change_back(void) // the FD6818 and the baseband back to FM's settings
 {
+    modem_set_center_trim(0); // FM and every other mode transmit on the calibrated SIG_CENTER
     modem_fm_ram_transmit(false);
     trx_tx_baseband(false);
     gpio_output(PIN_MIC_MUT, true);
@@ -236,6 +237,7 @@ static int ssb_start_locked(const struct ssb_tx_test *test)
     trx_tx_baseband(true);
     gpio_output(PIN_MIC_MUT, false);
     modem_fm_ram_transmit(true);
+    modem_set_center_trim(ssb_tx_center_steps);
     if (ssb_tx_start(&run)) {
         return 1;
     }

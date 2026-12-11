@@ -69,6 +69,9 @@ volatile uint16_t ssb_tx_unit_scale = 11334; // 0.7058 Hz a unit: one tone at 10
 // byte x f for every frequency (USB, LSB; fitted on one radio)
 volatile uint16_t ssb_tx_auto_scale[2] = {37543, 38057};
 volatile uint16_t ssb_tx_scale;
+// The TX RAM's FM sits one SIG_CENTER bias step above FM's carrier (a ppm-like offset, the same step on both bands):
+// one step lower while SSB transmits puts the SSB carrier on FM's
+volatile int8_t ssb_tx_center_steps = -1;
 volatile uint16_t ssb_tx_max_hz = 3500;
 volatile uint16_t ssb_tx_mic_peak = 16384;
 volatile uint16_t ssb_tx_agc_max = 2048; // 8 times (64 brought the pauses' noise up to 25 times, 2026-12-06)

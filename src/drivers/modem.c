@@ -139,6 +139,8 @@ void modem_init(void)
 
 static uint32_t mod_scale = MODEM_MOD_SCALE_ONE; // modem_set_mod_scale()
 static uint32_t mod_bias_set;                     // RF_MOD_BIAS_CTRL as calibrated, before the scale
+static uint32_t sig_center_set;                   // SIG_CENTER as calibrated, before the trim
+static int32_t center_trim;                       // modem_set_center_trim()
 
 // The low half is two bytes, each scaled on its own (measured 2026-11-17 on the other radio's discriminator: 0x4343
 // the DMR / P25 level, 0x2424 NXDN48's as the hotspot sends it; the half scaled as one value, 0x2452, came out
@@ -153,20 +155,39 @@ static uint32_t scaled(uint32_t bias)
     return out;
 }
 
+// The TX bias bytes (SIG_CENTER [31:24], [23:16]) each moved by center_trim steps, within 0 .. 255; 0: as calibrated
+static uint32_t trimmed(uint32_t center)
+{
+    uint32_t out = center & 0x0000FFFFu;
+    for (int shift = 16; shift < 32; shift += 8) {
+        int32_t level = (int32_t)((center >> shift) & 0xFFu) + center_trim;
+        out |= (uint32_t)((level < 0) ? 0 : ((level > 0xFF) ? 0xFF : level)) << shift;
+    }
+    return out;
+}
+
 void modem_set_frequency_calibration(bool valid, uint8_t osc_tune, uint16_t rx_adjust, uint16_t mod_bias)
 {
     if (valid) {
         uint32_t osc = osc_tune;
 
-        SIG_CENTER = (osc << 24) | (osc << 16);                // Tx frequency
+        sig_center_set = (osc << 24) | (osc << 16);            // Tx frequency
         mod_bias_set = ((uint32_t)rx_adjust << 16) | mod_bias; // Rx frequency, the 4FSK level
     } else {
         // the default Rx frequency adjust; the 4FSK level given (factory_cal_mod_bias(): its default), not 0xFF, which
         // tripled the deviation: no receiver decoded DMR or P25 (issue #142)
-        SIG_CENTER = DEFAULT_SIG_CENTER;
+        sig_center_set = DEFAULT_SIG_CENTER;
         mod_bias_set = (DEFAULT_MOD_BIAS & 0xFFFF0000u) | mod_bias;
     }
+    center_trim = 0; // whatever sets up a transmission next gets the calibrated value
+    SIG_CENTER = sig_center_set;
     RF_MOD_BIAS_CTRL = scaled(mod_bias_set);
+}
+
+void modem_set_center_trim(int32_t steps)
+{
+    center_trim = steps;
+    SIG_CENTER = trimmed(sig_center_set);
 }
 
 void modem_set_mod_scale(uint32_t scale)

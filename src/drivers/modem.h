@@ -45,6 +45,8 @@ void modem_set_frequency_calibration(bool valid, uint8_t osc_tune, uint16_t rx_a
 #define MODEM_MOD_SCALE_ONE 1024
 void modem_set_mod_scale(uint32_t scale);
 uint8_t modem_mod_level(void); // the 4FSK level in use (RF_MOD_BIAS_CTRL's byte 0, after the scale)
+// SIG_CENTER's TX bias bytes this many steps from the calibration until the next calibration; 0: as calibrated
+void modem_set_center_trim(int32_t steps);
 void modem_fm_receive(bool wide, uint8_t dac_gain); // dac_gain: GCR_DACL (factory_cal_rx_dac_gain())
 void modem_fm_transmit(bool wide, uint8_t mic_gain); // mic_gain: GCR_ADCL (settings.mic_gain_fm)
 void modem_fm_audio(bool on);                        // the received audio through to the DAC

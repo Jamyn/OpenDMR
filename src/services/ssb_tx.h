@@ -95,6 +95,8 @@ extern volatile uint16_t ssb_tx_max_hz;
 // or gives a scale outside 8000 .. 16000
 extern volatile uint16_t ssb_tx_auto_scale[2];
 extern volatile uint16_t ssb_tx_scale;
+// SIG_CENTER's TX bias bytes this many steps from the calibration while SSB transmits (radio_tx.c), put back as it ends
+extern volatile int8_t ssb_tx_center_steps;
 
 // the mic's envelope peak (Q15 of the PA curve's top) a USB / LSB transmission uses; the AGC's top gain (Q8)
 extern volatile uint16_t ssb_tx_mic_peak;

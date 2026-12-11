@@ -1157,7 +1157,7 @@ static void draw(void)
             }
         }
         bottom.mode = "NXDN";
-        bottom.item2 = "6.25K";
+        bottom.item2 = codeplug_channel_nxdn96(&channel) ? "12.5K" : "6.25K"; // NXDN96, NXDN48
     } else if (channel.mode == CODEPLUG_MODE_M17) {
         // M17: to ALL (m17_radio.h), the CAN on its line
         snprintf(cc_text, sizeof(cc_text), "CAN %u", (unsigned)codeplug_m17_can(&channel));

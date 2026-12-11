@@ -27,19 +27,22 @@
  */
 
 /*
- * OpenDMR, service: the NXDN48 receiver (nxdn_radio.h, nxdn/README.md).
+ * OpenDMR, service: the NXDN48 and NXDN96 receiver (nxdn_radio.h, nxdn/README.md).
  *
  * The modem records its AF input (the FD6818's discriminator, the DMR settings kept) in two halves of 256 samples;
  * the task reads each half as the modem finishes it (every 32 ms) into nxdn_core.c, which finds the frames and decodes
  * them. Voice frames (VCH, AMBE+2 in DMR's bit order) go through our vocoder into the playback's queue of 20 ms frames
  * (voice_play.c: into the prompt FIFO, the path the beeps take, which plays while the modem stays in FM).
  * The caller and the group come from the SACCH superframe (VCALL) or a FACCH1; a TX_REL or no voice for CALL_TIMEOUT
- * ends the call. The demodulator's state and the voice queue live in the vocoder's overlay RAM after its own.
+ * ends the call. NXDN96 (nxdn_radio_start(true)) the same at 4800 symbols/s: its EHR voice frames (4 VCH) come every
+ * other 40 ms frame, the others FACCH1 (the commercial repeater heard, 2026-12-10), the voice at NXDN48's pace. The
+ * demodulator's state and the voice queue live in the vocoder's overlay RAM after its own.
  *
- * Transmit (transmit(), the PTT): the recording stopped, the mic's 20 ms frames through our AMBE+2 encoder, 4 a frame
- * (nxdn_core.c: a lead, the preamble, a first frame with the VCALL, voice frames, a last with the TX_REL), each NXDN48
- * symbol sent twice through the P25 physical layer's transmit FIFO (4800 symbols/s), the modem's 4FSK level scaled
- * down to NXDN48's deviation meanwhile (modem_set_mod_scale()); then the recording again.
+ * Transmit (transmit(), the PTT; NXDN48 only: an NXDN96 channel receives only, codeplug_channel_rx_only()): the
+ * recording stopped, the mic's 20 ms frames through our AMBE+2 encoder, 4 a frame (nxdn_core.c: a lead, the
+ * preamble, a first frame with the VCALL, voice frames, a last with the TX_REL), each NXDN48 symbol sent twice
+ * through the P25 physical layer's transmit FIFO (4800 symbols/s), the modem's 4FSK level scaled down to NXDN48's
+ * deviation meanwhile (modem_set_mod_scale()); then the recording again.
  */
 
 #include <string.h>
@@ -119,6 +122,7 @@ volatile uint32_t nxdn_tx_low_power;    // not 0: 50 mW (tests with the radios s
 volatile uint32_t nxdn_tx_source;       // 0 the mic; 1 the AMBE frames of the flash test (nxdn_play_address)
 volatile uint32_t nxdn_tx_stats[4];     // calls, frames, encoder frames, underruns (the last call's)
 
+static bool nxdn96; // the receiver's rate (nxdn_radio_start())
 static nxdn_call_t call;
 static bool ignored; // the call on the air is not for us (another unit called, another RAN)
 static TickType_t last_voice;
@@ -441,7 +445,7 @@ bool nxdn_radio_transmitting(void)
 // the receiver from scratch: starting, and after transmitting
 static void rx_init(void)
 {
-    nxdn_rx_init(&rx, on_frame, NULL);
+    nxdn_rx_init(&rx, on_frame, NULL, nxdn96);
     memset(&super, 0, sizeof(super));
     memset(&call, 0, sizeof(call));
     vocoderReset();
@@ -520,8 +524,9 @@ static const afrx_ops_t ops = {
     },
 };
 
-void nxdn_radio_start(void)
+void nxdn_radio_start(bool is_nxdn96)
 {
+    nxdn96 = is_nxdn96; // before afrx_start(): its rx_init()
     if (afrx_start(&ops)) {
         heard = false;
         memset(&published, 0, sizeof(published));

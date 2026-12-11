@@ -1207,7 +1207,7 @@ static void draw(void)
         bottom.right = ts_cc; // right aligned
     }
     if (v->mode == CODEPLUG_MODE_NXDN) {
-        bottom.item2 = "6.25K"; // NXDN48
+        bottom.item2 = codeplug_channel_nxdn96(v) ? "12.5K" : "6.25K"; // NXDN96, NXDN48
     }
     if (codeplug_mode_is_ssb(v->mode)) {
         bottom.item2 = "3K";

@@ -45,7 +45,7 @@ const char *trx_chip_name(void); // "FD6818", "FD6818B"; NULL: an unknown ID (th
 void trx_start_ids(uint16_t *id, uint16_t *reg_3d); // 0x00 (the ID) and 0x3D as read at power on
 bool trx_rx_inverted(void); // the HR_C7000's RF_MODE receive inversion (bit 15), by the chip
 void trx_set_fm(uint8_t rx_volume); // the FM settings; rx_volume: the factory analog receive level (0x48)
-void trx_set_dmr(void);             // the DMR settings (bandwidth: DMR whatever "wide" says, until trx_set_fm())
+void trx_set_dmr(void);             // the DMR settings (bandwidth: DMR's, 25 kHz's if "wide", until trx_set_fm())
 // The analog demodulator (trx_set_fm() sets FM): AM, or SSB (USB and LSB alike, the tuning picks the sideband).
 // Receive only: AM and SSB use the 12.5 / 6.25 kHz filters whatever "wide" says.
 typedef enum {

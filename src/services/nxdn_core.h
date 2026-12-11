@@ -26,8 +26,9 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-// NXDN48 receive from FM discriminator audio (8 kHz), our own implementation of the public NXDN TS 1-A
-// (nxdn/README.md): no OS, no hardware; also built on the PC (nxdn/c) against the radio's recordings.
+// NXDN48 and NXDN96 receive from FM discriminator audio (8 kHz), our own implementation of the public NXDN TS 1-A
+// (nxdn/README.md): no OS, no hardware; also built on the PC (nxdn/c) against the radio's recordings. NXDN96 (4800
+// symbols/s, 12.5 kHz) has the same frames as NXDN48 (2400, 6.25 kHz), sent in 40 ms instead of 80.
 #ifndef NXDN_CORE_H
 #define NXDN_CORE_H
 
@@ -36,7 +37,8 @@
 
 #include "fsk4.h"
 
-extern volatile int nxdn_rx_opt; // the receiver's options (nxdn_core.c), tests
+extern volatile int nxdn_rx_opt;   // the receiver's options (nxdn_core.c): NXDN48, tests
+extern volatile int nxdn_rx_opt96; // ... NXDN96
 extern int nxdn_rx_lp_hz;
 
 #define NXDN_FS          8000
@@ -85,7 +87,9 @@ typedef struct {
     int ncand;                   // the best peaks over the threshold, apart (state 2: told by decoding)
     int32_t cand_t[NXDN_CANDIDATES], cand_c[NXDN_CANDIDATES]; // their times, correlations (Q12, signed)
     int32_t t0;                  // locked: the next frame's FSW start
-    int32_t period;              // per symbol (10 / 3 samples nominal)
+    int32_t sps;                 // per symbol nominal: 10 / 3 samples (NXDN48), 5 / 3 (NXDN96), Q12
+    bool nxdn96;
+    int32_t period;              // per symbol (sps nominal)
     int misses;                  // locked: frames in a row without their FSW
     int unchecked;               //   ... with their FSW, but no CRC holding
     int polarity;                // +1 / -1
@@ -99,9 +103,14 @@ typedef struct {
     uint32_t frames, lost_sync, hunts, false_locks;
 } nxdn_rx;
 
-void nxdn_rx_init(nxdn_rx *r, nxdn_frame_cb cb, void *ctx);
+// nxdn96: 4800 symbols/s (the input through the root raised cosine at 4800, fsk4.h), else NXDN48's 2400
+void nxdn_rx_init(nxdn_rx *r, nxdn_frame_cb cb, void *ctx, bool nxdn96);
 // 8 kHz discriminator samples in; every frame found goes to the callback (from within this call)
 void nxdn_rx_samples(nxdn_rx *r, const int16_t *x, int count);
+#ifdef NXDN_DEBUG
+// PC tests (nxdn/c): each frame decoded, with its 182 symbols after the FSW (Q8 levels, descrambled)
+extern void (*nxdn_debug_frame)(const int16_t *payload, const nxdn_frame_t *f);
+#endif
 
 // A layer 3 message (TS 1-A 6.4.1): VCALL / TX_REL's call type (0 broadcast, 1 group, 4 individual ...), source and
 // destination; false for other messages

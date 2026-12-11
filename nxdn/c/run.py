@@ -2,6 +2,7 @@
 (nxdn/data/radio/*.af.npy, converted to raw 16-bit samples).
 
   python nxdn/c/run.py [names ...] [-v]       e.g. stab_00 stab_01; default: all stab_*
+  NXDN96=1 python nxdn/c/run.py rpt/<name>    an NXDN96 recording (nxdn/data/radio/rpt: the repeater's)
 """
 import glob
 import os
@@ -13,13 +14,13 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..', '..')
 DATA = os.path.join(ROOT, 'nxdn', 'data', 'radio')
-GCC = os.environ.get('GCC', 'C:/msys64/ucrt64/bin/gcc.exe')
+GCC = os.environ.get('GCC', 'C:/msys64/ucrt64/bin/gcc.exe' if os.name == 'nt' else 'gcc')
 
 
 def main():
     args = [a for a in sys.argv[1:] if a != '-v']
-    exe = os.path.join(DATA, 'test_core.exe')
-    env = dict(os.environ, PATH=os.path.dirname(GCC) + os.pathsep + os.environ['PATH'])
+    exe = os.path.join(DATA, 'test_core.exe' if os.name == 'nt' else 'test_core')
+    env = dict(os.environ, PATH=(os.path.dirname(GCC) or '.') + os.pathsep + os.environ['PATH'])
     subprocess.run([GCC, '-O2'] + (['-DNXDN_DEBUG'] if os.environ.get('NXDN_DEBUG') else []) + [ '-Wall', '-Wextra', '-I', os.path.join(ROOT, 'src', 'services'), '-o', exe,
                     os.path.join(HERE, 'test_core.c'), os.path.join(ROOT, "src", "services", "nxdn_core.c"), os.path.join(ROOT, "src", "services", "fsk4.c"), '-lm'],
                    check=True, env=env)

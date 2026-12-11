@@ -516,4 +516,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_SCAN_HINT_SCANNING] = "pause   Red: stop",
     [TEXT_SCAN_HINT_SIGNAL] = "go on   *: skip",
     [TEXT_SCAN_HINT_STOPPED] = "or knob: scan again",
+    [TEXT_NXDN_RATE] = "Rate",
 };

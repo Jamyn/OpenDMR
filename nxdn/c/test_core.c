@@ -1,5 +1,6 @@
 /* PC test of src/services/nxdn_core.c on the radio's FM recordings: raw 16-bit little-endian 8 kHz samples (from
-   the .af.npy files, nxdn/c/run.py) in blocks of 256 as the radio gives them; per frame the LICH, SACCH, VCH. */
+   the .af.npy files, nxdn/c/run.py) in blocks of 256 as the radio gives them; per frame the LICH, SACCH, VCH.
+   NXDN96=1 in the environment: the recordings are NXDN96 (4800 symbols/s). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,10 +52,34 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
     }
 }
 
+#ifdef NXDN_DEBUG
+// NXDN_SYM_OUT: per frame decoded, its 182 symbols (int16) and the frame as decoded (nxdn_frame_t), for
+// nxdn/py/sym_errors.py
+static FILE *sym_out;
+static void on_debug(const int16_t *payload, const nxdn_frame_t *f)
+{
+    if (sym_out) {
+        fwrite(payload, 2, 182, sym_out);
+        fwrite(&f->lich, 1, 1, sym_out);
+        fwrite(&f->sacch_ok, 1, 1, sym_out);
+        fwrite(&f->sacch_sr, 1, 1, sym_out);
+        fwrite(&f->facch_ok, 1, 1, sym_out);
+        fwrite(&f->sacch_data, 4, 1, sym_out);
+        fwrite(f->facch, 1, 20, sym_out);
+    }
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef NXDN_DEBUG
+    if (getenv("NXDN_SYM_OUT")) {
+        sym_out = fopen(getenv("NXDN_SYM_OUT"), "wb");
+        nxdn_debug_frame = on_debug;
+    }
+#endif
     if (getenv("NXDN_OPT")) {
-        nxdn_rx_opt = atoi(getenv("NXDN_OPT"));
+        nxdn_rx_opt = nxdn_rx_opt96 = atoi(getenv("NXDN_OPT"));
     }
     if (getenv("NXDN_LP")) {
         nxdn_rx_lp_hz = atoi(getenv("NXDN_LP"));
@@ -73,7 +98,7 @@ int main(int argc, char **argv)
         int n = (int)fread(buf, 2, sizeof(buf) / 2, fp);
         fclose(fp);
         static nxdn_rx rx;
-        nxdn_rx_init(&rx, on_frame, NULL);
+        nxdn_rx_init(&rx, on_frame, NULL, getenv("NXDN96") && atoi(getenv("NXDN96")));
         frames = lich_ok = sacch_ok = vch_n = vch_tone = facch_ok = messages = 0;
         memset(&super, 0, sizeof(super));
         for (int i = 0; i < n; i += 256) {

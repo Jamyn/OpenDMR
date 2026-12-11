@@ -220,8 +220,11 @@ static void draw(const dmr_call_t *call, const char *mode, const char *status_it
     const font_t *call_font; // callsign_font()
     bars_status_t status = {.state = BARS_RECEIVING};
     s_meter_data_t meter = {.active = true, .open = true, .compact = true};
-    bars_mode_t bottom = {.mode = mode, .item1 = power, // as the screen's (NXDN48: 6.25 kHz)
-                                .item2 = (mode && (strcmp(mode, "NXDN") == 0)) ? "6.25K" : "12.5K"};
+    codeplug_channel_t on;
+    bool nxdn48 = (mode && (strcmp(mode, "NXDN") == 0)) && !(radio_get_channel(&on) && codeplug_channel_nxdn96(&on));
+    bars_mode_t bottom = {.mode = mode,
+                          .item1 = power, // as the screen's (NXDN48: 6.25 kHz; NXDN96 12.5)
+                          .item2 = nxdn48 ? "6.25K" : "12.5K"};
     char caller[LAST_HEARD_TEXT_SIZE];
     char callsign[LAST_HEARD_TEXT_SIZE];
     char rest[LAST_HEARD_TEXT_SIZE];

@@ -76,6 +76,7 @@ enum {
     ITEM_TOT,
     ITEM_RX_ONLY,
     ITEM_P25_TRUNK,
+    ITEM_NXDN_RATE,
     ITEM_ZONE_SKIP,
     ITEM_ALL_SKIP,
     ITEM_VOX,
@@ -399,6 +400,11 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
                 set_bit(&edit->flag3, CODEPLUG_FLAG3_P25_TRUNK, on);
             }
             break;
+        case ITEM_NXDN_RATE: // NXDN48 / NXDN96 (codeplug_channel_nxdn96())
+            if (is_nxdn()) {
+                set_bit(&edit->flag3, CODEPLUG_FLAG3_NXDN96, on);
+            }
+            break;
         case ITEM_ZONE_SKIP:
             set_bit(&edit->flag4, FLAG4_ZONE_SKIP, on);
             break;
@@ -492,6 +498,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         [ITEM_TOT] = TEXT_TOT,
         [ITEM_RX_ONLY] = TEXT_RX_ONLY,
         [ITEM_P25_TRUNK] = TEXT_P25_TRUNK_FOLLOW,
+        [ITEM_NXDN_RATE] = TEXT_NXDN_RATE,
         [ITEM_ZONE_SKIP] = TEXT_ZONE_SKIP,
         [ITEM_ALL_SKIP] = TEXT_ALL_SKIP,
         [ITEM_POWER] = TEXT_CHANNEL_POWER,
@@ -621,8 +628,8 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             }
             break;
         case ITEM_BANDWIDTH:
-            if (is_nxdn()) { // NXDN48
-                snprintf(out, size, "6.25kHz");
+            if (is_nxdn()) { // as the rate: NXDN48, NXDN96 (Rate)
+                snprintf(out, size, "%s", codeplug_channel_nxdn96(edit) ? "12.5kHz" : "6.25kHz");
                 break;
             }
             snprintf(out, size, "%s", ((!fm || is_m17() || is_ysf() || is_dstar())
@@ -647,6 +654,9 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
             break;
         case ITEM_P25_TRUNK:
             snprintf(out, size, "%s", is_p25() ? on_off(codeplug_channel_p25_trunk(edit)) : na);
+            break;
+        case ITEM_NXDN_RATE:
+            snprintf(out, size, "%s", is_nxdn() ? (codeplug_channel_nxdn96(edit) ? "NXDN96" : "NXDN48") : na);
             break;
         case ITEM_ZONE_SKIP:
             snprintf(out, size, "%s", on_off(edit->flag4 & FLAG4_ZONE_SKIP));

@@ -542,10 +542,11 @@ void rx_settle(uint32_t ms)
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
 }
 
-// Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF()
+// Receive on the channel: radioSetRx(), radioSetFrequency(), radioSetIF(). NXDN96 through the 25 kHz IF bandwidth
+// (trx.c bandwidth(); it never transmits)
 void receive_on(void)
 {
-    bool wide = is_wide();
+    bool wide = is_wide() || codeplug_channel_nxdn96(&rs.channel);
 
     modem_pa_drive(0);
     gpio_output(PIN_PA_VHF, false);
@@ -757,7 +758,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         // NXDN: the DMR engine stands aside too; the modem records the discriminator (FM) for the NXDN receiver
         if (rs.channel.mode == CODEPLUG_MODE_NXDN) {
-            nxdn_radio_start();
+            nxdn_radio_start(codeplug_channel_nxdn96(&rs.channel));
             rs.nxdn_running = true;
         }
         // M17: the discriminator recorded and demodulated in software, as NXDN (m17_radio.c)

@@ -158,7 +158,7 @@ opened and closes it. The VFO quick menu works the same.
 <img src="manual/en/channel-details.png" alt="Channel details 1"> <img src="manual/en/channel-details-2.png" alt="Channel details 2"> <img src="manual/en/channel-details-3.png" alt="Channel details 3"> <img src="manual/en/channel-details-4.png" alt="Channel details 4">
 
 Name, receive and transmit frequencies, mode, DMR ID, colour code (the NAC on a P25 channel, the RAN on an NXDN channel, the CAN on an M17 channel, the DG-ID on a YSF channel), timeslot, TG list, contact, receive and transmit
-CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, P25 trunking (a P25 control channel), zone skip, all skip, VOX, channel power, squelch, beep, eco,
+CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, P25 trunking (a P25 control channel), Rate (NXDN48 / NXDN96, NXDN only), zone skip, all skip, VOX, channel power, squelch, beep, eco,
 talker alias transmit on TS1 / TS2, APRS configuration.
 
 - ▲ ▼ choose, ◀ ▶ or the knob change;
@@ -228,9 +228,16 @@ its talk group: only its calls are followed, the other talk groups' grants are i
 second) `CC` shows before the NAC on the talk group line; no `CC`: the frequency or the NAC is wrong, or the signal is
 too weak. During a call followed, the status bar shows the voice channel's frequency (e.g. `432.5000`).
 
-**NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear): the bottom bar shows `NXDN` and `6.25K`; below the
-frequency comes the target transmitted to (a group or an individual call), with the RAN on the right of its line
-(e.g. `RAN 1`).
+**NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear; NXDN96 receive only): the bottom bar shows `NXDN` and
+`6.25K` (NXDN96: `12.5K`); below the frequency comes the target transmitted to (a group or an individual call), with
+the RAN on the right of its line (e.g. `RAN 1`).
+
+- **NXDN48 or NXDN96**: the **Rate** row of the channel details (on an NXDN channel or VFO; N/A in the other modes),
+  ◀ NXDN48, ▶ NXDN96. A new NXDN channel is NXDN48. The bandwidth row then shows 6.25 kHz or 12.5 kHz; it doesn't
+  change the rate.
+- **NXDN96 is received only**: conventional voice with EHR (the half-rate AMBE+2, as NXDN48), clear, e.g. a
+  commercial NXDN96 repeater's output. The PTT is refused on an NXDN96 channel ("Rx Only"). EFR voice (full rate),
+  which some NXDN96 systems use, is not decoded.
 
 - The **RAN** (radio access number, 0 - 63, 1 by default) works like DMR's colour code: only calls with the same RAN
   are received; 0 receives them all (and transmits 0). It is set in the channel details (on an NXDN channel the
@@ -889,8 +896,8 @@ firmware: see the README.
 - Safe Pwr-On and Sat (Manual / Auto) have no effect yet.
 - P25: simplex group calls in clear only; trunked systems can only be followed and listened to (Phase 1, see P25
   trunk following); known issues in [docs/p25.md](p25.md), section 6.
-- NXDN: NXDN48 simplex in clear only (no NXDN96, trunking or encryption); a caller shows as its ID, there is no NXDN
-  ID to callsign database yet.
+- NXDN: NXDN48 simplex in clear; NXDN96 received only (EHR voice, clear; no EFR); no trunking or encryption; a caller
+  shows as its ID, there is no NXDN ID to callsign database yet.
 - M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
 - YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; no Wires-X, pictures or
   other data. GPS rides in DN / V-D1 calls only (VW has none); the transmit side has not been tested with a Yaesu radio.

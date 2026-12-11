@@ -63,9 +63,10 @@ extern int16_t ssb_fir_im[SSB_FIR_TAPS];
 // start (the transmitter is a test, its other sideband not far enough down yet)
 extern volatile uint8_t ssb_tx_enabled;
 
-// Starts the interrupt; the radio and the baseband set up first (radio_ssb_test()). false: already running
+// Starts the interrupt; the radio and the baseband set up first, the PA switch off and its drive 0 (radio_ssb_test()):
+// the interrupt turns the switch on at the signal's first sample above the gate. false: already running
 bool ssb_tx_start(const ssb_tx_test_t *test);
-void ssb_tx_stop(void); // the interrupt off, the PA drive 0 (any task, any time)
+void ssb_tx_stop(void); // the interrupt off, the PA drive 0, the PA switch left for the caller (any task, any time)
 bool ssb_tx_running(void);
 
 // Tuning over the cable (dm32dbg.py mwb): the envelope of the sample this many after the one the baseband plays now

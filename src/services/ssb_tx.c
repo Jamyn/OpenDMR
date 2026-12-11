@@ -545,8 +545,8 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.env_hi = test->env_hi;
     s.fm_amp = test->fm_amp;
     s.pa_pin = test->pa_pin;
-    s.gated = false;
-    s.gate_below = 0;
+    s.gated = true; // the caller turned the PA switch off: on at the first sample above the gate, not held on before it
+    s.gate_below = 0xFFFF;
     s.mic = test->mic;
     s.wave = test->wave;
     s.wave_a_at = 0;
@@ -579,7 +579,7 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.play_pos = 0;
     make_dac_of();
     for (int i = 0; i < SAMPLES; i++) {
-        s.env[i] = s.dac_of[0];
+        s.env[i] = (uint16_t)(s.dac_of[0] | GATE_OFF);
     }
     s.line = s.dac_of[0] << 4;
     s.eq_lp = 0;
@@ -600,10 +600,6 @@ void ssb_tx_stop(void)
     TIMER_CONTROL(TIMER_BLOCK) = 0;
     s.running = false;
     modem_pa_drive(0);
-    if (s.gated) {
-        gpio_output(s.pa_pin, true);
-        s.gated = false;
-    }
 }
 
 bool ssb_tx_running(void)

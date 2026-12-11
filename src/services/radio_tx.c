@@ -119,9 +119,10 @@ uint16_t pa_drive(uint32_t frequency)
                        (rs.channel.libre_dmr_power != 0) ? (rs.channel.libre_dmr_power - 1) : settings.tx_power_level);
 }
 
-/* Transmit (radioSetFrequency(tx), radioSetTx(); the tone first, as uiTxScreen.c) */
+/* Transmit (radioSetFrequency(tx), radioSetTx(); the tone first, as uiTxScreen.c). pa false (SSB): the PA switch
+   and drive left off, for the SSB start to turn on at the signal's first sample (no FM carrier at the PTT's press) */
 
-void transmit_on(void)
+static void transmit_on_pa(bool pa)
 {
     bool wide = is_wide();
     uint32_t tx = rs.channel.tx_freq;
@@ -139,15 +140,42 @@ void transmit_on(void)
     modem_fm_transmit(wide, settings.mic_gain_fm);
     gpio_output(PIN_MIC_MUT, true); // the mic to the FD6818 (low: to the modem, DMR)
     trx_transmit(wide);
-    gpio_output((tx >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF, true);
-    modem_pa_drive(pa_drive(tx));
+    if (pa) {
+        gpio_output((tx >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF, true);
+        modem_pa_drive(pa_drive(tx));
+    } else {
+        modem_pa_drive(0);
+    }
     rs.is_transmitting = true;
     post_signal();
 }
 
+void transmit_on(void)
+{
+    transmit_on_pa(true);
+}
+
+// SSB back to FM's settings; carrier: the FM carrier on again (an FM transmission goes on), else the PA left off
+static void ssb_undo(bool carrier)
+{
+    if (!ssb_tx_running()) {
+        return;
+    }
+    ssb_tx_stop();
+    modem_fm_ram_transmit(false);
+    trx_tx_baseband(false);
+    gpio_output(PIN_MIC_MUT, true);
+    trx_set_tx_tone(rs.channel.tx_tone);
+    if (carrier && rs.is_transmitting) {
+        uint32_t tx = rs.channel.tx_freq;
+        gpio_output((tx >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF, true);
+        modem_pa_drive(pa_drive(tx));
+    }
+}
+
 void transmit_off(void)
 {
-    radio_ssb_test(NULL);
+    ssb_undo(false); // no FM carrier between the SSB and the end
     modem_pa_drive(0);
     gpio_output(PIN_PA_VHF, false);
     gpio_output(PIN_PA_UHF, false);
@@ -160,22 +188,13 @@ void transmit_off(void)
 
 /* SSB test (cable "ssb tone", ssb_tx.h): an FM transmission goes on as SSB. The FD6818 modulated by the baseband
    (0x50 as for DMR, the mic switched to the baseband), no CTCSS, the baseband's FM path from its TX RAM; NULL: back
-   to FM as it was (transmit_off() does it too). From the cable task: a test, the radio task idles while FM is sent */
+   to FM as it was, its carrier on. From the cable task: a test, the radio task idles while FM is sent. The PA is off
+   from before the changeover (no carrier while the FD6818 retunes) until the SSB's first sample above the gate */
 
 bool radio_ssb_test(const struct ssb_tx_test *test)
 {
     if (!test) {
-        if (!ssb_tx_running()) {
-            return true;
-        }
-        ssb_tx_stop();
-        modem_fm_ram_transmit(false);
-        trx_tx_baseband(false);
-        gpio_output(PIN_MIC_MUT, true);
-        trx_set_tx_tone(rs.channel.tx_tone);
-        if (rs.is_transmitting) {
-            modem_pa_drive(pa_drive(rs.channel.tx_freq));
-        }
+        ssb_undo(true);
         return true;
     }
     if (!rs.is_transmitting || ssb_tx_running() || !trx_locked()) {
@@ -183,6 +202,8 @@ bool radio_ssb_test(const struct ssb_tx_test *test)
     }
     ssb_tx_test_t run = *test;
     run.pa_pin = (rs.channel.tx_freq >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF;
+    modem_pa_drive(0);
+    gpio_output(run.pa_pin, false);
     trx_set_tx_tone(CODEPLUG_CSS_NONE);
     trx_tx_baseband(true);
     gpio_output(PIN_MIC_MUT, false);
@@ -451,7 +472,7 @@ static void tx_ssb_start(void)
         trx_set_fm(factory_cal_analog_rx_volume());
     }
     trx_set_demod(TRX_DEMOD_FM);
-    transmit_on();
+    transmit_on_pa(false); // refused below (the PLL not locked): nothing sent until the release
     modem_mic_gain(settings.mic_gain_dmr); // the codec's mic as DMR has it (FM's 26 dB clipped it)
     test.lsb = (rs.channel.mode == CODEPLUG_MODE_LSB);
     test.peak = ssb_tx_mic_peak;

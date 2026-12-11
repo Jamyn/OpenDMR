@@ -65,6 +65,10 @@ volatile uint16_t ssb_tx_eq_gain = 5520;  // 1 / (0.7355 + 0.2645 * 0.02482)
 volatile uint16_t ssb_tx_eq_fb = 8452;    // 0.2645 * (1 - 0.02482)
 volatile uint16_t ssb_tx_eq_alpha = 813;  // 1 - e^(-2 pi 32 / 8000)
 volatile uint16_t ssb_tx_unit_scale = 11334; // 0.7058 Hz a unit: one tone at 1000 Hz lands there (11373 put it at 1003)
+// The TX RAM's FM pulls the reference crystal, so its Hz a unit follows the 4FSK byte in use x f: one constant over
+// byte x f for every frequency (USB, LSB; fitted on one radio)
+volatile uint16_t ssb_tx_auto_scale[2] = {37543, 38057};
+volatile uint16_t ssb_tx_scale;
 volatile uint16_t ssb_tx_max_hz = 3500;
 volatile uint16_t ssb_tx_mic_peak = 16384;
 volatile uint16_t ssb_tx_agc_max = 2048; // 8 times (64 brought the pauses' noise up to 25 times, 2026-12-06)
@@ -443,7 +447,7 @@ static int16_t RAM_CODE next_sample(uint16_t *drive)
         step = -limit;
     }
     s.sent += (uint32_t)step;
-    int32_t value = ((step >> 16) * (int32_t)ssb_tx_unit_scale) >> 16;
+    int32_t value = ((step >> 16) * (int32_t)ssb_tx_scale) >> 16;
     if (ssb_tx_freq_eq) { // the value the FM path's shelf turns into this frequency
         int32_t u = (((value << 4) - ((s.eq_lp * (int32_t)ssb_tx_eq_fb) >> 15)) * (int32_t)ssb_tx_eq_gain) >> 12;
         s.eq_lp += ((u - s.eq_lp) * (int32_t)ssb_tx_eq_alpha) >> 15;
@@ -714,6 +718,23 @@ static bool timer_start(const volatile bool *hold)
     return go;
 }
 
+#define AUTO_SCALE_MIN 8000  // the factory bytes give 11200 .. 12100: outside these the byte is not one the
+#define AUTO_SCALE_MAX 16000 // constants fit (and the shelf's integer range, to about 36000, stays far off)
+
+static uint16_t unit_scale(const ssb_tx_test_t *test)
+{
+    uint64_t k = ssb_tx_auto_scale[test->lsb ? 1 : 0];
+    uint64_t d = (uint64_t)test->mod_byte * test->freq;
+    if ((k != 0) && (d != 0)) {
+        uint64_t scale = (k * 1000000000u + d / 2) / d;
+        if ((scale >= AUTO_SCALE_MIN) && (scale <= AUTO_SCALE_MAX)) {
+            return (uint16_t)scale;
+        }
+    }
+    uint16_t fixed = ssb_tx_unit_scale; // the cable may set any value: capped, the interrupt's integer range holds
+    return (fixed < AUTO_SCALE_MAX) ? fixed : AUTO_SCALE_MAX;
+}
+
 bool ssb_tx_start(const ssb_tx_test_t *test)
 {
     if (s.running) {
@@ -727,6 +748,7 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.env_lo = test->env_lo;
     s.env_hi = test->env_hi;
     s.fm_amp = test->fm_amp;
+    ssb_tx_scale = unit_scale(test);
     s.pa_pin = test->pa_pin;
     s.gated = true; // the caller turned the PA switch off: on at the first sample above the gate, not held on before it
     s.hold = test->hold;

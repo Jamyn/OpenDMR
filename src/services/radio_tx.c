@@ -227,6 +227,8 @@ static int ssb_start_locked(const struct ssb_tx_test *test)
     ssb_tx_test_t run = *test;
     run.pa_pin = (rs.channel.tx_freq >= UHF_FROM) ? PIN_PA_UHF : PIN_PA_VHF;
     run.hold = &rs.ptt_down;
+    run.freq = rs.channel.tx_freq;
+    run.mod_byte = modem_mod_level();
     modem_pa_drive(0);
     gpio_output(run.pa_pin, false);
     pa_taken = true;

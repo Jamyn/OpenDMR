@@ -53,6 +53,8 @@ typedef struct ssb_tx_test {
     uint16_t fm_amp;   // not 0: the FM path test, the PA drive env_hi, the TX RAM a sine of fm_amp units at tone1_hz
                        // plus 1000 and 1250 Hz at a quarter of it (the references: a pure delay there)
     const volatile bool *hold; // not NULL: the start goes on, and the PA switch comes on, only while this is true
+    uint32_t freq;             // the TX frequency (10 Hz) and RF_MOD_BIAS_CTRL's 4FSK byte in use (the radio fills
+    uint8_t mod_byte;          // them in): the unit scale from them (ssb_tx_auto_scale); 0: ssb_tx_unit_scale
 } ssb_tx_test_t;
 
 // The mic's complex FIR (300 - 2700 Hz, positive frequencies only, Q15, times 2; the receiver uses it too)
@@ -88,6 +90,11 @@ extern volatile uint16_t ssb_tx_line_gain;
 extern volatile uint16_t ssb_tx_gate;
 extern volatile uint16_t ssb_tx_unit_scale;
 extern volatile uint16_t ssb_tx_max_hz;
+// The unit scale each start takes (ssb_tx_scale, read by the interrupt): ssb_tx_auto_scale[lsb] x 1e9 / (the 4FSK
+// byte in use x the TX frequency in 10 Hz); ssb_tx_unit_scale (at most 16000) if that is 0, has no byte or frequency,
+// or gives a scale outside 8000 .. 16000
+extern volatile uint16_t ssb_tx_auto_scale[2];
+extern volatile uint16_t ssb_tx_scale;
 
 // the mic's envelope peak (Q15 of the PA curve's top) a USB / LSB transmission uses; the AGC's top gain (Q8)
 extern volatile uint16_t ssb_tx_mic_peak;

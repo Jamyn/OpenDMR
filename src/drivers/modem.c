@@ -175,6 +175,11 @@ void modem_set_mod_scale(uint32_t scale)
     RF_MOD_BIAS_CTRL = scaled(mod_bias_set);
 }
 
+uint8_t modem_mod_level(void)
+{
+    return (uint8_t)(RF_MOD_BIAS_CTRL & 0xFFu);
+}
+
 // The FM filters: 12.5 kHz 0x50 / 0x40A25, 25 kHz 0x5F / 0x40A20; bit 4 (pre / de-emphasis) on in receive too, as
 // the stock firmware (without it the receive has a hiss the stock firmware doesn't have)
 static void set_bandwidth(bool wide)

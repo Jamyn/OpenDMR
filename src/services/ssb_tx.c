@@ -541,9 +541,12 @@ static void make_dac_of(void)
 #define SYNC_COARSE  34   // scheduler ticks to find a turn in (a turn is 32 ms)
 #define SYNC_TRIES   4    // turns polled for once one is known to a tick, 32 ms apart; none timed: started unsynced
 #define SYNC_BURST   32   // FM_ADDR_SW reads in one masked burst
-#define SYNC_NARROW  3360 // a turn known within 40 us (an interrupt hid it last time): that window polled masked whole
-#define SYNC_MARGIN  420  // either side of it (the scheduler's tick keeps its phase against the turns: it would again)
-#define SYNC_SPIN    4000 // reads in one masked stretch at most (a stalled TIMER4 ends it)
+#define SYNC_LEAD    8    // before a narrow window: shorter bursts, which go on masked into it (an interrupt just
+                          // before the window would otherwise carry the task past its start)
+#define SYNC_NARROW  3360 // a turn known within 40 us (an interrupt hid it last time): that window polled masked whole,
+#define SYNC_MARGIN  420  // and this either side (the scheduler's tick keeps its phase against the turns: it would again)
+// Masked at most: a burst (~31 us) or a lead and the window to the turn (~55 us), then the wait (18 us), one tick()
+// (~33 us)
 #define SYNC_LIMIT   170  // ms: no new try after this (the last may take ~40 more)
 
 static uint32_t watch(void) // the stopwatch: TIMER4 counting down from 2^32 - 1, as APB counts up
@@ -586,8 +589,9 @@ static void mic_drain(void)
 }
 
 // Polls until the turn expected within [*lo, *hi] is past by the guard (or the scheduler's ticks say it should be): 1
-// timed and the timer started on it, 0 not timed (*lo, *hi narrowed to the reads around it if seen), -1 hold false.
-// Masked from the turn's read through the first tick, run here, so every half gets all its samples
+// timed and the timer started on it, 0 not timed (*lo, *hi narrowed to the reads around it if seen; or the stopwatch
+// stopped: two equal reads), -1 hold false. Masked from the turn's read through the first tick, run here, so every
+// half gets all its samples; a narrow window's reads masked together, from a short burst before it
 static int sync_poll(uint32_t *lo, uint32_t *hi, uint32_t guard, const volatile bool *hold, uint32_t period)
 {
     uint32_t end = *hi + guard;
@@ -598,25 +602,34 @@ static int sync_poll(uint32_t *lo, uint32_t *hi, uint32_t guard, const volatile 
     uint32_t span = (*hi - *lo) + 2 * SYNC_MARGIN;
     int was = -1;
     uint32_t was_at = 0;
+    uint32_t last = watch();
 
     for (;;) {
         uint32_t psr = irq_save();
         for (int k = 0;; k++) {
             int half = modem_fm_ram_cpu_half();
             uint32_t at = watch();
+            if (at == last) { // TIMER4 stopped
+                irq_restore(psr);
+                return 0;
+            }
+            last = at;
             if ((half >= 0) && (was >= 0) && (half != was)) {
-                if (((at - was_at) > SYNC_BRACKET) || (at == was_at)) { // too far apart, or the stopwatch stopped
+                if ((at - was_at) > SYNC_BRACKET) { // too far apart: something came between
                     *lo = was_at;
                     *hi = at;
                     irq_restore(psr);
                     return 0;
                 }
-                int n = 0;
-                while ((n < SYNC_SPIN) && ((watch() - at) < SYNC_COUNTS)) { // masked to the start
-                    n++;
+                uint32_t now = at;
+                for (uint32_t next; (now - at) < SYNC_COUNTS; now = next) { // masked to the start
+                    next = watch();
+                    if (next == now) {
+                        break;
+                    }
                 }
-                int r = 0; // the stopwatch stalled: not timed
-                if (n < SYNC_SPIN) {
+                int r = 0; // the stopwatch stopped: not timed
+                if ((now - at) >= SYNC_COUNTS) {
                     r = -1;
                     if (held(hold)) {
                         timer_go(period);
@@ -632,8 +645,7 @@ static int sync_poll(uint32_t *lo, uint32_t *hi, uint32_t guard, const volatile 
                 was = half;
                 was_at = at;
             }
-            bool inside = narrow && ((at - from) < span);
-            if ((k >= SYNC_BURST) && (!inside || (k >= SYNC_SPIN))) {
+            if (narrow ? (((at - from) >= span) && (k >= SYNC_LEAD)) : (k >= SYNC_BURST)) {
                 break;
             }
         }

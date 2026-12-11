@@ -78,6 +78,8 @@ static const uint16_t PA_DAC[] = {0, 1100, 1204, 1400, 1600, 1800, 2000, 2200, 2
 #define DAC_STEPS 32 // dac_of: the curve inverted at every 1024 of the amplitude
 #define DAC_TOP   4095
 #define GATE_OFF  0x8000 // env[]: the PA switch off for this sample (the drive is 12 bits)
+#define GATE_TAPER 2000  // the envelope tapered to 0 over ssb_tx_gate .. + this (Q15): no step at the gate
+#define GATE_HOLD  8     // samples below the gate in a row before the PA switch goes off (1 ms)
 #define DRIVE     0x0FFF
 
 // atan(2^-i), 2^32 a turn; in RAM (.data: never written, the compiler would put it in the flash), read by the
@@ -155,6 +157,7 @@ static struct {
     uint16_t fm_amp;
     uint32_t pa_pin;
     bool gated;                      // the PA switch off now
+    uint16_t gate_below;             // samples below the gate in a row
     int32_t line;                    // the bias line's voltage as modelled (PA drive units, Q4)
     int32_t eq_lp;                   // the FM path's shelf as modelled (TX RAM units, Q4)
     bool mic;
@@ -349,6 +352,28 @@ static void RAM_CODE agc_update(int32_t m)
     }
 }
 
+// The gate: the envelope a smoothstep down to 0 over the taper, so the PA drive has no step at the gate; the PA switch
+// off (true) only after GATE_HOLD samples below it, so short dips (a two-tone's nulls) don't toggle it
+static bool RAM_CODE soft_gate(uint32_t *amplitude)
+{
+    uint32_t g = ssb_tx_gate;
+    uint32_t a = *amplitude;
+    if (a < g) {
+        if (s.gate_below < 0xFFFF) {
+            s.gate_below++;
+        }
+        *amplitude = 0;
+        return s.gate_below > GATE_HOLD;
+    }
+    s.gate_below = 0;
+    if (a < g + GATE_TAPER) {
+        uint32_t u = ((a - g) << 15) / GATE_TAPER;                     // 0 .. 32767
+        uint32_t k = (((u * u) >> 15) * (3u * 32768u - 2u * u)) >> 15; // 3 u^2 - 2 u^3, Q15
+        *amplitude = (a * k) >> 15;
+    }
+    return false;
+}
+
 // The next sample: its TX RAM value (the frequency), its PA drive
 static int16_t RAM_CODE next_sample(uint16_t *drive)
 {
@@ -421,10 +446,11 @@ static int16_t RAM_CODE next_sample(uint16_t *drive)
     }
 
     uint32_t amplitude = ((uint32_t)m * s.peak) >> 15;
+    bool off = soft_gate(&amplitude);
     uint32_t i = amplitude >> 10;
     int32_t lower = s.dac_of[i];
     *drive = (uint16_t)(lower + (((s.dac_of[i + 1] - lower) * (int32_t)(amplitude & 1023)) >> 10));
-    if (amplitude < ssb_tx_gate) {
+    if (off) {
         *drive |= GATE_OFF;
     }
     return (int16_t)((value > 32767) ? 32767 : ((value < -32768) ? -32768 : value));
@@ -520,6 +546,7 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     s.fm_amp = test->fm_amp;
     s.pa_pin = test->pa_pin;
     s.gated = false;
+    s.gate_below = 0;
     s.mic = test->mic;
     s.wave = test->wave;
     s.wave_a_at = 0;

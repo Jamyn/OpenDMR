@@ -78,8 +78,9 @@ bool ssb_tx_running(void);
 extern volatile int16_t ssb_tx_env_delay;
 extern volatile uint16_t ssb_tx_line_step;
 extern volatile uint16_t ssb_tx_line_gain;
-// the PA switched off while the envelope is below this (Q15 of the PA curve's top; 0: never): deep nulls the bias
-// line can't make (it turns the PA off in about 50 us); 1000 at a 50 % peak best for two tones (2026-12-05)
+// the PA switched off while the envelope is below this (Q15 of the PA curve's top; 0: never) for over 1 ms, the
+// envelope tapered to 0 just above it (ssb_tx.c soft_gate()): deep nulls the bias line can't make (it turns the PA
+// off in about 50 us); 1000 at a 50 % peak best for two tones (2026-12-05)
 extern volatile uint16_t ssb_tx_gate;
 extern volatile uint16_t ssb_tx_unit_scale;
 extern volatile uint16_t ssb_tx_max_hz;

@@ -149,7 +149,8 @@ typedef struct {
     icons_id_t icon;
 } bars_status_t;
 
-// On the right, from the services: the battery, and the time (the battery percentage when there is no clock)
+// From the services: the time on the left (once the clock is set), the battery and its percentage on the right (the
+// percentage left out when that alone makes room for item2)
 void bars_draw_status(const bars_status_t *data);
 // The keypad locked (lock_screen.c): a padlock on every status bar, amber (left of the GPS pin) while it is
 void bars_set_locked(bool locked);

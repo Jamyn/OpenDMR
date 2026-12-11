@@ -64,6 +64,15 @@ void bars_set_locked(bool on)
     locked = on;
 }
 
+// An unread count on the left as drawn below: its icon and the number (99 at most)
+static int32_t badge_width(int count)
+{
+    char digits[12];
+
+    snprintf(digits, sizeof(digits), "%d", (count > 99) ? 99 : count);
+    return ICONS_WIDTH + 2 + font_text_width(&font_roboto17_bold, digits) + 10;
+}
+
 // Signal bars on the left, then the items (time slot, colour code); GPS, scan icon, time and battery on the right.
 // Receiving: the whole bar green; transmitting: red with "TX" (a line under the band was lost next to a light
 // theme's dark band). On those fills one colour for everything on them.
@@ -101,16 +110,38 @@ void bars_draw_status(const bars_status_t *data)
         x = font_draw_text(x, text_y, buffer, &font_roboto17, FONT_ALIGN_LEFT, theme_colour(text)) + 12;
     }
 
-    icons_draw_battery(right - 30, (WIDGET_STATUS_BAR_HEIGHT - 14) / 2, percent, (low ? THEME_COLOUR_WARNING : text),
-                       text);
-    right -= 30 + 6;
+    // the percentage left out when only that makes room for the screen's second item ("No fix", a colour code), the
+    // battery's outline then in the warning colour when low; the left side measured first, painted last as before
+    int unread = sms_unread();
+    int stations = aprs_heard_unread();
+    bool gps_on = settings_valid() && (settings.gps >= GPS_MODE_ON);
+    bool hide_percent = false;
 
     snprintf(buffer, sizeof(buffer), "%d%%", percent);
-    draw_text(right, text_y, buffer, &font_roboto17, FONT_ALIGN_RIGHT, (low ? THEME_COLOUR_WARNING : label));
-    right -= font_text_width(&font_roboto17, buffer) + 8;
+    int32_t percent_width = font_text_width(&font_roboto17, buffer) + 8;
+    if (data->item2) {
+        int32_t end =
+            x + ((unread > 0) ? badge_width(unread) : 0) + ((stations > 0) ? badge_width(stations) : 0) +
+            (data->item1
+                 ? (font_text_width((data->item1_bold ? &font_roboto17_bold : &font_roboto17), data->item1) + 10)
+                 : 0) +
+            font_text_width(&font_roboto17, data->item2);
+        int32_t room = right - (30 + 6) - (gps_on ? (ICONS_WIDTH + 4) : 0) - (locked ? (16 + 4) : 0) -
+                       (data->scanning ? (ICONS_WIDTH + 4) : 0);
+        hide_percent = (end > (room - percent_width)) && (end <= room);
+    }
+
+    icons_draw_battery(right - 30, (WIDGET_STATUS_BAR_HEIGHT - 14) / 2, percent, (low ? THEME_COLOUR_WARNING : text),
+                       ((low && hide_percent) ? THEME_COLOUR_WARNING : text));
+    right -= 30 + 6;
+
+    if (!hide_percent) {
+        draw_text(right, text_y, buffer, &font_roboto17, FONT_ALIGN_RIGHT, (low ? THEME_COLOUR_WARNING : label));
+        right -= percent_width;
+    }
 
     // the GPS on: its pin, dim while it searches, lit with a fix
-    if (settings_valid() && (settings.gps >= GPS_MODE_ON)) {
+    if (gps_on) {
         icons_draw(right - ICONS_WIDTH, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_LOCATION,
                    (gps_has_fix() ? text : label));
         right -= ICONS_WIDTH + 4;
@@ -128,7 +159,6 @@ void bars_draw_status(const bars_status_t *data)
         right -= ICONS_WIDTH + 4;
     }
     // text messages not read yet: the envelope and how many (sms.h), before the screen's own items
-    int unread = sms_unread();
     if (unread > 0) {
         icons_draw(x, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_MAIL, text);
         x += ICONS_WIDTH + 2;
@@ -136,7 +166,6 @@ void bars_draw_status(const bars_status_t *data)
         x = font_draw_text(x, text_y, buffer, &font_roboto17_bold, FONT_ALIGN_LEFT, theme_colour(text)) + 10;
     }
     // APRS stations new since the last heard screen was opened: the pin and how many (aprs_heard.h), as the messages
-    int stations = aprs_heard_unread();
     if (stations > 0) {
         icons_draw(x, (WIDGET_STATUS_BAR_HEIGHT - ICONS_SIZE) / 2, ICONS_APRS, text);
         x += ICONS_WIDTH + 2;

@@ -65,7 +65,7 @@
 // options menu, the Dg cable command and tools/debug/radio.py change it (BrandMeister's common gateway is 5057).
 #define APRS_DMR_GATEWAY_DEFAULT 222999u // 0x036717
 
-// The block as stored (extra_options.c), for a copy taken and put back whole (the menus' Cancel, config_snapshot.c)
+// The block as stored (extra_options.c), for a copy changed and put back whole (menus.c: two bits, one flash write)
 typedef struct {
     uint32_t magic;
     uint32_t bits;

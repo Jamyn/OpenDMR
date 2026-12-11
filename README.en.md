@@ -189,7 +189,7 @@ Each file's header decides; the full text is in [LICENSE](LICENSE):
 | `ysf/`, `src/services/ysf_*` | Our own, from Yaesu's public "Amateur Radio Digital Standards"; of MMDVMHost and other open implementations only their facts (numbers, tables) were read, no code. YSF voice is AMBE+2: as `vocoder/` |
 | `dstar/`, `src/services/dstar_*` | Our own, from JARL's public D-STAR standard STD 7.0; DSD's header code is GPL and was not used; of MMDVM only the serial protocol's facts. D-STAR voice is AMBE 3600x2400 (DVSI's technology, as `vocoder/`), its codebooks from mbelib (ISC) |
 | `nxdn/`, `src/services/nxdn_*` | Our own, from the public NXDN TS 1-A specification only, no one else's code. NXDN voice is AMBE+2: as `vocoder/` |
-| Fonts `tools/fonts/ttf/` | Roboto Condensed and Noto Sans SC, both SIL Open Font License 1.1 (licence texts in the same folder) |
+| Fonts `tools/fonts/ttf/` | Roboto Condensed, Noto Sans SC, Saira and Atkinson Hyperlegible, all SIL Open Font License 1.1 (licence texts in the same folder) |
 
 So the firmware as a whole **can't be used commercially** for now: that would at least need a new DMR engine and
 hotspot, and the AMBE+2 patents checked.

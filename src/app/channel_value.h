@@ -26,19 +26,13 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef DM32_QUICK_MENU_H
-#define DM32_QUICK_MENU_H
+#ifndef DM32_CHANNEL_VALUE_H
+#define DM32_CHANNEL_VALUE_H
 
-#include <stdbool.h>
 #include "ui.h"
 
-// The quick menus (docs/ui-design.md 5.7), the left key held on the channel and VFO screens
-void quick_menu_open_channel(void);
-void quick_menu_open_vfo(void);
-
-// Talkaround of the channel screen (not kept over power off, as the main firmware's uiDataGlobal.talkaround)
-bool quick_menu_talkaround(void);
-// The quick menu on top as "name=value" lines (the command line, app/cli.c); false: another screen on top
-bool quick_menu_describe(char *out, size_t size);
+// The value editor of a channel grid tile: ui_push(&channel_value_screen, (void *)(uintptr_t)(1 + item)), item one of
+// channel_details_grid_items()
+extern const ui_screen_t channel_value_screen;
 
 #endif

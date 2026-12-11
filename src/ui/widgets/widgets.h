@@ -43,6 +43,7 @@
 #define WIDGET_STATUS_BAR_HEIGHT 32 // y 0 .. 31, then a 2 px line
 #define WIDGET_MAIN_TOP          34
 #define WIDGET_BOTTOM_BAR_TOP    282 // 2 px line, then the bar down to 319
+#define WIDGET_HINT_BAR_TOP      290 // the hint bar (bars_draw_keys(), bars_draw_hints()): the mode bar's band to 319
 #define WIDGET_MARGIN            12  // left and right
 
 // ---- Cards (card.c): the true colour style (docs/ui-design.md) ----
@@ -173,6 +174,20 @@ const char *bars_power_label(int level);
 
 // The soft keys' bar instead: what the left (Menu / OK) and right (Home / Back) keys do here
 void bars_draw_keys(const char *left, const char *right); // NULL: nothing for that key
+// The hint bar (rows WIDGET_HINT_BAR_TOP ..): up to three keys and what they do, on the left, in the middle and on the
+// right (NULL, or a NULL action: nothing there). bars_draw_keys() is the menu key on the left and the back key on the
+// right
+typedef enum {
+    BARS_KEY_ARROWS = 0, // the four arrows' mark
+    BARS_KEY_KNOB,       // the knob's mark
+    BARS_KEY_MENU,       // the menu key (left)
+    BARS_KEY_BACK        // the back key (right)
+} bars_key_t;
+typedef struct {
+    bars_key_t key;
+    const char *action;
+} bars_hint_t;
+void bars_draw_hints(const bars_hint_t *left, const bars_hint_t *middle, const bars_hint_t *right);
 // Or a message across it, centred, in colour (the CPS: keep the cable in)
 void bars_draw_message(const char *message, theme_colour_t colour);
 
@@ -259,10 +274,10 @@ void s_meter_draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_
 // The bar upright, lit from the bottom (the satellite pass: beside the satellite's look)
 void s_meter_draw_column(int32_t x, int32_t y, int32_t w, int32_t h, const s_meter_data_t *data);
 
-// ---- List: title bar, rows of an icon, a name and a value (menus, settings) ----
-#define LIST_VIEW_ROWS       7 // rows on the screen, the selected one in the middle (OpenGD77 menus)
-#define LIST_VIEW_ROW_HEIGHT 34
-#define LIST_VIEW_TOP        38
+// ---- List: title bar, rows of a number, a name and a value (menus, settings) ----
+#define LIST_VIEW_ROWS       9 // rows on the screen, the selected one in the middle (OpenGD77 menus)
+#define LIST_VIEW_ROW_HEIGHT 28 // 9 rows end at 286: the hint bar under them
+#define LIST_VIEW_TOP        34
 
 #define LIST_VIEW_ROWS2       5 // two-line rows (e.g. last heard) between the title and the soft keys
 #define LIST_VIEW_ROW2_HEIGHT 44
@@ -278,10 +293,9 @@ typedef struct {
                      // text when it is the length); 0: no cursor
     bool small_value; // the value a size smaller (a list of long values: key combinations)
     bool swatch;     // a colour box on the right (after the value): a frame, filled by list_view_fill_swatch()
-    bool adjustable; // LEFT / RIGHT change the value: selected, it gets arrows on its sides (a value "N%": a bar
-                     // before it, whatever the list)
+    bool adjustable; // LEFT / RIGHT and the knob change the value (the hint bar says so: the list's own)
     bool is_bool;    // the value is a bool variable's: shown as a switch while it is On or Off (not N/A ...)
-    bool changed;    // changed, not confirmed yet (OK / Cancel): in the accent colour
+    uint8_t number;  // shown before the name (the digit keys jump to it: list_digit_jump()); 0: none
 } list_view_row_t;
 
 void list_view_draw_row(int32_t row, const list_view_row_t *data);  // row 0 (top) .. LIST_VIEW_ROWS - 1
@@ -294,6 +308,34 @@ void list_view_fill_swatch(int32_t row, uint16_t colour);
 void list_view_draw_row2(int32_t y, const list_view_row_t *data);
 // Text under the title (results, confirmations, empty list): up to two lines, left aligned; NULL: no line
 void list_view_draw_text(const char *line1, const char *line2, theme_colour_t colour);
+
+// ---- Grid view (grid_view.c): tiles of a label over a value, GRID_VIEW_COLUMNS a row, GRID_VIEW_ROWS rows shown ----
+#define GRID_VIEW_COLUMNS     3
+#define GRID_VIEW_ROWS        4
+#define GRID_VIEW_TILE_HEIGHT 51 // a label over a value: both 17 px in Chinese
+#define GRID_VIEW_LEFT        3
+#define GRID_VIEW_WIDTH       234 // the tiles' and the boxes' over them (GRID_VIEW_COLUMNS tiles of 76 px, 3 px apart)
+
+typedef struct {
+    const char *label;
+    const char *value; // NULL: none
+    bool selected;
+    bool dimmed;
+    bool is_bool;   // the value is a bool variable's: a switch while it is On or Off
+    bool is_action; // the menu key does something (a chevron after the value)
+} grid_view_cell_t;
+
+// The first row shown with row (0 ..) of rows selected, first shown before: it scrolls only when row is out of view
+int grid_view_first_row(int first, int row, int rows);
+// Where a tile goes: at row (of those shown), column, span columns wide, in the grid starting at y top
+void grid_view_place(int32_t top, int row, int column, int span, int32_t *x, int32_t *y, int32_t *w);
+// A tile there
+void grid_view_draw_cell(int32_t x, int32_t y, int32_t w, const grid_view_cell_t *cell);
+// A box as a tile's (the frequency cards over the grid): the card's face, selected: tinted toward the accent colour
+// in an accent frame
+void grid_view_draw_box(int32_t x, int32_t y, int32_t w, int32_t h, bool selected);
+// Under the tiles: up and down marks, lit when there are rows that way (none when all the rows are shown)
+void grid_view_draw_scroll(int32_t top, int first_row, int rows);
 
 // ---- Digit entry: a number typed on the keypad, large (docs/manual number-entry.png) ----
 #define DIGIT_ENTRY_MAX 8

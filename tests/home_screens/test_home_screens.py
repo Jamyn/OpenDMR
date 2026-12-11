@@ -92,14 +92,14 @@ SCENARIOS = (
 
 
 FAULTS = (
-    fault('vfo_ssb_rx_only', "vfo_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
+    fault('vfo_ssb_rx_only', "Parked (va3bpf #512/#513 closed: by design while SSB TX is experimental). vfo_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
                              "#481 (codeplug.h:81-86) whatever the SSB TX option: with it off (every start) a USB VFO "
                              "shows its power, not Rx Only, though the PTT does nothing; fixed by fix/ssb-tx-off "
                              "(PR pending)",
           'USB VFO, SSB TX off: Rx Only, not its power'),
-    fault('channel_modes', "channel_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
+    fault('channel_modes', "Parked (va3bpf #512/#513 closed: by design while SSB TX is experimental). channel_screen.c power_text() asks codeplug_mode_can_transmit(), true for USB / LSB since "
                            "#481 (codeplug.h:81-86) whatever the menu's SSB TX: with it off (every start) a USB "
-                           "channel shows its power, not Rx Only; fixed by fix/ssb-tx-off (PR pending)",
+                           "channel shows its power, not Rx Only; fix on the fork's fix/ssb-tx-off branch",
           'USB: 3K, receive only'),
     fault('channel_sorted_return', "Dist sort: channel_screen.c load() keeps the position in the sorted zone as the "
                                    "zone's last used channel, select_zone() reads it as a position in the codeplug's "

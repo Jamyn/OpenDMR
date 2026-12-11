@@ -121,9 +121,9 @@ OPTIONS_BUGS = (
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
                               'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
-    fault('op_ssb_tx_cancel', "config_snapshot.c:63-108 takes and puts back neither ssb_tx_enabled, which Radio "
+    fault('op_ssb_tx_cancel', "Parked (va3bpf #512/#513 closed: by design while SSB TX is experimental). config_snapshot.c:63-108 takes and puts back neither ssb_tx_enabled, which Radio "
                               "options' SSB TX row changes (radio_options.c:318-322): Cancel leaves it on, so a PTT "
-                              "on USB / LSB transmits; fixed by fix/ssb-tx-cancel (PR pending)",
+                              "on USB / LSB transmits; fix on the fork's fix/ssb-tx-cancel branch",
           'Cancel: off again, a PTT refused', 'SSB TX shown'),
 )
 

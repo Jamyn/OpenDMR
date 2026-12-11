@@ -75,6 +75,7 @@ volatile int8_t ssb_tx_center_steps = -1;
 volatile uint16_t ssb_tx_max_hz = 3500;
 volatile uint16_t ssb_tx_mic_peak = 16384;
 volatile uint16_t ssb_tx_agc_max = 2048; // 8 times (64 brought the pauses' noise up to 25 times, 2026-12-06)
+volatile uint8_t ssb_tx_hf_eq = 3;
 volatile int32_t ssb_tx_mic_debug[8];
 volatile uint32_t ssb_tx_tap_left;
 volatile uint32_t ssb_tx_stats[5];
@@ -92,6 +93,9 @@ static const uint16_t PA_DAC[] = {0, 1100, 1204, 1400, 1600, 1800, 2000, 2200, 2
 #define GATE_TAPER 2000  // the envelope tapered to 0 over ssb_tx_gate .. + this (Q15): no step at the gate
 #define GATE_HOLD  8     // samples below the gate in a row before the PA switch goes off (1 ms)
 #define DRIVE     0x0FFF
+// ssb_tx_hf_eq's taps c1, c2 (Q14; c0 = 1 - 2 c1 - 2 c2): every tap >= 0, so a word is a weighted mean of its last
+// 5 inputs: within int16, and within max_hz's limit while the shelf is off and the limit and scale are not changed
+static const int16_t HF_EQ_TAPS[4][2] = {{0, 0}, {0, 2000}, {0, 3000}, {500, 3000}};
 
 // atan(2^-i), 2^32 a turn; in RAM (.data: never written, the compiler would put it in the flash), read by the
 // interrupt
@@ -162,6 +166,12 @@ static struct {
     uint16_t gate_below;             // samples below the gate in a row
     int32_t line;                    // the bias line's voltage as modelled (PA drive units, Q4)
     int32_t eq_lp;                   // the FM path's shelf as modelled (TX RAM units, Q4)
+    bool hf;                         // ssb_tx_hf_eq on at this start: its taps, its last 5 inputs, the PA's 2 drives
+    int32_t hf_c0;
+    int32_t hf_c1;
+    int32_t hf_c2;
+    int32_t hf_line[5];
+    uint16_t hf_lag[2];
     bool mic;
     bool wave;
     uint8_t wave_a_at;
@@ -446,6 +456,15 @@ static int16_t RAM_CODE next_sample(uint16_t *drive)
         s.eq_lp += ((u - s.eq_lp) * (int32_t)ssb_tx_eq_alpha) >> 15;
         value = u >> 4;
     }
+    if (s.hf) { // 5 symmetric taps: linear phase, 2 samples late (the PA drive delayed to match below)
+        int32_t *l = s.hf_line;
+        l[4] = l[3];
+        l[3] = l[2];
+        l[2] = l[1];
+        l[1] = l[0];
+        l[0] = (value > 32767) ? 32767 : ((value < -32768) ? -32768 : value); // the sum within int32
+        value = (s.hf_c0 * l[2] + s.hf_c1 * (l[1] + l[3]) + s.hf_c2 * (l[0] + l[4])) >> 14;
+    }
 
     uint32_t amplitude = ((uint32_t)m * s.peak) >> 15;
     bool off = soft_gate(&amplitude);
@@ -454,6 +473,12 @@ static int16_t RAM_CODE next_sample(uint16_t *drive)
     *drive = (uint16_t)(lower + (((s.dac_of[i + 1] - lower) * (int32_t)(amplitude & 1023)) >> 10));
     if (off) {
         *drive |= GATE_OFF;
+    }
+    if (s.hf) {
+        uint16_t d = *drive;
+        *drive = s.hf_lag[1];
+        s.hf_lag[1] = s.hf_lag[0];
+        s.hf_lag[0] = d;
     }
     return (int16_t)((value > 32767) ? 32767 : ((value < -32768) ? -32768 : value));
 }
@@ -797,6 +822,15 @@ bool ssb_tx_start(const ssb_tx_test_t *test)
     }
     s.line = s.dac_of[0] << 4;
     s.eq_lp = 0;
+    uint32_t hf = ssb_tx_hf_eq;
+    s.hf = (hf >= 1) && (hf <= 3);
+    s.hf_c1 = HF_EQ_TAPS[s.hf ? hf : 0][0];
+    s.hf_c2 = HF_EQ_TAPS[s.hf ? hf : 0][1];
+    s.hf_c0 = 16384 - 2 * s.hf_c1 - 2 * s.hf_c2;
+    for (int i = 0; i < 5; i++) {
+        s.hf_line[i] = 0;
+    }
+    s.hf_lag[0] = s.hf_lag[1] = (uint16_t)(s.dac_of[0] | GATE_OFF);
     for (int i = 0; i < 5; i++) {
         ssb_tx_stats[i] = 0;
     }

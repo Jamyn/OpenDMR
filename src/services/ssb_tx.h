@@ -119,6 +119,10 @@ extern volatile uint16_t ssb_tx_freq_eq;
 extern volatile uint16_t ssb_tx_eq_gain;
 extern volatile uint16_t ssb_tx_eq_fb;
 extern volatile uint16_t ssb_tx_eq_alpha;
+// The TX RAM word's fast swings smoothed (a dip near 2 kHz in its modulation), taken at each start: 0 (or above 3)
+// off, 1 - 3 deeper (ssb_tx.c HF_EQ_TAPS), the PA drive 2 samples later with the word; the FM and PA tests bypass it.
+// Measured: less distortion on most tone pairs and less splatter, broadband audio a little less faithful
+extern volatile uint8_t ssb_tx_hf_eq;
 
 // ticks, halves begun, halves begun before the last was full (late), ticks with the half full (waiting), mic
 // samples missing (the capture behind)

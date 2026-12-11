@@ -37,7 +37,7 @@
    through the PA bias DAC. One 8 kHz interrupt (TIMER4) does both: each tick one sample into the half of the TX RAM
    the CPU may write, and the envelope of the sample the baseband plays now to the PA. FM_ADDR_SW turning over puts
    both back in step, so the two clocks never drift apart. Sources: one or two tones (cable "ssb tone"), the PA test
-   (cable "ssb env"), the mic (a USB / LSB channel's PTT: 400 - 2300 Hz through a complex FIR, an AGC), two synthetic
+   (cable "ssb env"), the mic (a USB / LSB channel's PTT: 300 - 2700 Hz through a complex FIR, an AGC), two synthetic
    vowels through the mic's path (cable "ssb wave": known lines, so what else comes out is the distortion). */
 
 typedef struct ssb_tx_test {

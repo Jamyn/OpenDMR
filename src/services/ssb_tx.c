@@ -102,9 +102,9 @@ static int32_t __attribute__((section(".data.ssb_atan"))) atan_steps[16] = {5368
 
 // The analytic signal (band pass and Hilbert transform in one): positive frequencies only, a Kaiser (6) low pass moved
 // up, times 2, Q15; the other side -66 .. -70 dB. Samples in at Q15 >> 1 (the sum of the taps' sizes, 71793 at most,
-// times 16383 stays an int32). ssb_fir_re / im: 300 - 2700 Hz (1250 Hz moved to 1500 Hz), the receiver's (ssb_radio.c);
-// tx_fir_re / im, the mic's: 400 - 2300 Hz (1000 Hz moved to 1350 Hz): the envelope's fastest changes slower for the
-// slow PA bias (measured 2026-12-06 with vowels: the opposite sideband about 4 dB lower than with 300 - 2700)
+// times 16383 stays an int32). 300 - 2700 Hz (1250 Hz moved to 1500 Hz), the receiver's (ssb_radio.c) and the mic's:
+// with the soft gate, 400 - 2300 Hz on the mic no longer lowers the opposite sideband, and the wider band costs about
+// 3 dB of the splatter above it
 #define FIR_TAPS   SSB_FIR_TAPS
 #define MIC_BLOCK  (WAV_BUFFER_SIZE / 2) // sound_mic_take(): 80 samples, 10 ms
 #define MIC_BLOCKS 4
@@ -137,16 +137,6 @@ int16_t __attribute__((section(".data.ssb_fir"))) ssb_fir_im[SSB_FIR_TAPS] = {
     542, 542, -73, 804, 499, -422, 940, 0, -1328, 848, -1458, -3523, 506, -6737, -15980, 0,
     15980, 6737, -506, 3523, 1458, -848, 1328, 0, -940, 422, -499, -804, 73, -542, -542, 0,
     -388, -277, 26, -207, -90, 53, -80, 0, 49, -20, 20, 27, -2, 11, 8};
-static int16_t __attribute__((section(".data.ssb_fir"))) tx_fir_re[SSB_FIR_TAPS] = {
-    -1, -16, -15, 0, -36, -55, 13, 0, -81, 45, 163, 0, 68, 412, 242, 0,
-    489, 538, -238, 0, 582, -596, -1287, 0, -766, -3126, -1526, 0, -4789, -5388, 7188, 16385,
-    7188, -5388, -4789, 0, -1526, -3126, -766, 0, -1287, -596, 582, 0, -238, 538, 489, 0,
-    242, 412, 68, 0, 163, 45, -81, 0, 13, -55, -36, 0, -15, -16, -1};
-static int16_t __attribute__((section(".data.ssb_fir"))) tx_fir_im[SSB_FIR_TAPS] = {
-    7, 7, -12, 0, 13, -47, -66, 0, -75, -189, -46, 0, -240, -99, 262, 0,
-    -97, 630, 644, 0, 738, 1440, 152, 0, 1662, 246, -2284, 0, 188, -8793, -12834, 0,
-    12834, 8793, -188, 0, 2284, -246, -1662, 0, -152, -1440, -738, 0, -644, -630, 97, 0,
-    -262, 99, 240, 0, 46, 189, 75, 0, 66, 47, -13, 0, 12, -7, -7};
 
 static struct {
     volatile bool running;
@@ -331,8 +321,8 @@ static void RAM_CODE mic_analytic(int32_t *x, int32_t *y)
     int32_t re = 0;
     int32_t im = 0;
     for (int k = 0; k < FIR_TAPS; k++) {
-        re += tx_fir_re[k] * line[k];
-        im += tx_fir_im[k] * line[k];
+        re += ssb_fir_re[k] * line[k];
+        im += ssb_fir_im[k] * line[k];
     }
     re = ((re >> 14) * (s.agc >> 8)) >> 8;
     im = ((im >> 14) * (s.agc >> 8)) >> 8;

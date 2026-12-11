@@ -71,7 +71,9 @@
 #define SQUELCH_STEEP_TO   13 // 60 %: 3 a step up to it (noise 34), then SQUELCH_TIGHTEST
 #define SQUELCH_TIGHTEST   32 // a strong signal's speech reads up to it: tighter, the speaker breaks up
 #define SQUELCH_HYSTERESIS 3
-#define SQUELCH_OPEN_READS  2  // readings under the level in a row that open it: not one dip of the noise (#473)
+#define SQUELCH_OPEN_READS  2  // readings under the level in a row that open it: not one dip of the noise (#473); one
+                               // while scanning: a step (30 ms by default) has time for one reading after the settle
+                               // only, the scan went past every signal (#515)
 #define SQUELCH_CLOSE_READS 2  // over the level and the hysteresis in a row that close it: not a loud word
 #define SQUELCH_FAST_CLOSE  15 // this far over them: closed at once (the carrier gone), no tail
 #define SQUELCH_OPEN       256 // over any noise reading: always open
@@ -1068,7 +1070,7 @@ void squelch_check(void)
         close_reads = (noise > (level + SQUELCH_HYSTERESIS))
                           ? (uint8_t)((close_reads < SQUELCH_CLOSE_READS) ? (close_reads + 1) : close_reads)
                           : 0;
-        open = (open_reads >= SQUELCH_OPEN_READS) || (level == SQUELCH_OPEN);
+        open = (open_reads >= (rs.is_scanning ? 1 : SQUELCH_OPEN_READS)) || (level == SQUELCH_OPEN);
         close = (close_reads >= SQUELCH_CLOSE_READS) || (noise > (level + SQUELCH_HYSTERESIS + SQUELCH_FAST_CLOSE));
     } else {
         // 3 dB under the opening level, and for the hold time in a row: a moment under it (a dip of the modulation, a

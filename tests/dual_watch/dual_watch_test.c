@@ -1173,7 +1173,7 @@ static void tx_id(void)
     target_id = 0;
 }
 
-// On and off: the quick menu, SK2 + the right key; the paths when turned on
+// On and off: the editing screen's Dual tile, SK2 + the right key; the paths when turned on
 static void on_off(void)
 {
     // the first time: the home screen's VFO A on top, VFO B the other

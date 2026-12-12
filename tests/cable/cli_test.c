@@ -366,7 +366,7 @@ static void scenario_state_groups(void)
 
 static void scenario_state_ui(void)
 {
-    // The screens with a name (docs/cli.md "ui": vfo, channel, list, quick_menu ... other)
+    // The screens with a name (docs/cli.md "ui": vfo, channel, list, channel_grid ... other)
     static const struct {
         const ui_screen_t *screen;
         const char *name;
@@ -381,6 +381,7 @@ static void scenario_state_ui(void)
         {&hotspot_screen, "hotspot"},           {&key_settings_screen, "key_settings"},
         {&message_box_screen, "message_box"},   {&calibration_screen, "calibration"},
         {&firmware_info_screen, "firmware_info"}, {&radio_info_screen, "radio_info"},
+        {&channel_grid_screen, "channel_grid"}, {&channel_value_screen, "channel_value"},
     };
     static const ui_screen_t another = {0};
 
@@ -397,9 +398,13 @@ static void scenario_state_ui(void)
     fake.top = &list_screen;
     fake.list_text = "title=Options\nsel=2\ncount=9\nrow=Beep\nvalue=On\n";
     reply_is("list_lines", "state ui", "screen=list\ntitle=Options\nsel=2\ncount=9\nrow=Beep\nvalue=On\nhome=channel\n");
-    fake.quick_menu_text = "title=Quick\nsel=0\n"; // the quick menu is a list of its own
-    reply_is("quick_menu", "state ui", "screen=quick_menu\ntitle=Quick\nsel=0\nhome=channel\n");
-    fake.quick_menu_text = fake.list_text = NULL;
+    fake.list_text = NULL;
+    fake.top = &channel_grid_screen; // the editing screen's lines (channel_grid_describe()): its tile
+    fake.channel_grid_text = "sel=4\ncount=17\nrow=Power\nvalue=High\n";
+    reply_is("channel_grid", "state ui", "screen=channel_grid\nsel=4\ncount=17\nrow=Power\nvalue=High\nhome=channel\n");
+    fake.top = &channel_value_screen; // its value page over it: the grid describes nothing then
+    fake.channel_grid_text = NULL;
+    reply_is("channel_value", "state ui", "screen=channel_value\nhome=channel\n");
     fake.top = &key_settings_screen;
     fake.key_settings_text = "row=SK1\nvalue=Monitor\n";
     reply_is("key_settings", "state ui", "screen=key_settings\nrow=SK1\nvalue=Monitor\nhome=channel\n");
@@ -449,7 +454,7 @@ static void scenario_state_channel_vfo(void)
         {CODEPLUG_MODE_P25, 0x93, 0xA2, 0, 0, "P25 NAC 293"},
         {CODEPLUG_MODE_P25, 0x7E, 0xAF, 0, 0, "P25 NAC All"},
         {CODEPLUG_MODE_P25, 0x93, 0x00, 0, 0, "P25 NAC 293"}, // not set by the CPS: the default
-        {CODEPLUG_MODE_NXDN, 63, 0, 0, 0, "NXDN ran=63"},
+        {CODEPLUG_MODE_NXDN, 63, 0, 0, 0, "NXDN ran=63 rate=48"},
         {CODEPLUG_MODE_M17, 15, 0, 0, 0, "M17 can=15"},
         {CODEPLUG_MODE_YSF, 99, CODEPLUG_YSF_DGID_TAG, 0, 0, "YSF dgid=99"},
         {CODEPLUG_MODE_FM, 0, 0, 885, TONES_DCS | 0x023, "FM rx_tone=88.5 tx_tone=D023N"},
@@ -469,6 +474,15 @@ static void scenario_state_channel_vfo(void)
         expect(on && (strcmp(on + 8, formatted("%s\n", MODES[i].on_mode)) == 0), "on_mode",
                formatted("on_mode of \"%s\": \"%s\"", MODES[i].on_mode, on ? shown(on, 0) : "none"));
     }
+
+    b->mode = CODEPLUG_MODE_NXDN; // NXDN96 (#510): flag3's own bit
+    b->tx_colour = 63;
+    b->flag3 = CODEPLUG_FLAG3_NXDN96;
+    fake_tune();
+    expect(strstr(cli("state channel"), "on_mode=NXDN ran=63 rate=96\n") != NULL, "on_mode_nxdn96",
+           shown(cli("state channel"), 0));
+    b->flag3 = 0;
+    b->mode = CODEPLUG_MODE_AM;
 
     fake.no_radio_channel = true; // the radio on no channel: the VFO's lines only
     reply_is("no_channel", "state channel", "vfo=B\nrx=14552000\ntx=14612000\nmode=AM\nscan=on\n");
@@ -839,6 +853,16 @@ static void scenario_set_vfo(void)
     expect(codeplug_p25_nac(a) == 0, "p25_zero", "NAC 0");
     reply_is("nxdn", "set mode=NXDN ran=63", "ok\n");
     expect((a->mode == CODEPLUG_MODE_NXDN) && (codeplug_nxdn_ran(a) == 63), "nxdn", "RAN 63");
+    a->flag3 = 0x01; // rate= changes NXDN96's bit only (#510)
+    reply_is("nxdn96", "set rate=96", "ok\n");
+    expect(a->flag3 == (0x01 | CODEPLUG_FLAG3_NXDN96), "nxdn96", formatted("flag3 0x%02X", a->flag3));
+    reply_is("nxdn48", "set rate=48", "ok\n");
+    expect(a->flag3 == 0x01, "nxdn48", formatted("flag3 0x%02X", a->flag3));
+    a->flag3 = 0;
+    a->mode = CODEPLUG_MODE_FM;
+    reply_is("nxdn96_with_mode", "set mode=NXDN rate=96", "ok\n");
+    expect(codeplug_channel_nxdn96(a), "nxdn96_with_mode", "NXDN96");
+    a->flag3 = 0;
     reply_is("m17", "set mode=M17 can=15", "ok\n");
     expect((a->mode == CODEPLUG_MODE_M17) && (codeplug_m17_can(a) == 15), "m17", "CAN 15");
     reply_is("ysf", "set mode=YSF dgid=99", "ok\n");
@@ -907,6 +931,8 @@ static void scenario_set_refusals(void)
     set_refused("nac_0x", "set mode=P25 nac=0x293", "error: nac=0x293\n");
     set_refused("nac_word", "set mode=P25 nac=29G", "error: nac=29G\n");
     set_refused("ran_max", "set mode=NXDN ran=64", "error: ran=64\n");
+    set_refused("rate_fm", "set mode=FM rate=96", "error: rate=96\n"); // NXDN only
+    set_refused("rate_value", "set mode=NXDN rate=64", "error: rate=64\n");
     set_refused("can_max", "set mode=M17 can=16", "error: can=16\n");
     set_refused("dgid_max", "set mode=YSF dgid=100", "error: dgid=100\n");
     set_refused("vfo_name", "set vfo=C rx=14600000", "error: vfo=C\n");

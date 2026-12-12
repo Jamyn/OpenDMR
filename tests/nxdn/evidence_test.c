@@ -154,7 +154,7 @@ static void on_frame(void *ctx, const nxdn_frame_t *f)
 static void receive(void)
 {
     static nxdn_rx rx;
-    nxdn_rx_init(&rx, on_frame, NULL);
+    nxdn_rx_init(&rx, on_frame, NULL, false);
     memset(&ev, 0, sizeof(ev));
     n_got = 0;
     for (int i = 0; i < n_audio; i += 160) {

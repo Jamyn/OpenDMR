@@ -11,7 +11,6 @@
 #include "framebuffer.h"
 #include "settings_fakes.h"
 
-#include "config_snapshot.h"
 #include "keymap.h"
 #include "list_screen.h"
 #include "lock_screen.h"
@@ -25,7 +24,6 @@ static void setup(void)
     settings.audio_prompt_mode = 1;
     settings.keypad_timer_long = 10;
     settings.keypad_timer_repeat = 3;
-    config_snapshot_init();
     keymap_defaults();
     security_load();
 }
@@ -119,7 +117,7 @@ static void sk1_hash(void)
 
 /* ---- setting a PIN ---- */
 
-// Power-on PIN on without a PIN: the new PIN asked twice; too short, then not the same, then right; OK keeps it on
+// Power-on PIN on without a PIN: the new PIN asked twice; too short, then not the same, then right; on at once, kept
 static void set_boot(void)
 {
     setup();
@@ -147,8 +145,8 @@ static void set_boot(void)
     enter_pin("4821");
     check("set: back on the list", on(&list_screen));
     check("the PIN kept, the power-on PIN on", security_check_pin("4821") && security_boot_pin_on());
-    tap(UI_KEY_GREEN); // OK
-    check("OK: still on", security_boot_pin_on());
+    tap(UI_KEY_RED);
+    check("back: still on", security_boot_pin_on());
     ui_push(&list_screen, (void *)&general_options);
     go(TEXT_CHANGE_PIN);
     char d[256];
@@ -158,8 +156,8 @@ static void set_boot(void)
     check("after a restart: the radio waits for it", security_boot_locked());
 }
 
-// Cancel on the options list after setting it: the power-on PIN off again (the PIN itself stays, unused)
-static void set_then_cancel(void)
+// The lock PIN set from the options list: on at once, kept when the list is left and after a restart (#521: no Cancel)
+static void set_kept(void)
 {
     setup();
     ui_push(&list_screen, (void *)&general_options);
@@ -168,11 +166,11 @@ static void set_then_cancel(void)
     enter_pin("0007");
     enter_pin("0007");
     check("lock PIN on", security_lock_pin_on());
-    tap(UI_KEY_RED); // Cancel
-    check("Cancel: lock PIN off again", !security_lock_pin_on() && !security_has_pin());
+    tap(UI_KEY_RED);
+    check("back: the list left", ui_top_screen() == &fake_home);
+    check("back: lock PIN still on", security_lock_pin_on() && security_check_pin("0007"));
     security_load();
-    check("Cancel: off after a restart too", !security_lock_pin_on());
-    check("the PIN itself kept (Cancel puts back the switches)", security_check_pin("0007"));
+    check("on after a restart too", security_lock_pin_on());
 }
 
 // Back on the new PIN page: nothing set, the flag stays off, the options list under it still there
@@ -386,7 +384,7 @@ static void lock_at_start(void)
 
 const scenario_t pin_lock_scenarios[] = {
     {"pl_set_boot", set_boot},
-    {"pl_set_cancel", set_then_cancel},
+    {"pl_set_kept", set_kept},
     {"pl_set_back", set_back},
     {"pl_set_flash_fails", set_flash_fails},
     {"pl_set_flag_write_fails", set_flag_write_fails},

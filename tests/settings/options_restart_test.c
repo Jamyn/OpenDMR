@@ -30,7 +30,7 @@ static void power_cycle(void) // RAM lost, the settings read back as at boot
     check("settings read at boot", settings_load());
 }
 
-// As the quick menu turns an option on or off (src/app/dual_watch.c dual_watch_set()): set it, mark the settings
+// As the editing screen turns an option on or off (src/app/dual_watch.c dual_watch_set()): set it, mark the settings
 // changed, save what changed. The test never calls settings_save() itself.
 static void turn(uint32_t bit, bool on)
 {

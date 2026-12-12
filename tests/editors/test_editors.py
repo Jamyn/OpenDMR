@@ -1,6 +1,7 @@
-"""The editor screens: the channel details, the channel and VFO quick menus, the number entry (TG / PC / own ID / DTMF)
-and the contacts, through the real UI framework, widgets, fonts and codeplug on the simulated flash. The C tests are
-tests/editors/*_test.c; harness.c reads the screen from the texts drawn and diffs the flash around each save."""
+"""The editor screens: the channel details, the channel grid (the menu key held: tiles, value pages, actions), the number
+entry (TG / PC / own ID / DTMF) and the contacts, through the real UI framework, widgets, fonts and codeplug on the
+simulated flash. The C tests are tests/editors/*_test.c; harness.c reads the screen from the texts drawn and diffs the
+flash around each save."""
 import glob
 import os
 
@@ -19,15 +20,16 @@ EDITORS = CProgram(
     'editors',
     sources=('tests/editors/harness.c', 'tests/editors/fakes.c', 'tests/lib/c/flash_window.c',
              'tests/lib/c/scenario.c', 'tests/editors/ui_unit.c', 'tests/editors/font_unit.c',
-             'tests/editors/channel_details_test.c', 'tests/editors/quick_menu_test.c',
+             'tests/editors/channel_details_test.c', 'tests/editors/channel_grid_test.c',
              'tests/editors/number_entry_test.c', 'tests/editors/contacts_test.c', 'tests/editors/options_test.c',
              'tests/editors/pin_lock_test.c', 'tests/editors/keys_heard_test.c', 'tests/editors/sms_test.c',
              'tests/editors/sms_fakes.c', 'tests/editors/qso_panel_test.c',
              # the screens under test, each its own unit
-             'src/app/channel_details.c', 'src/app/quick_menu.c', 'src/app/number_entry.c', 'src/app/contacts.c',
+             'src/app/channel_details.c', 'src/app/channel_grid.c', 'src/app/channel_actions.c',
+             'src/app/channel_value.c', 'src/app/number_entry.c', 'src/app/contacts.c',
              'src/app/sound_options.c', 'src/app/general_options.c', 'src/app/aprs_options.c',
              'src/app/radio_options.c', 'src/app/key_settings.c', 'src/app/pin_screen.c', 'src/app/lock_screen.c',
-             'src/app/config_snapshot.c', 'src/app/menus.c', 'src/app/last_heard_screen.c', 'src/app/sms_screen.c',
+             'src/app/menus.c', 'src/app/last_heard_screen.c', 'src/app/sms_screen.c',
              'src/app/qso_panel.c', 'src/ui/widgets/s_meter.c',
              # below the settings screens, the firmware's own (the rest in settings_fakes.c)
              'src/app/keymap.c', 'src/services/security.c',
@@ -37,7 +39,8 @@ EDITORS = CProgram(
              'src/ui/list.c', 'src/ui/message_box.c', 'src/ui/notice.c', 'src/ui/codeplug_text.c',
              'src/ui/text/text.c', 'src/ui/text/text_en.c', 'src/ui/text/text_keys.c', 'src/app/text_entry.c',
              'src/ui/widgets/bars.c', 'tests/editors/card_unit.c', 'src/ui/widgets/digit_entry.c',
-             'src/ui/widgets/list_view.c', 'src/ui/widgets/freq_text.c', 'src/ui/widgets/layout.c',
+             'src/ui/widgets/list_view.c', 'src/ui/widgets/grid_view.c', 'src/ui/widgets/freq_text.c',
+             'src/ui/widgets/layout.c',
              'tests/lib/c/lcd_fake.c', 'src/drivers/framebuffer.c', 'src/graphics/paint.c', 'src/graphics/draw.c',
              'src/graphics/font_cjk.c', 'src/graphics/icons.c', 'src/graphics/theme.c',
              *_sources('src/graphics/fonts/*.c'), *_sources('src/graphics/themes/*.c'),
@@ -45,7 +48,7 @@ EDITORS = CProgram(
     includes=('tests/editors', 'tests/lib/c', 'src/app', 'src/ui', 'src/ui/text', 'src/ui/widgets', 'src/services', 'src/graphics',
               'src/graphics/fonts', 'src/graphics/themes', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
               'src/freertos/include', 'src/freertos/portable/CK803'),
-    # unused parameters: channel_details.c change() and quick_menu.c row_empty() keep theirs;
+    # unused parameters: channel_details.c change() keeps its;
     # clang on arm64: the CPU's register asm in src/freertos/portable/CK803/portmacro.h, never called on the PC
     # aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned macros
     # aprs_options.c (#500): the fields without a range (FIELD_MODE, FIELD_STATE ...) leave min and max out
@@ -53,8 +56,8 @@ EDITORS = CProgram(
            '-Wno-missing-field-initializers'),
 )
 
-CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_ok_unchanged', 'cd_colour_code', 'cd_squelch',
-                   'cd_power', 'cd_tot', 'cd_step', 'cd_ssb_step', 'cd_dmr_id', 'cd_dmr_id_limits', 'cd_frequencies', 'cd_shift',
+CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_back_unchanged', 'cd_colour_code',
+                   'cd_squelch', 'cd_power', 'cd_tot', 'cd_step', 'cd_ssb_step', 'cd_dmr_id', 'cd_dmr_id_limits', 'cd_frequencies', 'cd_shift',
                    'cd_flags', 'cd_tones', 'cd_modes', 'cd_lists', 'cd_name', 'cd_vfo', 'cd_no_channel',
                    'cd_power_off')
 CHANNEL_DETAILS_BUGS = (
@@ -69,24 +72,30 @@ def test_channel_details(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)
 
 
-QUICK_MENU = ('qm_channel_rows', 'qm_vfo_rows', 'qm_cancel', 'qm_ok', 'qm_dmr_filter', 'qm_simplex', 'qm_lockout',
-              'qm_details', 'qm_channel_to_vfo', 'qm_vfo_to_channel', 'qm_vfo_to_new', 'qm_vfo_frequencies',
-              'qm_scan_limits', 'qm_tone_scan', 'qm_add_to_zone', 'qm_place', 'qm_rotary')
-QUICK_MENU_BUGS = (
-    fault('qm_scan_limit_cancel', 'quick_menu.c put_back(): Cancel does not restore the VFO scan limits changed with '
-                                  'LEFT / RIGHT (not in the before struct), and leave() saves them',
-          'cancel: the scan low limit back: is 0, expected 14400000',
-          'cancel: the scan high limit back: is 14500000, expected 0'),
-    fault('qm_talkaround_channel', 'quick_menu.c: talkaround is one flag for every channel, so after it is turned on '
-                                   'for one repeater channel the next one transmits direct on its output too '
-                                   '(audit C-28)',
-          'another channel: talkaround off', "another channel's menu: talkaround off", 'cancel there: still off',
-          'back on channel 2: still off'),
+CHANNEL_GRID = ('cg_open', 'cg_arrows', 'cg_describe', 'cg_tiles_channel', 'cg_tiles_vfo', 'cg_same_places',
+                'cg_rx_knob', 'cg_tx_knob', 'cg_card_typing', 'cg_saved', 'cg_power_off', 'cg_shared_tiles',
+                'cg_dmr_filter', 'cg_simplex', 'cg_lockout', 'cg_value_page', 'cg_value_undo', 'cg_place',
+                'cg_details', 'cg_channel_to_vfo', 'cg_vfo_to_channel', 'cg_vfo_to_new', 'cg_vfo_frequencies',
+                'cg_scan_limits', 'cg_tone_scan', 'cg_add_to_zone')
+CHANNEL_GRID_BUGS = (
+    fault('cg_talkaround_channel', 'channel_actions.c: talkaround is one static flag for every channel '
+                                   '(channel_actions_talkaround()), so after it is turned on for one repeater channel '
+                                   'the next one transmits direct on its output too (audit C-28)',
+          'another channel: talkaround off', "another channel's grid: talkaround off", 'back on channel 2: still off'),
+    fault('cg_value_lockout_undo', 'channel_actions.c channel_actions_mark() / channel_actions_back_to_mark(): the '
+                                   'lockout is written as it changes (lockouts_set_current()) and not kept aside, so '
+                                   'Undo on the Lockout tile\'s value page leaves the new lockout',
+          'Undo: the lockout off again'),
+    fault('cg_tiles_no_tone', 'channel_details.c format_css(): a mode other than FM gets text(TEXT_N_A), not the '
+                              'NA_MARK channel_details_grid_items() looks for, so the Tone and Tone(TX) tiles stay on '
+                              'the grid of a DMR, P25, AM or SSB channel or VFO, showing N/A',
+          'a DMR channel: no Tone tile', 'a DMR channel: no Tone(TX) tile', 'a DMR VFO: no Tone tile',
+          'an AM channel: no Tone(TX) tile'),
 )
 
 
-@pytest.mark.parametrize('scenario, checks', plain(QUICK_MENU) + list(QUICK_MENU_BUGS))
-def test_quick_menu(check_c, scenario, checks):
+@pytest.mark.parametrize('scenario, checks', plain(CHANNEL_GRID) + list(CHANNEL_GRID_BUGS))
+def test_channel_grid(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)
 
 
@@ -113,18 +122,14 @@ def test_contacts(check_c, scenario):
 
 
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_timeout_beep', 'op_rx_agc', 'op_rx_beep', 'op_vox', 'op_prompt',
-           'op_tx_tones', 'op_cancel_ok', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps', 'op_radio',
-           'op_power_to_all', 'op_aprs_fields', 'op_aprs_smart_ranges', 'op_display', 'op_ranges', 'op_main_menu_keys',
-           'op_quick_ids')
+           'op_tx_tones', 'op_saved_on_change', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps',
+           'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_aprs_smart_ranges', 'op_display', 'op_ranges',
+           'op_main_menu_keys', 'op_quick_ids', 'op_row_numbers', 'op_digit_jump')
 OPTIONS_BUGS = (
     fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
                               'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
-    fault('op_ssb_tx_cancel', "Parked (va3bpf #512/#513 closed: by design while SSB TX is experimental). config_snapshot.c:63-108 takes and puts back neither ssb_tx_enabled, which Radio "
-                              "options' SSB TX row changes (radio_options.c:318-322): Cancel leaves it on, so a PTT "
-                              "on USB / LSB transmits; fix on the fork's fix/ssb-tx-cancel branch",
-          'Cancel: off again, a PTT refused', 'SSB TX shown'),
 )
 
 
@@ -133,11 +138,11 @@ def test_options(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)
 
 
-PIN_LOCK = ('pl_set_boot', 'pl_set_cancel', 'pl_set_flash_fails', 'pl_boot_tries', 'pl_boot_wait_again',
+PIN_LOCK = ('pl_set_boot', 'pl_set_kept', 'pl_set_flash_fails', 'pl_boot_tries', 'pl_boot_wait_again',
             'pl_lock_plain', 'pl_lock_with_pin', 'pl_lock_at_start')
 PIN_LOCK_BUGS = (
     fault('pl_set_back', 'pin_screen.c handle(): Back closes the page on the key press, so its release reaches the '
-                         'screen under it: the options list goes back too (or cancels its changes)',
+                         'screen under it: the options list goes back too',
           'back: the list', 'LEFT on the row: off stays off, no PIN page'),
     fault('pl_set_flag_write_fails', 'pin_screen.c take(): security_set_boot_pin() / security_set_lock_pin() return '
                                      'nothing, so when the PIN is written but its switch is not, the page still plays '
@@ -172,14 +177,13 @@ def test_keys_heard(check_c, scenario, checks):
     run_known(check_c, EDITORS, scenario, checks)
 
 
-SMS = ('sms_notice_read', 'sms_resend_own_mode', 'sms_resend_refused_why', 'sms_send_refused_why', 'sms_reply_own_mode',
-       'sms_delete', 'sms_rows', 'sms_compose', 'sms_quick_text_menu', 'sms_format_option')
+SMS = ('sms_notice_read', 'sms_list_change_over_reader', 'sms_resend_own_mode', 'sms_resend_refused_why',
+       'sms_send_refused_why', 'sms_reply_own_mode', 'sms_delete', 'sms_rows', 'sms_compose', 'sms_quick_text_menu', 'sms_format_option')
 SMS_BUGS = (
     fault('sms_quick_text_too_long', 'sms_screen.c insert(): a quick text is checked against the 255 octets typed, '
                                      'not the 140 characters sms.c sends, so three quick texts make a message that '
                                      'can never be sent (it says a DMR or M17 channel is needed)',
           'three quick texts of 60: no more than 140 characters', 'what is written can be sent'),
-    fixed('sms_read_over_edited_list'),
 )
 
 
@@ -272,18 +276,8 @@ GPS_SCREEN = CProgram(
 )
 GPS = ('gps_locator', 'gps_shown_position', 'gps_switch', 'gps_sky')
 GPS_BUGS = (
-    fault('gps_status', "bars.c:104-110 (#487) draws the battery percentage always: the GPS screen's status bar then "
-                        "has no room, with the clock set, for gps_screen.c's \"No fix\" (its second item, dropped "
-                        "when it does not fit, bars.c:153); only the dim GPS pin and the empty fields are left to show "
-                        "there is no fix; fixed by fix/gps-no-fix (PR pending)",
-          'no fix', 'no fix at 100%', 'no fix at 100%, the keypad locked'),
-    fault('bar_second_item', "bars.c:104-110 (#487): the percentage drawn always leaves no room, with the clock set, "
-                             "the GPS pin and 100%, for any screen's second item (bars.c:153 drops it): the GPS "
-                             "screen's fix, the satellite mode, the hotspot's and DMR transmit screen's colour code; "
-                             "fixed by fix/gps-no-fix (PR pending)",
-          'GPS No fix', 'SAT Voice', 'SAT CW Rx', 'SAT APRS', 'DMR CC15', 'TS2 CC15', 'GPS No fix, locked',
-          'SAT Voice, locked', 'SAT CW Rx, locked', 'SAT APRS, locked', 'DMR CC15, locked', 'TS2 CC15, locked',
-          'GPS 3D, locked'),
+    fixed('gps_status'),
+    fixed('bar_second_item'),
 )
 
 
@@ -412,7 +406,7 @@ def test_boot_screen(check_c, scenario):
     check_c(SCREENS, args=(scenario,))
 
 
-ZONE_LIST = ('zl_main_menu', 'zl_quick_menu_add')
+ZONE_LIST = ('zl_main_menu', 'zl_grid_add')
 
 
 @pytest.mark.parametrize('scenario', ZONE_LIST)

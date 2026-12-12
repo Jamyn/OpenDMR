@@ -105,7 +105,7 @@ static void air_facch(const uint8_t msg[10], uint8_t ran, bool preamble, bool ba
 static void start(uint8_t ran)
 {
     nxdn_radio_set_target(ran, OWN, 1, false);
-    nxdn_radio_start();
+    nxdn_radio_start(false);
 }
 
 static bool call_now(nxdn_call_t *c)
@@ -561,7 +561,7 @@ static void decode_tx(void)
     channel_quiet(1600);
     channel_symbols(syms, n, 2400);
     channel_quiet(4000);
-    nxdn_rx_init(&rx, got_frame, NULL);
+    nxdn_rx_init(&rx, got_frame, NULL, false);
     for (int i = 0; i < audio_n; i += 160) {
         nxdn_rx_samples(&rx, &audio[i], (audio_n - i < 160) ? (audio_n - i) : 160);
     }

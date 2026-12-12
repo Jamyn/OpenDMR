@@ -88,6 +88,11 @@ SCENARIOS = (
     'vfo_p25_hold',
     'top_bar',
     'channel_squelch_range',
+    'channel_menu_key',
+    'vfo_menu_key',
+    'channel_talkaround',
+    'channel_nxdn96',
+    'vfo_nxdn96',
 )
 
 
@@ -125,7 +130,7 @@ def test_home_screens(check_c, scenario, checks):
     run(check_c, HOME, scenario, checks)
 
 
-# The zone list (src/app/zone_list.c) over the real channel screen: main menu -> Zone and Quick Menu -> Add to zone
+# The zone list (src/app/zone_list.c) over the real channel screen: main menu -> Zone and the grid's Add zone
 ZONE_LIST = ('zone_list_rows', 'zone_list_pick', 'zone_list_talk_group', 'zone_list_add')
 
 

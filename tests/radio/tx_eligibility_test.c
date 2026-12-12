@@ -43,6 +43,15 @@ static void refusals(void)
     check("a P25 control channel is receive only", tx_check(&channel, true), RADIO_TX_RX_ONLY);
     channel.mode = CODEPLUG_MODE_FM;
     check("the P25 trunk bit means nothing on FM", tx_check(&channel, true), RADIO_TX_OK);
+    // NXDN96 is received only (#510: nxdn_radio.c sends NXDN48)
+    channel.mode = CODEPLUG_MODE_NXDN;
+    channel.flag3 = 0;
+    check("an NXDN48 channel can transmit", tx_check(&channel, true), RADIO_TX_OK);
+    channel.flag3 = CODEPLUG_FLAG3_NXDN96;
+    check("an NXDN96 channel is receive only", tx_check(&channel, true), RADIO_TX_RX_ONLY);
+    channel.mode = CODEPLUG_MODE_P25;
+    check("the NXDN96 bit means nothing on P25", tx_check(&channel, true), RADIO_TX_OK);
+    channel.mode = CODEPLUG_MODE_FM;
     channel.flag3 = 0;
     channel.mode = CODEPLUG_MODE_AM;
     check("AM is receive only", tx_check(&channel, true), RADIO_TX_RX_MODE);

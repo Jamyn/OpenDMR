@@ -76,8 +76,6 @@ extern char tx_label[48];
 extern char tx_title[48];
 extern codeplug_channel_t tx_channel;
 extern int tx_opens;
-extern int quick_menu_channel_opens;
-extern int quick_menu_vfo_opens;
 extern bool talkaround;
 extern int contact_list_opens;
 extern bool contact_list_dtmf;

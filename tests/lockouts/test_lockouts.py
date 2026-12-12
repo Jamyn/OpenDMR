@@ -1,4 +1,4 @@
-"""Scan lockouts: the quick menu's off / temp / permanent and the main menu's list, through the production scan lists
+"""Scan lockouts: the editing screen's Lockout tile (off / temp / permanent) and the main menu's list, through the production scan lists
 and the custom data store on the simulated flash. The C test is tests/lockouts/lockouts_test.c."""
 import pytest
 

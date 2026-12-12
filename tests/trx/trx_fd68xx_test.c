@@ -164,8 +164,70 @@ static void fd6818b_modes(void)
     modes();
 }
 
+/* ---- the IF bandwidth (0x43) after each set up, narrow and wide (trx.c bandwidth()) ---- */
+
+#define REG_BANDWIDTH 0x43
+#define BW_25         0x3028 // trx_fd68xx.c's words
+#define BW_12         0x4008
+#define BW_DMR        0x4048
+#define BW_SSB        0x3658
+
+static void expect_bandwidth(const char *step, uint16_t want)
+{
+    if (regs[REG_BANDWIDTH] != want) {
+        printf("FAIL %s %s: 0x43 is 0x%04X, expected 0x%04X\n", chip, step, regs[REG_BANDWIDTH], want);
+        failures++;
+    }
+}
+
+// FM narrow / wide; the digital modes DMR's, or 25 kHz's when wide (#510: NXDN96 received through it, radio_rx.c
+// receive_on()); USB / LSB 6.25 kHz whatever "wide" says
+static void bandwidths(void)
+{
+    static const struct {
+        void (*set_up)(void);
+        bool wide;
+        const char *step;
+        uint16_t want;
+    } steps[] = {
+        {fm, false, "FM", BW_12},
+        {fm, true, "FM wide", BW_25},
+        {digital, false, "DMR", BW_DMR},
+        {digital, true, "digital wide (NXDN96)", BW_25},
+        {fm, false, "FM after digital wide", BW_12},
+        {digital, false, "DMR after digital wide", BW_DMR},
+    };
+
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        steps[i].set_up();
+        trx_set_frequency(14452000, steps[i].wide);
+        expect_bandwidth(steps[i].step, steps[i].want);
+        trx_receive(steps[i].wide);
+        expect_bandwidth(steps[i].step, steps[i].want);
+    }
+    analog(TRX_DEMOD_SSB);
+    trx_set_frequency(14452000, true);
+    expect_bandwidth("USB / LSB, wide asked", BW_SSB);
+}
+
+static void fd6818_bandwidth(void)
+{
+    chip = "FD6818";
+    power_on(trx_fd6818.id);
+    bandwidths();
+}
+
+static void fd6818b_bandwidth(void)
+{
+    chip = "FD6818B";
+    power_on(trx_fd6818b.id);
+    bandwidths();
+}
+
 static const scenario_t scenarios[] = {
     {"fd6818_afc", fd6818_modes},
+    {"fd6818_bandwidth", fd6818_bandwidth},
+    {"fd6818b_bandwidth", fd6818b_bandwidth},
     {"fd6818b_afc", fd6818b_modes},
     {NULL, NULL},
 };

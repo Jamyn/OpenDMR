@@ -105,7 +105,7 @@ void vfo_screen_save(int vfo)
     fake_vfo_saves++;
     codeplug_write_vfo(vfo, &fake_vfos[vfo & 1]);
 }
-// As vfo_screen.c: home first (from the quick menu), then the other home screen
+// As vfo_screen.c: home first (from the channel grid), then the other home screen
 void vfo_screen_show(void)
 {
     ui_home();
@@ -125,6 +125,8 @@ void zone_list_add_to(int channel) { fake_zone_list_channel = channel; }
 
 /* ---- the dual watch, the lockouts ---- */
 
+// As dual_watch.c: on is settings.bitfield_options bit 10 (BIT_DUAL_WATCH), set and cleared with it
+#define FAKE_BIT_DUAL_WATCH (1UL << 10)
 bool fake_dual_watch;
 int fake_dual_watch_sets;
 bool dual_watch_is_on(void) { return fake_dual_watch; }
@@ -132,6 +134,7 @@ void dual_watch_set(bool on)
 {
     fake_dual_watch = on;
     fake_dual_watch_sets++;
+    settings_set_option(FAKE_BIT_DUAL_WATCH, on);
 }
 
 lockout_t fake_lockout;

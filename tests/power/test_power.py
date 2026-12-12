@@ -23,21 +23,18 @@ def test_power(check_c, scenario, checks):
 
 
 # The input task's power off in a settings menu (tests/power/power_off_menu_test.c): input.c, settings.c, flash.c on
-# the simulator and config_snapshot.c's saver
+# the simulator
 POWER_OFF_MENU = CProgram(
     'power_off_menu',
     sources=('tests/power/power_off_menu_test.c', 'tests/lib/c/scenario.c', 'tests/lib/c/flashsim.c',
-             'src/services/settings.c', 'src/services/codeplug.c', 'src/drivers/flash.c', 'src/app/config_snapshot.c'),
+             'src/services/settings.c', 'src/services/codeplug.c', 'src/drivers/flash.c'),
     includes=('tests/lib/c', 'src/app', 'src/services', 'src/drivers', 'src/hal', 'src/config', 'src/ui', 'src/ui/text',
               'src/graphics', 'src/freertos/include', 'src/freertos/portable/CK803'),
     flags=('-Wno-type-limits',  # settings.c range checks on unsigned fields
            '-Wno-asm-operand-widths'),  # C-SKY register asm, never called on the PC
 )
-MENU_FAULTS = (
-    fixed('menu_change_not_confirmed'),
-)
 
 
-@pytest.mark.parametrize('scenario,checks', plain(('change_kept', 'nothing_changed')) + list(MENU_FAULTS))
+@pytest.mark.parametrize('scenario,checks', plain(('menu_change_kept', 'change_kept', 'nothing_changed')))
 def test_power_off_menu(check_c, scenario, checks):
     run(check_c, POWER_OFF_MENU, scenario, checks)

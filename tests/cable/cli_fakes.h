@@ -30,7 +30,7 @@ typedef struct {
     bool ui_running;
     uint32_t delay_ms; // vTaskDelay()s, in all
     const ui_screen_t *top;
-    const char *quick_menu_text, *list_text, *key_settings_text; // their *_describe(); NULL: not shown
+    const char *channel_grid_text, *list_text, *key_settings_text; // their *_describe(); NULL: not shown
     // the home screens
     bool vfo_home;
     int vfo_current;
@@ -111,6 +111,6 @@ void fake_tune(void);
 extern const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen,
     gps_screen, rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen,
     hotspot_screen, message_box_screen, calibration_screen, list_screen, pick_list_screen, key_settings_screen,
-    firmware_info_screen, radio_info_screen;
+    firmware_info_screen, radio_info_screen, channel_grid_screen, channel_value_screen;
 
 #endif

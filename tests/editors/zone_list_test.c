@@ -1,6 +1,6 @@
-// The zone list (src/app/zone_list.c) from the menus that open it, the real ones (menus.c, quick_menu.c): main menu ->
-// Zone ("Choose the zone; All Channels is every channel of the codeplug") and Quick Menu -> Add to zone ("pick the
-// zone, then append this channel to it (the zone itself, not All Channels)"), docs/manual.en.md "Zone" and 3. What
+// The zone list (src/app/zone_list.c) from the screens that open it, the real ones (menus.c, channel_grid.c): main
+// menu -> Zone ("Choose the zone; All Channels is every channel of the codeplug") and the channel grid's Add zone tile
+// (the zone itself, not All Channels: the channel appended to it), docs/manual.en.md "Zone" and 3. What
 // the channel screen does with the zone picked is checked over the real one in tests/home_screens.
 #include <stdlib.h>
 
@@ -9,7 +9,7 @@
 
 #include "list_screen.h"
 #include "menus.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
 #include "settings.h"
 
 // The zones as the CPS writes them (codeplug.c): the in-use bitmap at 0x8010, 48 octets a zone from 0x8030 (a 16
@@ -41,26 +41,29 @@ static void zones(void)
     codeplug_init();
 }
 
-// A field of the list or quick menu on top, as the command line reads it (ui_list_describe(), quick_menu_describe())
+// A field of the list or channel grid on top, as the command line reads it (ui_list_describe(),
+// channel_grid_describe())
 static const char *field(const char *key)
 {
     static char described[256];
-    if (!ui_list_describe(described, sizeof(described)) && !quick_menu_describe(described, sizeof(described))) {
+    if (!ui_list_describe(described, sizeof(described)) && !channel_grid_describe(described, sizeof(described))) {
         return "";
     }
     return described_field(described, key);
 }
 
-// DOWN until the row named name is selected
+// DOWN (on the grid RIGHT: the next tile as they are read) until the row named name is selected
 static bool go(const char *name)
 {
+    char described[256];
     int count = atoi(field("count"));
+    uint8_t key = channel_grid_describe(described, sizeof(described)) ? UI_KEY_RIGHT : UI_KEY_DOWN;
 
     for (int i = 0; i <= count; i++) {
         if (strcmp(field("row"), name) == 0) {
             return true;
         }
-        tap(UI_KEY_DOWN);
+        tap(key);
     }
     printf("FAIL no row \"%s\" in %s\n", name, field("title"));
     failures++;
@@ -98,17 +101,17 @@ static void zl_main_menu(void)
     check_int("All Channels picked", settings.current_zone, 2);
 }
 
-// Quick Menu -> Add to zone: the zones only; the channel shown at the zone's end, the channel screen told, the
+// The grid's Add zone tile: the zones only; the channel shown at the zone's end, the channel screen told, the
 // confirmation; home
-static void zl_quick_menu_add(void)
+static void zl_grid_add(void)
 {
     codeplug_zone_t zone;
 
     zones();
     settings.current_zone = 1; // Far, on its channel 3
     home_channel(3);
-    quick_menu_open_channel();
-    go("Add to zone");
+    ui_push(&channel_grid_screen, NULL);
+    go("Add zone");
     tap(UI_KEY_GREEN);
     check_str("Add to zone: the zone list", field("title"), "Add to zone");
     check_str("the zones, not All Channels", field("count"), "2");
@@ -121,8 +124,8 @@ static void zl_quick_menu_add(void)
                                              (zone.channels[2] == 3));
     check("the channel screen told (its zone read again)", fake_zone_changed == 1);
 
-    quick_menu_open_channel();
-    go("Add to zone");
+    ui_push(&channel_grid_screen, NULL);
+    go("Add zone");
     tap(UI_KEY_GREEN);
     go("Far"); // channel 3 is there
     press(UI_KEY_GREEN);
@@ -135,6 +138,6 @@ static void zl_quick_menu_add(void)
 
 const scenario_t zone_list_scenarios[] = {
     {"zl_main_menu", zl_main_menu},
-    {"zl_quick_menu_add", zl_quick_menu_add},
+    {"zl_grid_add", zl_grid_add},
     {NULL, NULL},
 };

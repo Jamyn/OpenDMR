@@ -6,7 +6,11 @@
  * frames' SACCH superframe and the last frame's TX_REL), every voice frame bit for bit and in order, the call's end,
  * and a second call after it found as well. The modulator takes its levels from NXDN TS 1-A Table 3.3-1 (dibit 01 +3,
  * 00 +1, 10 -1, 11 -3) and the symbol rate from 4.1 (2400 symbols/s for NXDN48), not from the receiver.
+ *
+ * "nxdn96": the same frames at NXDN96's 4800 symbols/s into a receiver started for NXDN96 (#510); "nxdn96_on_48": that
+ * signal into an NXDN48 receiver, which must find no call in it.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "nxdn_core.h"
@@ -36,23 +40,81 @@ static int16_t noise(void) // a little, so the receiver never sees an exact zero
     return (int16_t)((int)((noise_state >> 16) % 301) - 150);
 }
 
+static void shape_burst(void);
+
 static void quiet(int samples)
 {
+    shape_burst();
     for (int i = 0; i < samples; i++) {
         audio[n_audio++] = noise();
     }
 }
 
-// Each symbol held for its share of the 8000 samples a second (10 / 3 samples at 2400 symbols/s), then a 3-tap
-// moving average (an FM receiver's band limit, roughly)
+// Each symbol held for its share of the 8000 samples a second (10 / 3 samples at 2400 symbols/s, 5 / 3 at 4800), then
+// a 3-tap moving average (an FM receiver's band limit, roughly)
+static int sps_num = 10; // samples per symbol, sps_num / 3
+
+// NXDN96: at 1 2/3 samples a symbol a held level is no signal a discriminator gives, so a call's symbols are kept, then
+// shaped as TS 1-A 4.1's transmit filter (impulses, root raised cosine alpha 0.2, a one-symbol hold) at 48 kHz and
+// every 6th sample taken (its band ends at 2880 Hz, under the 4 kHz of 8000 samples a second)
+#define HI_SPS  10 // 48 kHz / 4800
+#define RRC_SYM 8  // the filter's length in symbols
+static uint8_t burst[4000];
+static int n_burst;
+
+static void shape_burst(void)
+{
+    static const int level[4] = {1, 3, -1, -3};
+    static double h[RRC_SYM * HI_SPS + 1], x[(4000 + RRC_SYM + 2) * HI_SPS];
+    const double a = 0.2;
+    const int taps = RRC_SYM * HI_SPS + 1, len = (n_burst + RRC_SYM + 1) * HI_SPS;
+    double gain = 0;
+
+    if (n_burst == 0) {
+        return;
+    }
+    for (int i = 0; i < taps; i++) {
+        double t = (double)(i - taps / 2) / HI_SPS;
+        if (t == 0) {
+            h[i] = 1 - a + 4 * a / M_PI;
+        } else if (fabs(fabs(t) - 1 / (4 * a)) < 1e-9) {
+            h[i] = a / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * a)) + (1 - 2 / M_PI) * cos(M_PI / (4 * a)));
+        } else {
+            h[i] = (sin(M_PI * t * (1 - a)) + 4 * a * t * cos(M_PI * t * (1 + a))) / (M_PI * t * (1 - pow(4 * a * t, 2)));
+        }
+        gain += h[i]; // a level held: the hold's sum of the filtered impulses is the sum of the taps
+    }
+    for (int n = 0; n < len; n++) {
+        double v = 0;
+        for (int k = n - HI_SPS + 1; k <= n; k++) { // the one-symbol hold over the filtered impulses
+            for (int j = 0; j < taps; j++) {
+                int at = k - j;
+                if ((at >= 0) && ((at % HI_SPS) == 0) && ((at / HI_SPS) < n_burst)) {
+                    v += h[j] * level[burst[at / HI_SPS] & 3];
+                }
+            }
+        }
+        x[n] = v / gain;
+    }
+    for (int n = 0; n < len; n += 6) {
+        audio[n_audio++] = (int16_t)(lrint(x[n] * SCALE) + noise());
+    }
+    n_burst = 0;
+}
+
 static void modulate(const uint8_t *dibits, int count)
 {
+    if (sps_num == 5) {
+        memcpy(&burst[n_burst], dibits, (size_t)count);
+        n_burst += count;
+        return;
+    }
     static const int level[4] = {1, 3, -1, -3}; // TS 1-A Table 3.3-1: dibit 00 +1, 01 +3, 10 -1, 11 -3
     static int prev[2];
-    int samples = (count * 10 + 2) / 3;
+    int samples = (count * sps_num + 2) / 3;
 
     for (int i = 0; i < samples; i++) {
-        int sym = (i * 3) / 10;
+        int sym = (i * 3) / sps_num;
         int v = level[dibits[(sym < count) ? sym : (count - 1)] & 3] * SCALE;
         audio[n_audio++] = (int16_t)((v + prev[0] + prev[1]) / 3 + noise());
         prev[1] = prev[0];
@@ -183,14 +245,21 @@ int main(int argc, char **argv)
     static nxdn_rx rx;
     char what[96];
 
-    nxdn_rx_init(&rx, on_frame, NULL);
+    bool nxdn96 = (argc == 2) && (strcmp(argv[1], "nxdn96") == 0);
+    bool on_48 = (argc == 2) && (strcmp(argv[1], "nxdn96_on_48") == 0);
+    bool damaged = (argc == 2) && !nxdn96 && !on_48;
+
+    if (nxdn96 || on_48) {
+        sps_num = 5; // TS 1-A 4.1: 4800 symbols/s
+    }
+    nxdn_rx_init(&rx, on_frame, NULL, nxdn96);
     quiet(1600); // 200 ms before the first call
     int prefix = 0;
     if (argc > 2) {
         printf("one scenario at most\n");
         return 2;
     }
-    if (argc == 2) {
+    if (damaged) {
         if (strcmp(argv[1], "truncated") && strcmp(argv[1], "corrupt")) {
             printf("no scenario %s\n", argv[1]);
             return 2;
@@ -205,13 +274,22 @@ int main(int argc, char **argv)
     }
     send_call(0);
     int calls = 1;
-    if (argc == 1) {
+    if (!damaged) {
         quiet(4000); // half a second between the calls
         send_call(1);
         calls = CALLS;
     }
     quiet(1600);
     receive(&rx, prefix, n_audio);
+    if (on_48) {
+        if (call_no || heard[0].vcalls || heard[0].rels || heard[0].n_vox) {
+            printf("FAIL an NXDN96 call heard by an NXDN48 receiver: %d calls, %d voice frames\n", call_no,
+                   heard[0].n_vox);
+            return 1;
+        }
+        printf("NXDN loopback: no call found at the other rate\n");
+        return 0;
+    }
 
     for (int k = 0; k < calls; k++) {
         heard_t *c = &heard[k + 1];
@@ -254,7 +332,7 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        if ((argc == 1) && c->voice_after_release) {
+        if (!damaged && c->voice_after_release) {
             fail("voice frames after call release", (unsigned)c->voice_after_release, 0);
         }
         snprintf(what, sizeof(what), "call %d: the TX_RELs received (its end)", k + 1);
@@ -263,7 +341,7 @@ int main(int argc, char **argv)
         }
     }
     // The recovery cases check call events, since invalid input can still produce raw frame callbacks.
-    if ((argc == 1) && (heard[0].frames != 0)) {
+    if (!damaged && (heard[0].frames != 0)) {
         fail("frames before the first call's VCALL", (unsigned)heard[0].frames, 0);
     }
     if (failures) {

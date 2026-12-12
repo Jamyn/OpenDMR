@@ -1,15 +1,15 @@
 // The Options lists (src/app/sound_options.c, general_options.c, radio_options.c, aprs_options.c, and the display
-// options and main menu of menus.c) on the real list screen, with OK / Cancel through the firmware's own copy
-// (config_snapshot.c). Every value the lists can reach is checked against the ranges settings.c keeps at power on
-// (check_ranges(): a value outside them is put back to its default, so the menu's setting would be lost at the next
-// start). The APRS fields are read back with aprs.c read_settings()'s layout, written out here.
+// options and main menu of menus.c) on the real list screen: a change in use at once, saved when the list is left (no
+// OK / Cancel since #521), rows numbered, digits jumping to them. Every value the lists can reach is checked against
+// the ranges settings.c keeps at power on (check_ranges(): a value outside them is put back to its default, so the
+// menu's setting would be lost at the next start). The APRS fields are read back with aprs.c read_settings()'s
+// layout, written out here.
 #include <stddef.h>
 #include <stdlib.h>
 
 #include "harness.h"
 #include "settings_fakes.h"
 
-#include "config_snapshot.h"
 #include "extra_options.h"
 #include "gps.h"
 #include "list_screen.h"
@@ -190,7 +190,6 @@ static void fixture(void)
     settings.aprs_beaconing_settings_part1[0] = (3u << 29) | (5u << 24) | (60u << 16) | (28u << 8) | 30u;
     settings.aprs_beaconing_settings_part1[1] = (30u << 14) | (90u << 7) | 28u;
     settings.aprs_beaconing_settings_part2 = (uint16_t)((0x02u << 4) | 4u);
-    config_snapshot_init();
     security_load();
 }
 
@@ -389,7 +388,7 @@ static void prompt(void)
     check_int("down from out of range: the last voice level", settings.audio_prompt_mode, 5);
 }
 
-// The FM transmit tones: each pattern heard as it is chosen, saved when the list is left, put back by Cancel
+// The FM transmit tones: each pattern heard as it is chosen, saved when the list is left
 static void tx_tones(void)
 {
     fixture();
@@ -418,48 +417,40 @@ static void tx_tones(void)
     right(5);
     check_str("tail 55 Hz", value(), text(TEXT_TAIL_55HZ));
     int saves = fake_tx_tones_saves;
-    tap(UI_KEY_GREEN); // OK
-    check("OK: saved when left", fake_tx_tones_saves > saves);
-    check("OK: kept", (sound_tx_tones.air_start == SOUND_TX_TONE_PATTERNS - 1) &&
-                          (sound_tx_tones.mdc1200 == SOUND_MDC1200_MODES - 1));
-
-    // again, then Cancel: all as before
-    sound_tx_tones_t before = sound_tx_tones;
-    go(TEXT_FM_TX_TONES);
-    tap(UI_KEY_GREEN);
-    go(TEXT_AIR_START);
-    left(10);
-    go(TEXT_TAIL);
-    left(5);
-    tap(UI_KEY_RED); // Cancel
-    check("Cancel: the tones put back", memcmp(&before, &sound_tx_tones, sizeof(before)) == 0);
-    check_str("Cancel: back in the sound options", field("title"), text(TEXT_SOUND_OPTIONS));
+    tap(UI_KEY_RED);
+    check("back: saved when left", fake_tx_tones_saves > saves);
+    check("back: kept", (sound_tx_tones.air_start == SOUND_TX_TONE_PATTERNS - 1) &&
+                            (sound_tx_tones.mdc1200 == SOUND_MDC1200_MODES - 1));
+    check_str("back in the sound options", field("title"), text(TEXT_SOUND_OPTIONS));
 }
 
-// OK keeps and saves; Cancel puts every change back, the extra options and the PIN flags too; held: home as well
-static void cancel_and_ok(void)
+// No OK / Cancel (#521): a change is in use at once and kept; the list saves it when it is left, held back (home) too
+static void saved_on_change(void)
 {
-    settings_t before;
-
     fixture();
-    memcpy(&before, &settings, sizeof(before));
     uint32_t extra_before = fake_extra_bits;
 
     open_list(&sound_options);
     go(TEXT_BEEP_VOLUME);
-    check_str("the soft keys before a change: Back", soft_right(), (screen(), text(TEXT_UI_BACK)));
-    right(2);
     screen();
-    check_str("after a change: OK", soft_left(), text(TEXT_UI_OK));
-    check_str("after a change: Cancel", soft_right(), text(TEXT_UI_CANCEL));
+    check_str("on a value: no left key", soft_left(), "");
+    check_str("on a value: the knob changes it", soft_right(), text(TEXT_UI_CHANGE));
+    check("the arrows move", hint_has(text(TEXT_UI_MOVE)));
+    right(2);
+    uint8_t beep_volume = settings.beep_volume_divider;
+    check("the beep volume in use at once", beep_volume != 2);
+    screen();
+    check_str("after a change: still no OK", soft_left(), "");
+    check("after a change: no Cancel", !hint_has(text(TEXT_UI_CANCEL)));
     go(TEXT_DMR_MIC_GAIN);
     left(3);
-    check("both changed before Cancel", (settings.beep_volume_divider != before.beep_volume_divider) &&
-                                            (settings.mic_gain_dmr != before.mic_gain_dmr));
+    check_int("DMR mic gain in use at once", settings.mic_gain_dmr, 13);
+    int saves = fake_settings_saves;
     tap(UI_KEY_RED);
-    check("Cancel: the settings as before", (settings.beep_volume_divider == before.beep_volume_divider) &&
-                                                (settings.mic_gain_dmr == before.mic_gain_dmr));
-    check("Cancel: back to the screen under", ui_top_screen() == &fake_home);
+    check_int("back: the beep volume kept", settings.beep_volume_divider, beep_volume);
+    check_int("back: the DMR mic gain kept", settings.mic_gain_dmr, 13);
+    check_int("back: saved once", fake_settings_saves, saves + 1);
+    check("back: to the screen under", ui_top_screen() == &fake_home);
 
     open_list(menus_quick_item(9)->target);
     check_str("quick menu 9: the display options", field("title"), text(TEXT_DISPLAY_OPTIONS));
@@ -467,17 +458,19 @@ static void cancel_and_ok(void)
     tap(UI_KEY_LEFT);
     check("caller place off: the extra bit", fake_extra_bits & EXTRA_OPTION_HIDE_CALLER_PLACE);
     hold(UI_KEY_RED);
-    check("Cancel held: home", ui_top_screen() == &fake_home);
-    check_int("Cancel: the extra options put back", fake_extra_bits, extra_before);
+    check("held back: home", ui_top_screen() == &fake_home);
+    check("held back: the extra bit kept", (fake_extra_bits != extra_before) &&
+                                               (fake_extra_bits & EXTRA_OPTION_HIDE_CALLER_PLACE));
 
     open_list(&general_options);
     go(TEXT_KEY_LONG);
     right(5);
-    int saves = fake_settings_saves;
-    tap(UI_KEY_GREEN);
-    check_int("OK: key long kept", settings.keypad_timer_long, 15);
-    check("OK: saved", fake_settings_saves > saves);
-    check("OK: back", ui_top_screen() == &fake_home);
+    saves = fake_settings_saves;
+    tap(UI_KEY_GREEN); // a value: the menu key does nothing
+    check("the menu key on a value: still the list", ui_top_screen() == &list_screen);
+    tap(UI_KEY_RED);
+    check_int("key long kept", settings.keypad_timer_long, 15);
+    check("saved", fake_settings_saves > saves);
 }
 
 static void general_values(void)
@@ -516,15 +509,10 @@ static void general_values(void)
     check_value(TEXT_CHANGE_PIN, text(TEXT_NONE));
     go(TEXT_USER_DMR_ID);
     tap(UI_KEY_GREEN);
-    check("with changes waiting the left key is OK, not the number entry", ui_top_screen() == &fake_home);
-    open_list(&general_options);
-    go(TEXT_USER_DMR_ID);
-    tap(UI_KEY_GREEN);
-    check("own DMR ID: the number entry", ui_top_screen() == &number_entry_screen);
+    check("after changes, own DMR ID: the number entry", ui_top_screen() == &number_entry_screen);
 }
 
-// #438: Sat filter elevation, 0 .. 89 degrees (20 at first), each step saved at once in the extra options; Cancel
-// puts it back with the rest of the block (config_snapshot.c)
+// #438: Sat filter elevation, 0 .. 89 degrees (20 at first), each step saved at once in the extra options
 static void sat_elevation(void)
 {
     fixture();
@@ -543,14 +531,8 @@ static void sat_elevation(void)
     right(100);
     check_str("RIGHT stops at 89 degrees", value(), "89\xC2\xB0");
     check_int("89 kept", fake_sat_elevation, 89);
-    tap(UI_KEY_RED); // Cancel
-    check_int("Cancel: 20 degrees again", fake_sat_elevation, 20);
-
-    open_list(&general_options);
-    go(TEXT_SAT_FILTER_ELEVATION);
-    right(5);
-    tap(UI_KEY_GREEN); // OK
-    check_int("OK: 25 degrees kept", fake_sat_elevation, 25);
+    tap(UI_KEY_RED);
+    check_int("back: 89 degrees kept", fake_sat_elevation, 89);
 }
 
 // #481: SSB TX, a switch in RAM only (off at every start): RIGHT on, LEFT off, in neither the settings nor the extra
@@ -575,31 +557,10 @@ static void ssb_tx(void)
     tap(UI_KEY_LEFT);
     check_int("LEFT again: still off", ssb_tx_enabled, 0);
     tap(UI_KEY_RIGHT);
-    tap(UI_KEY_GREEN); // OK
-    check_int("OK: on kept", ssb_tx_enabled, 1);
+    tap(UI_KEY_RED);
+    check_int("back: on kept", ssb_tx_enabled, 1);
     check("not in the settings", memcmp(&before, &settings, sizeof(before)) == 0);
     check_int("not in the extra options", fake_extra_saves, extra_saves);
-}
-
-// SSB TX through Cancel and OK, as every other row: Cancel puts it back off (radio_tx.c ssb_can_start() reads
-// ssb_tx_enabled, so a PTT on USB / LSB is refused again), OK keeps it on
-static void ssb_tx_cancel(void)
-{
-    fixture();
-    open_list(&radio_options);
-    check_value(TEXT_SSB_TX, text(TEXT_OFF));
-    tap(UI_KEY_RIGHT);
-    check_int("RIGHT: on", ssb_tx_enabled, 1);
-    tap(UI_KEY_RED); // Cancel
-    check_int("Cancel: off again, a PTT refused", ssb_tx_enabled, 0);
-    open_list(&radio_options);
-    check_value(TEXT_SSB_TX, text(TEXT_OFF));
-
-    tap(UI_KEY_RIGHT);
-    tap(UI_KEY_GREEN); // OK
-    check_int("OK: on kept", ssb_tx_enabled, 1);
-    open_list(&radio_options);
-    check_value(TEXT_SSB_TX, text(TEXT_ON));
 }
 
 // Auto power off: 0, 30, 60, 90, 120, 180 min (150 skipped both ways); with RF only when on
@@ -647,8 +608,8 @@ static void gps_modes(void)
     tap(UI_KEY_LEFT);
     check("a value past NMEA: not changed", (settings.gps == 7) && (fake_gps_enables == enables));
     settings.gps = GPS_MODE_OFF;
-    tap(UI_KEY_RED); // Cancel: as at the first change
-    check_int("Cancel: not detected again", settings.gps, GPS_MODE_NOT_DETECTED);
+    tap(UI_KEY_RED);
+    check_int("back: off kept", settings.gps, GPS_MODE_OFF);
 }
 
 static void radio_values(void)
@@ -878,8 +839,8 @@ static void aprs_fields(void)
     check("YSF position: its bit clear", !extra_option(EXTRA_OPTION_YSF_GPS));
     aprs_taps(UI_KEY_RIGHT, false, 1, -1, "YSF position");
     check_value(TEXT_APRS_GATEWAY, "222999");
-    tap(UI_KEY_GREEN); // OK (the left key is OK while changes wait), back
-    check("OK: the YSF position kept on", extra_option(EXTRA_OPTION_YSF_GPS));
+    tap(UI_KEY_RED);
+    check("back: the YSF position kept on", extra_option(EXTRA_OPTION_YSF_GPS));
     open_list(&aprs_options);
     go(TEXT_APRS_SEND_NOW);
     check_str("send now: OK", value(), text(TEXT_UI_OK));
@@ -1041,8 +1002,9 @@ static void display(void)
     check_value(TEXT_THEME, text(TEXT_AUTO));
     tap(UI_KEY_RIGHT);
     check("a theme chosen", fake_theme != THEME_ID_AUTO);
-    tap(UI_KEY_RED); // Cancel: the theme back
-    check("Cancel: auto theme again", fake_theme == THEME_ID_AUTO);
+    int theme = fake_theme;
+    tap(UI_KEY_RED);
+    check("back: the theme kept", (fake_theme == theme) && (theme != THEME_ID_AUTO));
     open_list(menus_quick_item(6)->target);
     check_str("quick menu 6: the options", field("title"), text(TEXT_OPTIONS));
     go(TEXT_LANGUAGE_MENU);
@@ -1101,9 +1063,55 @@ static void ranges(void)
             }
             tap(UI_KEY_DOWN);
         }
-        tap(UI_KEY_GREEN); // OK
-        check("each list left after its OK", ui_top_screen() == &fake_home);
+        tap(UI_KEY_RED);
+        check("each list left with the back key", ui_top_screen() == &fake_home);
     }
+}
+
+// #521: every row numbered from 1, its number before its name
+static void row_numbers(void)
+{
+    char what[64];
+
+    fixture();
+    open_list(&general_options);
+    go(TEXT_KEY_LONG);
+    int at = atoi(field("sel"));
+    screen();
+    snprintf(what, sizeof(what), "%d", at + 1);
+    check_str("the selected row: its number", screen_row_number(text(TEXT_KEY_LONG)), what);
+    tap(UI_KEY_DOWN);
+    screen();
+    snprintf(what, sizeof(what), "%d", at + 2);
+    check_str("the next row: the next number", screen_row_number(row()), what);
+}
+
+// #521: a digit jumps to the row of that number; two digits within 0.5 s are one number while there is such a row,
+// else the last digit starts a new one; 0 alone, or a number past the last row, moves nothing
+static void digit_jump(void)
+{
+    fixture();
+    open_list(&general_options);
+    int count = atoi(field("count"));
+    check("general options: 12 rows or more", count >= 12);
+    tap(digit_key(3));
+    check_str("3: the 3rd row", field("sel"), "2");
+    tap(digit_key(1));
+    tap(digit_key(2));
+    check_str("1 then 2 at once: the 12th row", field("sel"), "11");
+    fake_advance_ms(600);
+    tap(digit_key(1));
+    fake_advance_ms(600);
+    tap(digit_key(2));
+    check_str("1, 0.6 s, then 2: the 2nd row", field("sel"), "1");
+    fake_advance_ms(600);
+    tap(digit_key(0));
+    check_str("0 alone: nothing", field("sel"), "1");
+    fake_advance_ms(600);
+    tap(digit_key(9));
+    tap(digit_key(9));
+    check_str("9 then 9 (no 99th row): the 9th", field("sel"), "8");
+    check("the digits change no value", ui_top_screen() == &list_screen);
 }
 
 // The main menu: * locks the keypad, # switches the PTT lock
@@ -1171,11 +1179,12 @@ const scenario_t options_scenarios[] = {
     {"op_vox", vox},
     {"op_prompt", prompt},
     {"op_tx_tones", tx_tones},
-    {"op_cancel_ok", cancel_and_ok},
+    {"op_saved_on_change", saved_on_change},
+    {"op_row_numbers", row_numbers},
+    {"op_digit_jump", digit_jump},
     {"op_general", general_values},
     {"op_sat_elevation", sat_elevation},
     {"op_ssb_tx", ssb_tx},
-    {"op_ssb_tx_cancel", ssb_tx_cancel},
     {"op_apo", apo},
     {"op_gps", gps_modes},
     {"op_radio", radio_values},

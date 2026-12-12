@@ -1,5 +1,5 @@
 /*
- * The scan lockouts (src/app/lockouts.c) on the PC: the quick menu's off / temp / permanent for the current channel
+ * The scan lockouts (src/app/lockouts.c) on the PC: the editing screen's Lockout tile (off / temp / permanent) for the current channel
  * or VFO frequency, and the main menu's list (one row per lockout, unlock one, unlock all).
  *
  * The production scan lists (src/app/scan.c) run with the custom data store (src/services/custom_data.c) on the
@@ -225,7 +225,7 @@ static int open_list(void)
 
 /* ---- the scenarios ---- */
 
-// The quick menu on a VFO: one kind at a time; the permanent one in the flash
+// The editing screen on a VFO: one kind at a time; the permanent one in the flash
 static void vfo_lockout(void)
 {
     fresh();
@@ -265,7 +265,7 @@ static void vfo_lockout(void)
     check("VFO temp with the list full: still off", lockouts_current() == LOCKOUT_OFF);
 }
 
-// The quick menu on a channel: temp in RAM, permanent its skip flag; the other flags of the byte kept
+// The editing screen on a channel: temp in RAM, permanent its skip flag; the other flags of the byte kept
 static void channel_lockout(void)
 {
     fresh();

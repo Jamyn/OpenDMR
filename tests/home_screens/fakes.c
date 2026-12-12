@@ -30,7 +30,8 @@
 #include "fm_radio.h"
 #include "channel_details.h"
 #include "lock_screen.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
+#include "channel_actions.h"
 #include "quick_keys.h"
 #include "contacts.h"
 #include "dual_watch.h"
@@ -398,6 +399,7 @@ void *entered_arg;
 static void fake_enter_ne(void *arg);
 static void fake_enter_fm(void *arg);
 static void fake_enter_cd(void *arg);
+static void fake_enter_grid(void *arg);
 
 static bool fake_handle(const ui_event_t *ev)
 {
@@ -410,6 +412,7 @@ static bool fake_handle(const ui_event_t *ev)
 const ui_screen_t number_entry_screen = {.enter = fake_enter_ne, .handle = fake_handle};
 const ui_screen_t fm_radio_screen = {.enter = fake_enter_fm, .handle = fake_handle};
 const ui_screen_t channel_details_screen = {.enter = fake_enter_cd, .handle = fake_handle};
+const ui_screen_t channel_grid_screen = {.enter = fake_enter_grid, .handle = fake_handle};
 
 static void fake_enter(const ui_screen_t *screen, void *arg)
 {
@@ -422,6 +425,7 @@ static void fake_enter(const ui_screen_t *screen, void *arg)
 static void fake_enter_ne(void *arg) { fake_enter(&number_entry_screen, arg); }
 static void fake_enter_fm(void *arg) { fake_enter(&fm_radio_screen, arg); }
 static void fake_enter_cd(void *arg) { fake_enter(&channel_details_screen, arg); }
+static void fake_enter_grid(void *arg) { fake_enter(&channel_grid_screen, arg); }
 
 // The main menu: two pages that are not there yet (list.c shows them as such)
 static const ui_item_t menu_items[] = {
@@ -453,13 +457,8 @@ void tx_screen_open(const char *label, const char *title, const codeplug_channel
     tx_opens++;
 }
 
-int quick_menu_channel_opens;
-int quick_menu_vfo_opens;
-bool talkaround;
-
-void quick_menu_open_channel(void) { quick_menu_channel_opens++; }
-void quick_menu_open_vfo(void) { quick_menu_vfo_opens++; }
-bool quick_menu_talkaround(void) { return talkaround; }
+bool talkaround; // the grid's Direct tile (channel_actions.c)
+bool channel_actions_talkaround(void) { return talkaround; }
 
 int contact_list_opens;
 bool contact_list_dtmf;

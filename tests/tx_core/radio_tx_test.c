@@ -201,7 +201,7 @@ void p25_radio_rx_retuned(void) {}
 void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
 void p25_radio_transmit(bool on) { dig_transmit(DIG_P25, on); }
 bool p25_radio_transmitting(void) { return dig_on[DIG_P25] || dig_tail[DIG_P25]; }
-void nxdn_radio_start(void) { ev("nxdn_start"); }
+void nxdn_radio_start(bool nxdn96) { ev(nxdn96 ? "nxdn96_start" : "nxdn_start"); }
 void nxdn_radio_stop(void) { ev("nxdn_stop"); }
 void nxdn_radio_transmit(bool on) { dig_transmit(DIG_NXDN, on); }
 bool nxdn_radio_transmitting(void) { return dig_on[DIG_NXDN] || dig_tail[DIG_NXDN]; }
@@ -1018,6 +1018,14 @@ static void vox_off(void)
     check(!vox_running() && vox_presses == 0, "VOX on a P25 control channel: on (%d) or keyed (%d)", vox_running(),
           vox_presses);
     expect_no_tx("VOX on a P25 control channel");
+    c.mode = CODEPLUG_MODE_NXDN; // NXDN96: received only (#510)
+    c.flag3 = CODEPLUG_FLAG3_NXDN96;
+    tune(&c);
+    vox_samples(40, 4095);
+    check(!vox_running() && vox_presses == 0, "VOX on an NXDN96 channel: on (%d) or keyed (%d)", vox_running(),
+          vox_presses);
+    expect_no_tx("VOX on an NXDN96 channel");
+    c.flag3 = 0;
     radio_set_channel(NULL);
     passes(1);
     vox_samples(40, 4095);

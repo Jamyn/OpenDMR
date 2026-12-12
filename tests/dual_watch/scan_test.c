@@ -5,7 +5,7 @@
  * for good. Expected (the fix 5b0a16e, #204, and Codex review #14 of the test plan): the scan only pauses it; the
  * option stays on and nothing is saved, so a power off during the scan keeps it; when the scan stops, the dual watch
  * comes back with the channel the scan stopped on as the selected path and the other path as it was. Control: the
- * dual watch off before the scan stays off. The quick menu during the scan does what it says.
+ * dual watch off before the scan stays off. The editing screen during the scan does what it says.
  *
  * dual_watch.c is included so its screen's static enter() and handle() are reached through dual_watch_screen. Below
  * it: the UI (push, pop, post, the screen under), the home screen (its channel, whether it scans) and the settings
@@ -287,17 +287,17 @@ static void dual_watch_off_scan_stops(void)
     CHECK(!dual_watch_is_on() && (pushed == NULL), "dual watch off, scan stopped: the dual watch came on");
 }
 
-static void quick_menu_during_scan(void)
+static void grid_during_scan(void)
 {
-    // turned off from the quick menu during the scan: off, and the scan's end does not bring it back
+    // turned off from the editing screen during the scan: off, and the scan's end does not bring it back
     start(true);
     (void)dual_watch_show();
     dual_watch_screen.enter(NULL);
     (void)scan_key();
     dual_watch_set(false);
-    CHECK(!(settings.bitfield_options & BIT_DUAL_WATCH), "quick menu off during the scan: the option still on");
+    CHECK(!(settings.bitfield_options & BIT_DUAL_WATCH), "editing screen off during the scan: the option still on");
     scan_stops_on(5);
-    CHECK(posted_dual_watch == 0 && !dual_watch_is_on(), "quick menu off during the scan: back on after it");
+    CHECK(posted_dual_watch == 0 && !dual_watch_is_on(), "editing screen off during the scan: back on after it");
 
     // turned on again during the scan: on at once (as asked), the scan's end posts nothing more
     start(true);
@@ -305,9 +305,9 @@ static void quick_menu_during_scan(void)
     dual_watch_screen.enter(NULL);
     (void)scan_key();
     dual_watch_set(true);
-    CHECK(dual_watch_is_on(), "quick menu on during the scan: not on");
+    CHECK(dual_watch_is_on(), "editing screen on during the scan: not on");
     scan_stops_on(5);
-    CHECK(posted_dual_watch == 0, "quick menu on during the scan: %d events at its end, expected none",
+    CHECK(posted_dual_watch == 0, "editing screen on during the scan: %d events at its end, expected none",
           posted_dual_watch);
 }
 
@@ -315,7 +315,7 @@ int main(void)
 {
     dual_watch_on_scan_stops();
     dual_watch_off_scan_stops();
-    quick_menu_during_scan();
+    grid_during_scan();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

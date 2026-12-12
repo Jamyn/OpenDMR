@@ -24,6 +24,7 @@ typedef struct {
     int32_t y;
     font_align_t align;
     uint16_t colour; // native, as font_draw_text() was given it (0: a switch)
+    int32_t width;   // its width in its font (0: a switch)
     char text[64];
 } shown_t;
 #define SHOWN_MAX 512
@@ -67,9 +68,11 @@ bool screen_if_asked(void); // draws it only when a screen asked to be drawn aga
 bool screen_has(const char *text);
 const char *screen_value(const char *label); // the value of the list row named label; NULL: no such row
 const char *screen_row_name(int row);        // the name on list row row (0: the top one); NULL: none
+const char *screen_row_number(const char *label); // the number before the list row named label; NULL: none
 const char *screen_title(void);
-const char *soft_left(void); // "" when none
-const char *soft_right(void);
+const char *soft_left(void); // the hint bar's: what the menu key does on its left, "" when none
+const char *soft_right(void); // what the key on its right does (the knob or the back key)
+bool hint_has(const char *text); // a text anywhere in the hint bar (a key's name or what it does)
 void screen_dump(void);      // on failure: what was drawn
 const char *described_field(const char *described, const char *key); // "" when it is not there
 
@@ -142,7 +145,7 @@ void fakes_reset(void);
 
 /* ---- the scenarios of each file ---- */
 extern const scenario_t channel_details_scenarios[];
-extern const scenario_t quick_menu_scenarios[];
+extern const scenario_t channel_grid_scenarios[];
 extern const scenario_t number_entry_scenarios[];
 extern const scenario_t contacts_scenarios[];
 extern const scenario_t options_scenarios[];

@@ -135,7 +135,7 @@ static void receive(uint8_t lich, int flip_symbol)
     frame(NXDN_LICH_FIRST, -1, d);
     modulate(d, NXDN_FRAME_SYMS);
     quiet(800);
-    nxdn_rx_init(&rx, on_frame, NULL);
+    nxdn_rx_init(&rx, on_frame, NULL, false);
     for (int i = 0; i < n_audio; i += 160) {
         nxdn_rx_samples(&rx, &audio[i], (n_audio - i < 160) ? (n_audio - i) : 160);
     }

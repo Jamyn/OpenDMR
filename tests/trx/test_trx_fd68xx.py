@@ -1,5 +1,6 @@
 """The FD68xx transceiver drivers (src/drivers/trx.c, trx_fd68xx.c, trx_fd6818.c, trx_fd6818b.c) over a register file in
-place of the chip's SPI: the AFC (0x73) after each mode switch (#491). The C test is tests/trx/trx_fd68xx_test.c."""
+place of the chip's SPI: the AFC (0x73) after each mode switch (#491), the IF bandwidth (0x43) in each mode, narrow and
+wide (#510: the digital modes' 25 kHz for NXDN96). The C test is tests/trx/trx_fd68xx_test.c."""
 import pytest
 
 from testlib.cc import CProgram
@@ -15,8 +16,14 @@ TRX = CProgram(
 )
 
 AFC = ('fd6818_afc', 'fd6818b_afc')
+BANDWIDTH = ('fd6818_bandwidth', 'fd6818b_bandwidth')
 
 
 @pytest.mark.parametrize('scenario,checks', plain(AFC))
 def test_trx_afc(check_c, scenario, checks):
+    run(check_c, TRX, scenario, checks)
+
+
+@pytest.mark.parametrize('scenario,checks', plain(BANDWIDTH))
+def test_trx_bandwidth(check_c, scenario, checks):
     run(check_c, TRX, scenario, checks)

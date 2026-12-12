@@ -130,9 +130,9 @@ const char *screen_value(const char *label)
         if ((row < 0) || (shown[i].align != FONT_ALIGN_LEFT) || (strcmp(shown[i].text, label) != 0)) {
             continue;
         }
-        // The value is drawn before the name, on the same row
+        // The value is drawn before the name, on the same row, after the row's number (centred in its column)
         for (int j = i - 1; j >= 0; j--) {
-            if (row_of(&shown[j]) == row) {
+            if ((row_of(&shown[j]) == row) && !((shown[j].align == FONT_ALIGN_CENTER) && (shown[j].x < 30))) {
                 return shown[j].text;
             }
         }
@@ -153,6 +153,22 @@ const char *screen_row_name(int row)
     return name;
 }
 
+const char *screen_row_number(const char *label)
+{
+    for (int i = 0; i < shown_count; i++) {
+        int row = row_of(&shown[i]);
+        if ((row < 0) || (shown[i].align != FONT_ALIGN_LEFT) || (strcmp(shown[i].text, label) != 0)) {
+            continue;
+        }
+        for (int j = 0; j < shown_count; j++) { // centred in its column before the name (list_view.c NUMBER_W)
+            if ((row_of(&shown[j]) == row) && (shown[j].align == FONT_ALIGN_CENTER) && (shown[j].x < 30)) {
+                return shown[j].text;
+            }
+        }
+        return NULL;
+    }
+    return NULL;
+}
 const char *screen_title(void)
 {
     for (int i = 0; i < shown_count; i++) {
@@ -163,21 +179,36 @@ const char *screen_title(void)
     return "";
 }
 
-static const char *soft(font_align_t align)
+// The hint bar (bars_draw_hints()): the left key's hint from the left margin (its mark, then what it does), the right
+// one ending at the right margin, the middle one between; a key's name and what it does are both texts
+#define HINT_LEFT_MAX 40               // the left hint's text starts here at most (the 8 px margin, a 16 px mark)
+#define HINT_RIGHT_EDGE (FB_WIDTH - 8) // where the right hint's text ends
+static const char *soft(bool left)
 {
     const char *found = "";
-
     for (int i = 0; i < shown_count; i++) {
-        if ((shown[i].y > WIDGET_BOTTOM_BAR_TOP) && (shown[i].align == align)) {
-            found = shown[i].text; // the last drawn: a notice's keys over the screen's
+        const shown_t *s = &shown[i];
+        int32_t end = s->x + s->width;
+        if ((s->y < WIDGET_HINT_BAR_TOP) || (s->align != FONT_ALIGN_LEFT)) {
+            continue;
+        }
+        if (left ? (s->x < HINT_LEFT_MAX) : ((end >= HINT_RIGHT_EDGE - 1) && (end <= HINT_RIGHT_EDGE + 1))) {
+            found = s->text; // the last drawn: a notice's keys over the screen's
         }
     }
     return found;
 }
-
-const char *soft_left(void) { return soft(FONT_ALIGN_LEFT); }
-const char *soft_right(void) { return soft(FONT_ALIGN_RIGHT); }
-
+const char *soft_left(void) { return soft(true); }
+const char *soft_right(void) { return soft(false); }
+bool hint_has(const char *text)
+{
+    for (int i = 0; i < shown_count; i++) {
+        if ((shown[i].y >= WIDGET_HINT_BAR_TOP) && (strcmp(shown[i].text, text) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
 void screen_dump(void)
 {
     for (int i = 0; i < shown_count; i++) {
@@ -384,7 +415,7 @@ static const scenario_t *const tables[] = {satellite_screen_scenarios};
 static const scenario_t *const tables[] = {cps_screen_scenarios, hotspot_screen_scenarios, rssi_screen_scenarios,
                                            boot_screen_scenarios, zone_list_scenarios};
 #else
-static const scenario_t *const tables[] = {channel_details_scenarios, quick_menu_scenarios, number_entry_scenarios,
+static const scenario_t *const tables[] = {channel_details_scenarios, channel_grid_scenarios, number_entry_scenarios,
                                            contacts_scenarios, options_scenarios, pin_lock_scenarios,
                                            keys_heard_scenarios, sms_scenarios,
                                            qso_panel_scenarios};

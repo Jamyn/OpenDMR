@@ -1,7 +1,7 @@
 // What the settings screens (the Options lists, key settings, PIN and lock screens, the main menu, last heard) call
 // beyond fakes.c: the display, the language, the FM transmit tones' sound and store, the GPS, the clock, the cable,
 // our extra options block (in RAM; fakes.c has its APRS gateway), and the screens the main menu opens (each an empty
-// screen here). The key map, the PINs, last heard and the Cancel copy (config_snapshot.c) are the firmware's own.
+// screen here). The key map, the PINs and last heard are the firmware's own.
 #include "harness.h"
 #include "settings_fakes.h"
 #include "datetime.h"

@@ -130,7 +130,7 @@ void p25_radio_start(void) { ev("p25_start"); }
 void p25_radio_stop(void) { ev("p25_stop"); }
 void p25_radio_rx_retuned(void) { ev("p25_retuned"); }
 void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
-void nxdn_radio_start(void) { ev("nxdn_start"); }
+void nxdn_radio_start(bool nxdn96) { ev(nxdn96 ? "nxdn96_start" : "nxdn_start"); }
 void nxdn_radio_stop(void) { ev("nxdn_stop"); }
 void m17_radio_start(void) { ev("m17_start"); }
 void m17_radio_stop(void) { ev("m17_stop"); }
@@ -530,7 +530,7 @@ static void tones(void)
     passes(1);
     expect_squelch("then the sixth", true, false);
 
-    // the analog filter "none" (quick menu): the tone isn't asked for
+    // the analog filter "none" (the editing screen): the tone isn't asked for
     settings.analog_filter_level = 0;
     passes(1);
     expect_squelch("filter none without the tone", true, true);
@@ -1838,6 +1838,76 @@ static void squelch_settle_reads(void)
     expect_squelch("two settled readings under the level after a change", true, true);
 }
 
+// #510 NXDN96: its receiver started at 4800 symbols/s and the FD6818 on the 25 kHz IF bandwidth (wide), NXDN48 narrow
+// whatever its bandwidth flag; a rate change on the same frequency sets the receiver up again at the new rate
+static void nxdn96_rx(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_NXDN, 43000000);
+    c.flag4 = FLAG4_WIDE; // the bandwidth row does not choose NXDN's rate
+    tune(&c);
+    check(has("nxdn_start") && !has("nxdn96_start"), "NXDN48: its receiver not started at 2400 symbols/s");
+    check(has("trx_set_frequency(43000000,0)") && has("trx_receive(0)") && !has("trx_receive(1)"),
+          "NXDN48 not on the 12.5 kHz (DMR) bandwidth");
+
+    c.flag3 = CODEPLUG_FLAG3_NXDN96;
+    tune(&c);
+    ORDER("NXDN48 to NXDN96", "nxdn_stop", "trx_set_dmr", "trx_set_frequency(43000000,1)", "nxdn96_start");
+    check(has("trx_receive(1)") && !has("trx_receive(0)"), "NXDN96 not on the 25 kHz bandwidth");
+    check(count_prefix("nxdn") == 2, "NXDN48 to NXDN96: %d NXDN starts and stops, expected 2", count_prefix("nxdn"));
+
+    c.flag3 = 0;
+    c.flag4 = 0;
+    tune(&c);
+    ORDER("NXDN96 to NXDN48", "nxdn_stop", "trx_set_frequency(43000000,0)", "nxdn_start");
+
+    // flag3's NXDN96 bit on another digital mode: nothing of NXDN96's
+    chan(&c, CODEPLUG_MODE_DMR, 43100000);
+    c.flag3 = CODEPLUG_FLAG3_NXDN96;
+    tune(&c);
+    check(has("trx_set_frequency(43100000,0)") && !has("nxdn96_start"), "DMR with flag3 0x02 taken as NXDN96");
+}
+
+// #517: while scanning one settled reading under the level opens the squelch (a 30 ms scan step has time for one
+// reading after the settle, #515); closing still takes two, and off the scan opening takes two again
+static void squelch_scan_one_read(void)
+{
+    codeplug_channel_t a, b;
+    const uint8_t level = 43; // squelch 10 (squelch_curve)
+
+    boot();
+    chan(&a, CODEPLUG_MODE_FM, 14652000);
+    a.sql = 10;
+    air_noise = 255;
+    tune(&a);
+    passes(2);
+    radio_set_scanning(true);
+    chan(&b, CODEPLUG_MODE_FM, 14700000);
+    b.sql = 10;
+    tune(&b);
+    passes(2);
+    check(!radio_has_carrier(), "scanning: open on the noise");
+    air_noise = (uint8_t)(level - 1);
+    passes(1);
+    check(radio_has_carrier(), "scanning: one settled reading under the level, closed");
+    air_noise = (uint8_t)(level + 3 + 1); // over the hysteresis, not the fast close
+    passes(1);
+    check(radio_has_carrier(), "scanning: closed after one reading over the level");
+    passes(1);
+    check(!radio_has_carrier(), "scanning: open after two readings over the level");
+
+    radio_set_scanning(false);
+    air_noise = 255;
+    passes(2);
+    air_noise = (uint8_t)(level - 1);
+    passes(1);
+    check(!radio_has_carrier(), "off the scan: open after one reading under the level");
+    passes(1);
+    check(radio_has_carrier(), "off the scan: closed after two readings under the level");
+}
+
 /* #475: the APRS receiver's carrier gate. The audio switch high (the FM audio straight from the FD6818) until a signal
    is under aprs_gate_level, then low while a packet's flags are looked for: a packet keeps it low, a voice or a quiet
    carrier puts it back high. The switch moves only with the speaker's amplifier off. #507: a signal is two settled
@@ -2283,6 +2353,8 @@ int main(int argc, char **argv)
         {"beacon_eco", beacon_eco}, {"queued_channel", queued_channel},
         {"data", data},
         {"squelch_curve", squelch_curve}, {"squelch_settle_reads", squelch_settle_reads},
+        {"squelch_scan_one_read", squelch_scan_one_read},
+        {"nxdn96_rx", nxdn96_rx},
         {"aprs_gate_packet", aprs_gate_packet}, {"aprs_gate_voice", aprs_gate_voice},
         {"aprs_gate_quiet", aprs_gate_quiet}, {"aprs_gate_amp", aprs_gate_amp},
         {"aprs_gate_amp_wake", aprs_gate_amp_wake},

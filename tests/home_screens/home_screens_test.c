@@ -3,6 +3,7 @@
 // settings and the codeplug, read from a CPS image in the simulated flash. The keys come as the key driver posts them;
 // what is checked is what the radio is tuned to, what the LCD shows, the beeps and what is written.
 // Expected behaviour: docs/manual.en.md (1 Keys, 3 Channel mode, 4 VFO mode). Usage: home_screens <scenario>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,10 +22,12 @@
 #include "number_entry.h"
 #include "fm_radio.h"
 #include "channel_details.h"
+#include "channel_grid.h"
 #include "last_heard.h"
 #include "sound.h"
 #include "fonts.h"
 #include "menus.h"
+#include "widgets.h"
 
 extern volatile int channel_screen_zone; // channel_screen.c: what is shown, for dm32dbg.py
 extern volatile int channel_screen_channel;
@@ -388,7 +391,7 @@ static void channel_number(void)
     tap(UI_KEY_GREEN);
     CHECK("the menu key goes to channel 3 of the zone", tuned_to(3) && shown_find("Air AM"));
     CHECK("3/5 is shown", shown_contains("3/5"));
-    CHECK("not the channel's menu", quick_menu_channel_opens == 0);
+    CHECK("not the main menu", on("channel"));
 
     type("9");
     CHECK("9 is not in a zone of 5: error beep", last_sound == SOUND_ERROR);
@@ -398,7 +401,8 @@ static void channel_number(void)
     type("0");
     CHECK("0 is no channel: error beep", last_sound == SOUND_ERROR && channel_screen_typed() == 0);
     tap(UI_KEY_GREEN);
-    CHECK("the menu key without a number: the channel's menu", quick_menu_channel_opens == 1 && tuned_to(3));
+    CHECK("the menu key without a number: the main menu", on("list") && tuned_to(3));
+    tap(UI_KEY_RED);
 
     type("5");
     CHECK("5 is typed", channel_screen_typed() == 5);
@@ -406,8 +410,8 @@ static void channel_number(void)
     CHECK("the back key cancels the number", channel_screen_typed() == 0 && !shown_contains("->"));
     CHECK("and stays on channel 3 of the channel screen", on("channel") && tuned_to(3));
     tap(UI_KEY_GREEN);
-    CHECK("the menu key after the cancel: the channel's menu, not channel 5", quick_menu_channel_opens == 2 &&
-                                                                                    tuned_to(3));
+    CHECK("the menu key after the cancel: the main menu, not channel 5", on("list") && tuned_to(3));
+    tap(UI_KEY_RED);
     type("5");
     tap_with(UI_KEY_1, UI_MODIFIER_SK2);
     CHECK("SK2 + a digit is not part of the number", channel_screen_typed() == 5);
@@ -616,16 +620,14 @@ static void channel_vfo_toggle(void)
                                               !vfo_screen_is_home());
 }
 
-// Manual 1 and 3: the menu key opens the channel's menu, held the main menu; SK2 + menu key the channel details
+// Manual 1 and 3 (#521): the menu key opens the main menu, held the channel grid; SK2 + menu key the channel details
 static void channel_menus(void)
 {
     char row[80];
 
     start_channel();
     tap(UI_KEY_GREEN);
-    CHECK("menu key: the channel's quick menu", quick_menu_channel_opens == 1);
-    hold(UI_KEY_GREEN);
-    CHECK("menu key held: the main menu", on("list") && shown_find("Menu") && shown_find("Zone"));
+    CHECK("menu key: the main menu", on("list") && shown_find("Menu") && shown_find("Zone"));
     CHECK("the radio stays on the channel under the menu", tuned_to(1));
     CHECK("the list's position", shown_contains("1/2"));
     tap(UI_KEY_DOWN);
@@ -643,7 +645,7 @@ static void channel_menus(void)
     CHECK("back: the menu", on("list"));
     tap(UI_KEY_RED);
     CHECK("back key: home again", on("channel") && shown_find("Repeater A"));
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_GREEN);
     hold(UI_KEY_RED);
     CHECK("back key held on a page: home", on("channel"));
@@ -678,7 +680,7 @@ static void channel_notice(void)
     ui_unit_run();
     CHECK("its own text and the action on the left soft key", shown_contains("VA3XYZ") && shown_find("RSSI"));
     tap(UI_KEY_GREEN);
-    CHECK("the left key: its action, not the channel's menu", notice_actions == 1 && quick_menu_channel_opens == 0);
+    CHECK("the left key: its action, not the main menu", notice_actions == 1 && on("channel"));
     (void)ui_notify(TEXT_ZONE, TEXT_COUNT, UI_NOTICE_OK, 2000);
     knob(1);
     CHECK("the knob only closes it", tuned_to(2) && !shown_find("Zone"));
@@ -879,7 +881,7 @@ static void channel_recent(void)
     CHECK("the name still", shown_find("Repeater A") != NULL);
 }
 
-// Dist sort (channel quick menu): the zone's channels by distance from the settings' location, those without one
+// Dist sort (the channel grid): the zone's channels by distance from the settings' location, those without one
 // after them in their order. Channel 4 at 45.5 N 75 W, channel 2 at 46 N 75 W; the settings at 45 N 75 W.
 static void put_location(int number, int lat_degrees, int lat_ten_thousandths, int lon_degrees)
 {
@@ -905,7 +907,7 @@ static void start_sorted(void)
     put_location(2, 46, 0, 75);
     settings.location_lat = (45UL << 23);
     settings.location_lon = 0x80000000UL | (75UL << 23);
-    settings.bitfield_options |= (1UL << 20); // BIT_SORT_CHANNEL_DISTANCE, set by the quick menu
+    settings.bitfield_options |= (1UL << 20); // BIT_SORT_CHANNEL_DISTANCE, set by the grid
     tap(UI_KEY_RED);
     tap(UI_KEY_RED); // back on the channel screen: the zone read again, sorted
 }
@@ -1110,18 +1112,18 @@ static void channel_keep_over_menus(void)
     tap(UI_KEY_RIGHT);
     tap(UI_KEY_STAR);
     tap_with(UI_KEY_RIGHT, UI_MODIFIER_SK2);
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     CHECK("the main menu over it", on("list"));
     CHECK("the radio keeps the changes under the menu", radio_channel.sql == 12 && radio_channel.libre_dmr_power == 6);
     tap(UI_KEY_RED);
     CHECK("back: squelch, bandwidth and power as changed", shown_find("55%") && shown_find("12.5K") &&
                                                              shown_find("4W") && radio_channel.sql == 12);
     channel_screen_forget_power(); // Power To All
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     CHECK("the power forgotten, the squelch kept", shown_find("3W") && shown_find("55%"));
     tap_with(UI_KEY_STAR, UI_MODIFIER_SK1);
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     CHECK("the mode kept over the menu", radio_channel.mode == CODEPLUG_MODE_AM && shown_find("AM"));
     CHECK("the channel details get the codeplug's channel", channel_screen_edit() &&
@@ -1136,7 +1138,7 @@ static void channel_keep_over_menus(void)
     tap(UI_KEY_HASH);
     advance(500);
     dgid_set(5);
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     CHECK("the DG-ID kept over the menu", shown_find("DG-ID 5") && ysf_dgid_set == 5);
     tap(UI_KEY_DOWN); // M17 Ch
@@ -1212,7 +1214,7 @@ static void channel_select_zone_last(void)
                                                            (settings.current_zone == 2));
 }
 
-// The calls the other screens make (zone list, quick menu, dual watch, lockouts)
+// The calls the other screens make (zone list, the grid, dual watch, lockouts)
 static void channel_api(void)
 {
     codeplug_channel_t c;
@@ -1246,7 +1248,7 @@ static void channel_api(void)
     CHECK("Local, 2/5", tuned_to(2) && shown_contains("Local  2/5"));
     CHECK("channel 6 is added to Local", codeplug_add_channel_to_zone(0, 6));
     channel_screen_zone_changed();
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     CHECK("back from the menu: Local read again, 6 channels", shown_contains("Local  2/6"));
     tap(UI_KEY_DOWN);
@@ -1259,7 +1261,7 @@ static void channel_api(void)
     c.rx_freq = c.tx_freq = 14600000;
     c.rx_tone = c.tx_tone = CODEPLUG_CSS_NONE;
     CHECK("a channel written", codeplug_write_new_channel(&c) == 11);
-    hold(UI_KEY_GREEN);
+    tap(UI_KEY_GREEN);
     tap(UI_KEY_RED);
     CHECK("back from the menu: the same channel, 11 in All channels", shown_contains("/11"));
     channel_screen_edit()->sql = 3;
@@ -1550,7 +1552,7 @@ static void vfo_type(void)
     tap(UI_KEY_GREEN);
     CHECK("the menu key sets it: 435.00000", radio_channel.rx_freq == 43500000 && last_sound == SOUND_ACK);
     CHECK("the TX frequency set on its own", radio_channel.tx_freq == 14550000);
-    CHECK("not the VFO's menu", quick_menu_vfo_opens == 0 && !vfo_screen_typing());
+    CHECK("not the main menu", on("vfo") && !vfo_screen_typing());
     type("43312500");
     CHECK("the 8th digit sets it", radio_channel.rx_freq == 43312500 && !vfo_screen_typing() &&
                                        last_sound == SOUND_ACK);
@@ -1851,24 +1853,24 @@ static void vfo_swap(void)
     CHECK("the radio never swapped", radio_channel.rx_freq == 14550000 && radio_channel.tx_freq == 14460000);
 }
 
+// #521: the menu key opens the main menu, held the VFO's grid; SK2 + menu key the VFO's details
 static void vfo_menus(void)
 {
     start_vfo();
     tap(UI_KEY_GREEN);
-    CHECK("menu key: the VFO's quick menu", quick_menu_vfo_opens == 1);
-    hold(UI_KEY_GREEN);
-    CHECK("held: the main menu", on("list") && shown_find("Menu"));
+    CHECK("menu key: the main menu", on("list") && shown_find("Menu"));
     CHECK("the radio on the VFO under it", radio_channel.rx_freq == 14550000);
     tap(UI_KEY_RED);
     CHECK("back: the VFO", on("vfo"));
     tap_with(UI_KEY_GREEN, UI_MODIFIER_SK2);
     CHECK("SK2 + menu key: the VFO's details", entered_screen == &channel_details_screen);
     tap(UI_KEY_RED);
-    CHECK("back: the VFO", on("vfo") && quick_menu_vfo_opens == 1);
+    CHECK("back: the VFO", on("vfo"));
+    entered_screen = NULL;
     post(UI_EVENT_KEY_RELEASE, UI_KEY_GREEN, 0, false);
     post(UI_EVENT_KEY_RELEASE, UI_KEY_RED, 0, false);
     ui_unit_run();
-    CHECK("a release without its press here does nothing", on("vfo") && quick_menu_vfo_opens == 1);
+    CHECK("a release without its press here does nothing", on("vfo") && !entered_screen);
     post(UI_EVENT_KEY_PRESS, UI_KEY_PTT, 0, false);
     ui_unit_run();
     CHECK("PTT: transmit on VFO A", tx_opens == 1 && strcmp(tx_label, "VFO") == 0 &&
@@ -1994,7 +1996,7 @@ static void vfo_scan(void)
     CHECK("the card gone: the TX frequency again", !shown_find(text(TEXT_SCAN_SCANNING)) &&
                                                      shown_find(text(TEXT_UI_TX)));
 
-    // The limits of the quick menu: round from the high one to the low one
+    // The limits of the grid (Scan lo / hi): round from the high one to the low one
     settings.vfo_scan_low[0] = 14500000;
     settings.vfo_scan_high[0] = 14502500;
     type("14600000");
@@ -2065,7 +2067,7 @@ static void vfo_scan_stop_again(void)
     stop_mode_again(true);
 }
 
-// The quick menu's tone scan: the RX tone steps through the tones of the type until one opens the squelch, which
+// The grid's tone scan: the RX tone steps through the tones of the type until one opens the squelch, which
 // becomes the TX tone too; a key stops it on its tone
 static void vfo_tone_scan(void)
 {
@@ -2140,7 +2142,7 @@ static void vfo_api(void)
 
 
 /* The zone list (src/app/zone_list.c): main menu -> Zone (manual "Zone": "Choose the zone; All Channels is every
-   channel of the codeplug"), the same as SK2 + UP / DOWN (manual 3, "Change zone"); and Quick Menu -> Add to zone
+   channel of the codeplug"), the same as SK2 + UP / DOWN (manual 3, "Change zone"); and the grid's Add zone
    (manual "Zone": pick the zone, the channel appended at its end; not All Channels) */
 
 // As the main menu's Zone item opens it
@@ -2191,7 +2193,7 @@ static void zone_list_pick(void)
     tap(UI_KEY_GREEN);
     CHECK("Local picked: the channel screen", on("channel"));
     CHECK("Local, on the channel it was left on", tuned_to(2) && shown_contains("Local  2/5"));
-    CHECK("the left key's release: not the channel's menu", quick_menu_channel_opens == 0);
+    CHECK("the left key's release: not the main menu", !on("list"));
     CHECK("the zone saved", fw_writes > writes);
     settings.current_zone = 1;
     CHECK("the zone in the settings stored", settings_load() && settings.current_zone == 0);
@@ -2224,7 +2226,7 @@ static void zone_list_talk_group(void)
     CHECK("its own contact again, TG 3100", dmr_tx_id == 3100 && shown_find("Local 3100"));
 }
 
-// Quick Menu -> Add to zone: the zones only; the channel at the zone's end, a confirmation; home
+// The grid's Add zone (channel_actions.c): the zones only; the channel at the zone's end, a confirmation; home
 static void zone_list_add(void)
 {
     codeplug_zone_t zone;
@@ -2470,6 +2472,109 @@ static void vfo_ssb_rx_only(void)
     ssb_tx_enabled = 0;
 }
 
+/* #521: the menu key; the grid's talkaround (channel_actions_talkaround()); #510: NXDN96, received only */
+
+// A click: the main menu alone; held: the channel grid alone, also after its release; SK2 + click: the details
+static void menu_key(const char *home)
+{
+    uint32_t rx = radio_channel.rx_freq;
+
+    entered_screen = NULL;
+    tap(UI_KEY_GREEN);
+    CHECK("click: the main menu", on("list") && shown_find("Menu") && !entered_screen);
+    CHECK("click: the radio stays under it", radio_channel.rx_freq == rx);
+    tap(UI_KEY_RED);
+    CHECK("click, back: home", on(home));
+    hold(UI_KEY_GREEN);
+    CHECK("held: the grid, not the main menu", entered_screen == &channel_grid_screen && on("other"));
+    CHECK("held: the radio stays under it", radio_channel.rx_freq == rx);
+    tap(UI_KEY_RED);
+    CHECK("held, back: home", on(home));
+    entered_screen = NULL;
+    tap_with(UI_KEY_GREEN, UI_MODIFIER_SK2);
+    CHECK("SK2 + click: the details, not the main menu", entered_screen == &channel_details_screen && on("other"));
+    tap(UI_KEY_RED);
+    CHECK("SK2 + click, back: home", on(home) && radio_channel.rx_freq == rx);
+}
+
+static void channel_menu_key(void)
+{
+    start_channel();
+    menu_key("channel");
+}
+
+static void vfo_menu_key(void)
+{
+    start_vfo();
+    menu_key("vfo");
+}
+
+// Talkaround: TX on the repeater's output, direct (FORCE_DMO); reverse repeater over it; the codeplug's channel kept
+static void channel_talkaround(void)
+{
+    codeplug_channel_t c;
+
+    start_channel(); // Repeater A: 439.125 / 434.125
+    CHECK("off: the channel's TX", radio_channel.tx_freq == 43412500 && !(radio_channel.libre_dmr_flag1 & 0x04));
+    talkaround = true;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("on: TX on the RX frequency, direct", radio_channel.rx_freq == 43912500 &&
+                                                   radio_channel.tx_freq == 43912500 &&
+                                                   (radio_channel.libre_dmr_flag1 & 0x04));
+    hold(UI_KEY_HASH);
+    CHECK("reversed over it: RX and TX swapped", radio_channel.rx_freq == 43412500 &&
+                                                    radio_channel.tx_freq == 43912500);
+    hold(UI_KEY_HASH);
+    CHECK("not reversed: talkaround again", radio_channel.rx_freq == 43912500 && radio_channel.tx_freq == 43912500);
+    talkaround = false;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("off again: the channel's TX, not direct", radio_channel.tx_freq == 43412500 &&
+                                                       !(radio_channel.libre_dmr_flag1 & 0x04));
+    CHECK("the codeplug's channel kept", codeplug_get_channel(1, &c) && c.tx_freq == 43412500);
+}
+
+// Channel 7 an NXDN96 copy of channel 6 (NXDN48)
+static void nxdn96_codeplug(void)
+{
+    raw_channel_t nxdn = channels[5];
+    uint8_t flag3 = CODEPLUG_FLAG3_NXDN96;
+
+    nxdn.name = "NXDN96 Ch";
+    put_channel(7, &nxdn);
+    fw_put(ADDR_CHANNELS + (6 * 56) + (uint32_t)offsetof(codeplug_channel_t, flag3), &flag3, 1);
+}
+
+static void channel_nxdn96(void)
+{
+    codeplug_change = nxdn96_codeplug;
+    start_channel();
+    tap_with(UI_KEY_UP, UI_MODIFIER_SK2); // Digital: NXDN Ch
+    CHECK("NXDN48: 6.25K", tuned_to(6) && shown_find("NXDN") && shown_find("6.25K") && !shown_find("12.5K"));
+    const char *power = bars_power_label(settings.tx_power_level); // no power of its own: the settings'
+    CHECK("NXDN48: its power, a TX frequency", shown_find(power) && !shown_find(text(TEXT_RX_ONLY)) &&
+                                                   !shown_find("--"));
+    tap(UI_KEY_UP);
+    CHECK("NXDN96: 12.5K", tuned_to(7) && shown_find("NXDN96 Ch") && shown_find("12.5K") && !shown_find("6.25K"));
+    CHECK("NXDN96: the radio told", codeplug_channel_nxdn96(&radio_channel));
+    CHECK("NXDN96: Rx Only, not its power, no TX frequency", shown_find(text(TEXT_RX_ONLY)) && !shown_find(power) &&
+                                                                 shown_find("--"));
+}
+
+static void vfo_nxdn96(void)
+{
+    start_vfo();
+    for (int i = 0; i < 6; i++) {
+        tap_with(UI_KEY_STAR, UI_MODIFIER_SK1); // FM, AM, USB, LSB, DMR, P25, NXDN
+    }
+    CHECK("NXDN48 VFO: 6.25K, its power", radio_channel.mode == CODEPLUG_MODE_NXDN && shown_find("6.25K") &&
+                                               !shown_find("12.5K") && shown_find("3W"));
+    vfo_screen_vfo(0)->flag3 |= CODEPLUG_FLAG3_NXDN96;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("NXDN96 VFO: 12.5K", codeplug_channel_nxdn96(&radio_channel) && shown_find("12.5K") &&
+                                   !shown_find("6.25K"));
+    CHECK("NXDN96 VFO: Rx Only, not its power", shown_find(text(TEXT_RX_ONLY)) && !shown_find("3W"));
+}
+
 typedef struct {
     const char *name;
     void (*run)(void);
@@ -2533,6 +2638,11 @@ static const scenario_t scenarios[] = {
     {"top_bar", top_bar},
     {"channel_squelch_range", channel_squelch_range},
     {"vfo_ssb_rx_only", vfo_ssb_rx_only},
+    {"channel_menu_key", channel_menu_key},
+    {"vfo_menu_key", vfo_menu_key},
+    {"channel_talkaround", channel_talkaround},
+    {"channel_nxdn96", channel_nxdn96},
+    {"vfo_nxdn96", vfo_nxdn96},
 };
 
 int main(int argc, char **argv)

@@ -32,6 +32,7 @@ static bool drawn_this_frame(int32_t x, int32_t y, const char *text)
 }
 
 static uint16_t colour_next; // font_draw_text()'s colour for shown_add()
+static int32_t width_next;
 
 void shown_add(int32_t x, int32_t y, const char *text, font_align_t align)
 {
@@ -42,14 +43,17 @@ void shown_add(int32_t x, int32_t y, const char *text, font_align_t align)
         s->y = y;
         s->align = align;
         s->colour = colour_next;
+        s->width = width_next;
         snprintf(s->text, sizeof(s->text), "%s", text);
     }
     colour_next = 0;
+    width_next = 0;
 }
 
 int32_t font_draw_text(int32_t x, int32_t y, const char *text, const font_t *font, font_align_t align, uint16_t colour)
 {
     colour_next = colour;
+    width_next = font_text_width(font, text);
     shown_add(x, y, text, align);
     return real_font_draw_text(x, y, text, font, align, colour);
 }

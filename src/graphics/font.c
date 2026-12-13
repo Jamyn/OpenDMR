@@ -29,6 +29,7 @@
 #include <stddef.h>
 #include "font.h"
 #include "font_cjk.h"
+#include "fonts.h"
 #include "framebuffer.h"
 #include "hw.h"
 
@@ -163,7 +164,7 @@ int32_t RAM_CODE font_draw_char(int32_t x, int32_t y, uint32_t code, const font_
 {
     const font_glyph_t *glyph = get_glyph(font, code);
 
-    fb_set_solid_levels(font->line_height < SOLID_BELOW_LINE_HEIGHT);
+    fb_set_solid_levels((font->line_height < SOLID_BELOW_LINE_HEIGHT) && (font != &font_atkinson15));
 
     if (glyph == NULL) {
         font_cjk_glyph_t ext;

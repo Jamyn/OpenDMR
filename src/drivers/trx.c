@@ -179,18 +179,35 @@ void trx_set_dmr(void)
 
 /* Frequency, receive, transmit */
 
+// The frequency correction (freq_cal.c): ppb x 2^32 / 10^9, so each word takes one multiplication (the DMR bursts
+// set theirs from an interrupt)
+static volatile int32_t correction_q32;
+
+void trx_set_correction(int32_t ppb)
+{
+    correction_q32 = (int32_t)(((int64_t)ppb * 4294967296LL) / 1000000000LL);
+}
+
+// The word for a frequency (10 Hz units) with the correction, rounded
+static uint32_t corrected(uint32_t frequency)
+{
+    int64_t delta = (((int64_t)frequency * correction_q32) + (1LL << 31)) >> 32;
+
+    return (uint32_t)((int64_t)frequency + delta);
+}
+
 void trx_set_frequency(uint32_t frequency, bool wide)
 {
     drv->idle();
     drv->set_band(frequency);
-    drv->set_frequency(frequency);
+    drv->set_frequency(corrected(frequency));
     drv->set_bandwidth(bandwidth(wide));
     drv->rx_on();
 }
 
 void trx_tune(uint32_t frequency)
 {
-    drv->tune(frequency);
+    drv->tune(corrected(frequency));
 }
 
 void trx_receive(bool wide)
@@ -233,12 +250,12 @@ void trx_transmit(bool wide)
 
 void trx_dmr_burst_tx(uint32_t frequency)
 {
-    drv->dmr_burst_tx(frequency);
+    drv->dmr_burst_tx(corrected(frequency));
 }
 
 void trx_dmr_burst_rx(uint32_t frequency)
 {
-    drv->dmr_burst_rx(frequency);
+    drv->dmr_burst_rx(corrected(frequency));
 }
 
 void trx_dmr_af(bool on)

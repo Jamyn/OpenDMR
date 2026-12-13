@@ -32,7 +32,7 @@ The DM-32UV has no orange key.
 
 | Key | Action |
 |---|---|
-| Left key | Menu / OK (open, confirm, select); on the main screens **short press = the menu of that screen (quick menu), long press = main menu**; never changes a value |
+| Left key | Menu / OK (open, confirm, select); on the main screens **short press = main menu, long press = the editing screen of the channel or VFO**; never changes a value |
 | Right key | Back / Home (up one level, delete a digit; home on the main screen) |
 | Up / down, knob | Channel, move in lists; frequency in the VFO |
 | SK1 alone | FM broadcast radio |
@@ -207,7 +207,7 @@ segments.
 ![Dual watch](manual/en/dual-watch.png)
 
 - Two paths, each **any channel or VFO**, both may be the same; **no main/sub, no A/B naming**;
-- Switched on and paths added from the quick menu; kept over power off;
+- Switched on with the Dual watch tile of the editing screen; kept over power off;
 - Two panels, each: name (channel or VFO), mode and power, receive and transmit frequency (small grey `RX` / `TX`,
   both frequencies in the normal colour);
 - The transmit path has a `PTT` chip (accent) top right, no background tint;
@@ -229,18 +229,24 @@ segments.
 - When name and value don't fit: the value a size smaller (17 px, same baseline), then the name too, and only then
   the name cut; the key combinations of Key settings are always a size smaller (`small_value`), the same on the
   whole page;
-- Bottom bar left key: `Select` on rows that open a submenu or screen, no label on a value row; `Save` in the
-  channel details, `OK` in the quick menus; right key `Back`.
+- Bottom bar left key: `Select` on rows that open a submenu or screen, no label on a value row; the knob mark with `Change` on a
+  value row; right key `Back`.
 
 Same style: zones, contacts, contact lists, DTMF contacts, radio / display / sound / APRS options, channel details,
 edit contact (see the [user manual](manual.en.md)). Language and theme are rows of Options and Display options,
 chosen with left/right.
 
-### 5.7 Quick menus (short press on the menu key on a main screen)
+### 5.7 Editing screen (the menu key held on a main screen)
 
-![Channel quick menu](manual/en/channel-menu.png) ![VFO quick menu](manual/en/vfo-menu.png)
+The home screen in edit mode: status bar, name + mode + an `Edit` tag; RX and TX each a full-width card; then tiles,
+3 a row, all the same size, each framed; ▲▼ marks under the grid when there is more. Every change applies at once.
 
-Dual watch, add to dual watch, channel ↔ VFO, filters, DMR filter; in the VFO also frequency bind and Rx/Tx swap and copy.
+- Frequency cards: the knob on RX steps by the channel step and TX follows; on TX it steps the repeater shifts;
+  digits or the menu key type a frequency;
+- Tiles: the channel's settings (power, mode, squelch ...), then filters, dual watch, scan lockout ..., then the
+  actions marked `›` (channel ↔ VFO, add to zone, channel details ...): the menu key runs them, overwriting ones ask
+  to confirm;
+- Hint bar: `≡ Edit`, arrows `Move`, knob `Change`.
 
 ### 5.8 Other screens
 
@@ -301,8 +307,7 @@ py tools/debug/fkey.py down green     # key events into the UI queue, to step th
 
 ## 7. Problems seen in the screenshots (to fix)
 
-- **English quick menus**: "Add to dual watch" and "Replace VFO B" overlap (not in Chinese);
-- **English left in the Chinese interface**: `Tx <--> Rx`, `Rx --> Tx`, `Tx --> Rx` in the quick menu, the VFO's
+- **English left in the Chinese interface**: `Tx <--> Rx`, `Rx --> Tx`, `Tx --> Rx` on the VFO's editing tiles, the VFO's
   `RX`/`TX` chips;
 - **S meter in DMR receive**: reads S7 while no or only 4 segments are lit (maybe a redraw during the capture;
   to check on the radio);

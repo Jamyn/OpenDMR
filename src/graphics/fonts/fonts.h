@@ -37,6 +37,7 @@
 extern const font_t font_roboto12;
 extern const font_t font_roboto12_bold;
 extern const font_t font_roboto14;
+extern const font_t font_atkinson15; // the grid's tiles (Latin): anti-aliased
 extern const font_t font_roboto22;
 extern const font_t font_roboto44_bold;
 

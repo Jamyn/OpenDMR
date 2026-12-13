@@ -30,10 +30,48 @@
 #define DM32_CHANNEL_DETAILS_H
 
 #include "ui.h"
+#include "widgets.h"
 
-// The channel details (menuChannelDetails.c): edits a copy of the channel (or VFO) of the home screen, the left key
-// writes it to the codeplug. Pushed with ui_push(&channel_details_screen, NULL).
+#include <stddef.h>
+#include <stdint.h>
+
+// The channel details (menuChannelDetails.c): every item of the channel (or VFO) of the home screen, changed in
+// place, written to the codeplug when the screen is left. Pushed with ui_push(&channel_details_screen, arg): arg NULL
+// on its first item, else 1 + an item of channel_details_grid_items() on it.
 extern const ui_screen_t channel_details_screen;
+
+// The same editing for the channel grid (channel_grid.c), on the home screen's channel or VFO:
+void channel_details_open(void);  // its enter(): from now on the changes are kept
+void channel_details_close(void); // its leave(): written to the codeplug (a VFO saved) when it changed
+// The grid's items for the channel's mode, in their order, then channel_actions.c's (its items: those functions
+// below take them too); returns how many (at most max)
+int channel_details_grid_items(uint8_t *items, int max);
+// An item's label and value as the details show them
+void channel_details_format(int item, char *label, size_t label_size, char *value, size_t value_size);
+void channel_details_change(int item, int direction); // LEFT (-1) / RIGHT (+1), the knob
+// The value the item would show after steps changes (+ / -), nothing changed (the value editor's list of values)
+void channel_details_preview(int item, int steps, char *value, size_t value_size);
+// The channel as it is now kept aside, and put back (the value editor's undo)
+void channel_details_mark(void);
+void channel_details_back_to_mark(void);
+bool channel_details_is_bool(int item);                 // a switch
+// The channel's name (a VFO's: VFO A / B), its receive frequency and its mode
+void channel_details_heading(char *title, size_t title_size, char *frequency, size_t frequency_size, char *mode,
+                             size_t mode_size);
+
+// The frequency cards over the grid: RX and TX (the grid keeps their items as it keeps its tiles')
+#define CHANNEL_DETAILS_RX 1
+#define CHANNEL_DETAILS_TX 2
+// The frequency ("462.66250") and, for TX, its offset from RX ("-5M", "+0.600M"; "" when the same)
+void channel_details_frequency(bool tx, char *frequency, size_t frequency_size, char *offset, size_t offset_size);
+// The knob: RX a step (the channel's) up or down, TX along with it; TX the next repeater shift
+void channel_details_step_frequency(bool tx, int direction);
+// A key on a frequency card: a digit (1 - 9) or the menu key starts typing it, then every key goes to the typing
+// (LEFT a digit back, the menu key or the 8th digit sets it, the back key ends it); true: taken. RX typed moves TX
+// along (the same offset)
+bool channel_details_frequency_key(bool tx, const ui_event_t *ev);
+// The typing on that card, NULL when none
+const digit_entry_t *channel_details_frequency_entry(bool tx);
 
 // What the home screen shows, as the dual watch paths: a channel number (1 ..), -1 VFO A, -2 VFO B; 0: no channel
 int channel_details_current_ref(void);

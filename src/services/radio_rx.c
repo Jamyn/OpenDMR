@@ -283,6 +283,9 @@ static bool af_out_closed(void)
      UP      none: the amplifier stopping before the switch goes high (a gap of ~40 ms in the voice)
      VOICE   the switch high until the signal ends
      LEAVE   the signal ended (a packet's, or in the check), the amplifier stopping before the switch goes high
+   A signal is a reading under the channel's quiet noise by APRS_GATE_QUIET_MARGIN, aprs_gate_level at most: on some
+   frequencies the noise alone reads about that level (437.8 MHz: 53-66), so one fixed level took the noise for a signal
+   about once a second, a cut in an open squelch's sound each time (#394).
    The broadcast receiver playing (its amplifier on) keeps the switch high: a packet heard there is the one that
    opens the squelch and makes it give way (fm_radio.c) */
 #define APRS_GATE_AMP_STOP_MS 20 // the amplifier off: silent after this (BROADCAST_AMP_STOP_MS)
@@ -292,6 +295,8 @@ static bool af_out_closed(void)
 #define APRS_GATE_VOICE_HALVES 3 // loud halves (32 ms) without a flag after a flag: a voice
 #define APRS_GATE_HINT_HALVES  6 // with one or a few
 #define APRS_GATE_TRANSIENT_MS 128 // the loud halves not counted from the switch low
+#define APRS_GATE_QUIET_MARGIN 12  // a signal this far under the quiet noise (about 1 a dB); the noise alone dips ~10
+#define APRS_GATE_QUIET_FALL_MS 1000 // the quiet noise down by 1 this often
 
 enum { GATE_IDLE, GATE_SETTLE, GATE_CHECK, GATE_PACKET, GATE_UP, GATE_VOICE, GATE_LEAVE };
 
@@ -313,7 +318,10 @@ static uint32_t gate_runs;  // aprs_radio_flag_runs() at the check's start
 static uint32_t gate_loud;  // aprs_radio_loud_halves() at the check's start
 static TickType_t gate_heard_at; // PACKET: the signal last there
 static bool gate_audio;     // CHECK: a loud half came (the amplifier may be on)
-static uint8_t gate_reads;  // readings under aprs_gate_level in a row: a signal from SQUELCH_OPEN_READS, as the squelch
+static uint8_t gate_quiet;  // the channel's noise without a signal: its highest readings, up at once, down 1 every
+                            // APRS_GATE_QUIET_FALL_MS while nothing is heard; 0: none yet (another channel)
+static TickType_t gate_quiet_at; // its last move
+static uint8_t gate_reads;  // readings under the gate's level in a row: a signal from SQUELCH_OPEN_READS, as the squelch
                             // has it (one dip of the noise started a check: the speaker cut twice in an open squelch, #394)
 
 static void gate_switch(bool low)
@@ -358,16 +366,34 @@ static void gate_check(TickType_t now)
     aprs_gate_stats.checks++;
 }
 
+// The quiet noise followed (gate_quiet), the level a signal reads under: the quiet noise less the margin, not over
+// aprs_gate_level
+static int gate_level(uint8_t noise, TickType_t now)
+{
+    if (noise >= gate_quiet) {
+        gate_quiet = noise;
+        gate_quiet_at = now;
+    } else if ((gate == GATE_IDLE) && (gate_reads == 0) &&
+               ((now - gate_quiet_at) >= pdMS_TO_TICKS(APRS_GATE_QUIET_FALL_MS))) {
+        gate_quiet--;
+        gate_quiet_at = now;
+    }
+    int level = (int)gate_quiet - APRS_GATE_QUIET_MARGIN;
+    return (level < aprs_gate_level) ? level : aprs_gate_level;
+}
+
 // FM, the receiver running: each squelch check, its noise reading
 static void aprs_gate(uint8_t noise)
 {
     TickType_t now = xTaskGetTickCount();
     bool broadcast = rs.broadcast_needs_amp;
-    bool under = !broadcast && (noise < aprs_gate_level) && ((int32_t)(now - settled_at) >= 0);
+    bool settled = ((int32_t)(now - settled_at) >= 0); // the readings just after a channel change are low
+    int level = settled ? gate_level(noise, now) : aprs_gate_level;
+    bool under = !broadcast && settled && (noise < level);
 
     gate_reads = under ? (uint8_t)((gate_reads < SQUELCH_OPEN_READS) ? (gate_reads + 1) : gate_reads) : 0;
     bool heard = (gate_reads >= SQUELCH_OPEN_READS);
-    bool gone = broadcast || (noise > (aprs_gate_level + SQUELCH_HYSTERESIS));
+    bool gone = broadcast || (noise > (level + SQUELCH_HYSTERESIS));
     bool stopped = (now - gate_at) >= pdMS_TO_TICKS(APRS_GATE_AMP_STOP_MS);
 
     if (broadcast && aprs_low) { // its amplifier came on (fm_radio.c after a call): its sound first
@@ -467,9 +493,15 @@ void aprs_rx_update(void)
     gate_reset(); // started: the switch high until a signal comes
 }
 
+// The speaker's amplifier off first, silent before the recording stops and the switch goes high: both under it were a
+// click with the squelch open, at the PTT (#394), as the gate never moves the switch under it
 void aprs_rx_stop(void)
 {
     if (rs.aprs_running) {
+        if (rs.audio_needs_amp) {
+            audio_amp(false); // the squelch's: closed by the callers after (transmit_on(), the channel's set up)
+            vTaskDelay(pdMS_TO_TICKS(APRS_GATE_AMP_STOP_MS));
+        }
         aprs_radio_stop();
         rs.aprs_running = false;
         gate_reset();
@@ -696,6 +728,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         squelch_close();
     }
     settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(TUNE_SETTLE_MS);
+    gate_quiet = 0; // the APRS gate's quiet noise taken again (aprs_gate())
     scan_settled_at = xTaskGetTickCount() + pdMS_TO_TICKS(SCAN_SETTLE_MS);
     scan_peak = 0;
     scan_samples = 0;

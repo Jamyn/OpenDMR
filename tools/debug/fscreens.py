@@ -94,8 +94,8 @@ def main():
     def options():
         r.main_menu('Options', 'Display options')
 
-    def quick():
-        r.quick_menu()
+    def edit():
+        r.edit()
 
     def fm():
         r.main_menu('FM radio')
@@ -111,7 +111,7 @@ def main():
         time.sleep(1.0)
 
     screens = [('vfo', vfo, None), ('channel', channel, channel_back), ('menu', menu, None),
-               ('options', options, None), ('quick', quick, None), ('fm', fm, None)]
+               ('options', options, None), ('edit', edit, None), ('fm', fm, None)]
     if args.tx:
         screens.append(('tx', tx, tx_back))
 

@@ -273,8 +273,9 @@ static void draw_mark(int32_t x, int32_t y, int32_t w, bool up, uint16_t colour)
     }
 }
 
-#define SCAN_MARK  8 // the up / down marks' width
-#define SCAN_RIGHT (FB_WIDTH - WIDGET_SAFE - 8)
+#define SCAN_MARK      8 // the up / down marks' width
+#define SCAN_RIGHT     (FB_WIDTH - WIDGET_SAFE - 8)
+#define SCAN_RIGHT_GAP 8 // at least between the right text and what is left of it
 
 void scan_card_draw(int32_t y, int32_t h, const scan_card_t *card)
 {
@@ -284,30 +285,39 @@ void scan_card_draw(int32_t y, int32_t h, const scan_card_t *card)
     int32_t x = WIDGET_SAFE + CARD_EDGE + 8;
     bool two_lines = (h >= 40) && card->hint;
     int32_t title_y = two_lines ? (y + 4) : (y + ((h - title_font->line_height) / 2));
-    int32_t title_w;
+    int32_t hint_y = title_y + title_font->line_height + 1;
+    int32_t hint_x = x + (2 * SCAN_MARK) + 9;
+    int32_t title_end = x + font_text_width(title_font, card->title);
 
     if (!fb_window_rows(y, y + h)) {
         return;
     }
     card_draw(y, y + h, CARD_RADIUS, true, colour);
     font_draw_text(x, title_y, card->title, title_font, FONT_ALIGN_LEFT, colour);
-    title_w = font_text_width(title_font, card->title);
     if (card->arrow != 0) {
-        draw_mark(x + title_w + 6, title_y + ((title_font->line_height - SCAN_MARK) / 2), SCAN_MARK + 2,
+        draw_mark(title_end + 6, title_y + ((title_font->line_height - SCAN_MARK) / 2), SCAN_MARK + 2,
                   card->arrow > 0, colour);
+        title_end += 6 + SCAN_MARK + 2;
     }
+    // The right text (the VFO scan's range) beside the title; where a long title (other languages) leaves no room, at
+    // the hint's end; where neither has room, not shown: the title and the hint first (#528)
     if (card->right) {
-        draw_text(SCAN_RIGHT, title_y + (title_font->line_height - hint_font->line_height) - 1, card->right,
-                  hint_font, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
+        int32_t from = SCAN_RIGHT - font_text_width(hint_font, card->right) - SCAN_RIGHT_GAP;
+
+        if (title_end <= from) {
+            draw_text(SCAN_RIGHT, title_y + (title_font->line_height - hint_font->line_height) - 1, card->right,
+                      hint_font, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
+        } else if (two_lines && ((hint_x + font_text_width(hint_font, card->hint)) <= from)) {
+            draw_text(SCAN_RIGHT, hint_y, card->right, hint_font, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
+        }
     }
     if (two_lines) {
-        int32_t hint_y = title_y + title_font->line_height + 1;
         int32_t mark_y = hint_y + ((hint_font->line_height - SCAN_MARK) / 2);
         uint16_t dim = theme_colour(THEME_COLOUR_TEXT_LABEL);
 
         draw_mark(x, mark_y, SCAN_MARK, true, dim);
         draw_mark(x + SCAN_MARK + 3, mark_y, SCAN_MARK, false, dim);
-        draw_text(x + (2 * SCAN_MARK) + 9, hint_y, card->hint, hint_font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+        draw_text(hint_x, hint_y, card->hint, hint_font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
     }
     if (card->bar >= 0) {
         int32_t w = ((SCAN_RIGHT - x) * card->bar) / 1000;

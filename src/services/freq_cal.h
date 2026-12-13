@@ -26,19 +26,30 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef DM32_QUICK_MENU_H
-#define DM32_QUICK_MENU_H
+#ifndef DM32_FREQ_CAL_H
+#define DM32_FREQ_CAL_H
 
 #include <stdbool.h>
-#include "ui.h"
+#include <stdint.h>
 
-// The quick menus (docs/ui-design.md 5.7), the left key held on the channel and VFO screens
-void quick_menu_open_channel(void);
-void quick_menu_open_vfo(void);
+/* The frequency correction (freq_cal.c): the reference crystal's error, in ppb, taken off every frequency the
+   transceiver is tuned to (trx_set_correction(), 10 Hz steps), receive and transmit alike. Measured against another
+   station's FM carrier (freq_cal_screen.c), stored in a block of ours in the window; the factory calibration is not
+   changed. */
 
-// Talkaround of the channel screen (not kept over power off, as the main firmware's uiDataGlobal.talkaround)
-bool quick_menu_talkaround(void);
-// The quick menu on top as "name=value" lines (the command line, app/cli.c); false: another screen on top
-bool quick_menu_describe(char *out, size_t size);
+#define FREQ_CAL_PPB_MAX 20000 // +-20 ppm: more is not a crystal's error
+
+void freq_cal_load(void);  // at start: the correction to the transceiver
+int32_t freq_cal_ppb(void); // the correction now; positive: our frequencies were low, raised
+// A new correction, stored and in use from the next retune (radio_retune() retunes at once); false: not stored
+bool freq_cal_set_ppb(int32_t ppb);
+void freq_cal_keep_block(uint32_t sector_address, uint8_t *sector); // a CPS sector write keeps the block
+
+// The other station's carrier in a recording of the CPU's USB receiver (8 kHz, ssb_radio.h), FREQ_CAL_TONE_HZ when
+// both are on frequency: its offset in 0.01 Hz (positive: the other is above our frequency). false: no carrier
+// strong enough over the recording's noise (only the receiver's own spurs). Uses the SSB receiver's RAM: only while
+// it runs (and its recording is done).
+#define FREQ_CAL_TONE_HZ 1500 // the receiver tuned 1.5 kHz under the other: +-1.2 kHz measured (300 - 2700 Hz)
+bool freq_cal_estimate(const int16_t *samples, uint32_t count, int32_t *offset_centihz);
 
 #endif

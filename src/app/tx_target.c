@@ -298,3 +298,34 @@ void tx_target_channel_forget(void)
         settings_changed();
     }
 }
+
+// The bits of settings.ts_manual_override a source has: its timeslot, its "the contact's overridden"
+static uint16_t timeslot_bits(tx_target_source_t source)
+{
+    return (uint16_t)((TS_MASK << (2 * source)) | (1U << (TS_CONTACT_SHIFT + source)));
+}
+
+// A VFO's contact or TG list changed in its details (#516): what was picked on it gives way, so the new contact is
+// used: the TG / PC picked (both VFOs share it), the RX group's TG stepped to and the timeslot set on this VFO
+void tx_target_vfo_forget(int vfo)
+{
+    tx_target_source_t source = (vfo == 1) ? TX_TARGET_VFO_B : TX_TARGET_VFO_A;
+    int16_t *index = &settings.current_index_in_trx_group_list[(source + 1) % 3];
+
+    settings.override_tg = 0;
+    settings.ts_manual_override = (uint16_t)(settings.ts_manual_override & ~timeslot_bits(source));
+    *index = TX_TARGET_GROUP_NONE;
+    settings_changed();
+}
+
+// A VFO's timeslot changed in its details (#516): used over a timeslot set before with * and over the contact's own,
+// as * sets it
+void tx_target_vfo_set_timeslot(int vfo, int timeslot)
+{
+    tx_target_source_t source = (vfo == 1) ? TX_TARGET_VFO_B : TX_TARGET_VFO_A;
+
+    settings.ts_manual_override = (uint16_t)((settings.ts_manual_override & ~timeslot_bits(source)) |
+                                             ((timeslot & TS_MASK) << (2 * source)) |
+                                             (1U << (TS_CONTACT_SHIFT + source)));
+    settings_changed();
+}

@@ -73,7 +73,7 @@
 #include "channel_screen.h"
 #include "lockouts.h"
 #include "channel_details.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
 #include "vfo_screen.h"
 #include "power.h"
 #include "lock_screen.h"
@@ -806,16 +806,16 @@ static bool handle_key(const ui_event_t *ev)
             step_frequency(((ev->key == UI_KEY_UP) ? 1 : -1), editing_tx); // the one chosen (SK2 + up / down)
             return true;
         case UI_KEY_GREEN:
-            // held: the main menu; a press: the menu of the VFO (with SK2: its details)
+            // held: the VFO's grid; a press: the main menu (with SK2: the VFO's details)
             if ((ev->type == UI_EVENT_KEY_LONG) && green_down) {
                 green_down = false;
-                ui_push(&list_screen, (void *)&main_menu);
+                ui_push(&channel_grid_screen, NULL);
             } else if ((ev->type == UI_EVENT_KEY_RELEASE) && green_down) {
                 green_down = false;
                 if (ev->modifiers & UI_MODIFIER_SK2) {
                     ui_push(&channel_details_screen, NULL);
                 } else {
-                    quick_menu_open_vfo();
+                    ui_push(&list_screen, (void *)&main_menu);
                 }
             }
             return false;
@@ -1025,6 +1025,25 @@ void vfo_screen_draw_step_marks(int32_t x, int32_t y, const char *frequency, con
     }
 }
 
+// A frequency (10 Hz units) in MHz without the zeros at its end, to the kHz: 280, 144.5, 438.125 (the scan's range)
+static void format_mhz_short(uint32_t frequency, char *out, size_t size)
+{
+    unsigned khz = (unsigned)((frequency % 100000) / 100);
+    int decimals = 3;
+
+    while ((decimals > 0) && (khz % 10 == 0)) {
+        khz /= 10;
+        decimals--;
+    }
+    unsigned long mhz = (unsigned long)(frequency / 100000);
+
+    if (decimals == 0) {
+        snprintf(out, size, "%lu", mhz);
+    } else {
+        snprintf(out, size, (decimals == 1) ? "%lu.%01u" : ((decimals == 2) ? "%lu.%02u" : "%lu.%03u"), mhz, khz);
+    }
+}
+
 // A frequency card (widgets.h): its colour edge (green RX, red TX), "RX" / "TX" and "MHz" in its top corners, the
 // frequency large under them (the digits typed while entering it). The one the keys change: in the text colour, the
 // digits of its step marked (^).
@@ -1126,10 +1145,13 @@ static void draw(void)
         scan_card_t card;
         char title[32];
 
+        char low_text[12];
+        char high_text[12];
+
         scan_range(&low, &high);
-        snprintf(buffer, sizeof(buffer), "%lu.%03lu - %lu.%03lu", (unsigned long)(low / 100000),
-                 (unsigned long)((low % 100000) / 100), (unsigned long)(high / 100000),
-                 (unsigned long)((high % 100000) / 100));
+        format_mhz_short(low, low_text, sizeof(low_text)); // short: room for it beside the card's title (#528)
+        format_mhz_short(high, high_text, sizeof(high_text));
+        snprintf(buffer, sizeof(buffer), "%s - %s", low_text, high_text);
         scan_card_fill(&scan, &card, title, sizeof(title));
         card.right = buffer;
         scan_card_draw(TX_CARD_Y, FREQ_CARD_H, &card);

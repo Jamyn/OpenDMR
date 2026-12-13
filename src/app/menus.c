@@ -47,6 +47,7 @@
 #include "gps_screen.h"
 #include "satellite_screen.h"
 #include "calibration.h"
+#include "freq_cal_screen.h"
 #include "lock_screen.h"
 #include "last_heard_screen.h"
 #include "sms_screen.h"
@@ -404,6 +405,7 @@ static const ui_item_t options_items[] = {
     {TEXT_KEY_SETTINGS, ICONS_KEYPAD, UI_ITEM_SCREEN, &key_settings_screen, (void *)1},
     {TEXT_LANGUAGE_MENU, ICONS_LANGUAGE, UI_ITEM_CUSTOM, &language, NULL}, // "Language" in every language
     {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen, NULL},
+    {TEXT_FREQ_CAL, ICONS_WRENCH, UI_ITEM_SCREEN, &freq_cal_screen, (void *)1},
     {TEXT_APRS_OPTIONS, ICONS_LOCATION, UI_ITEM_LIST, &aprs_options, NULL},
 };
 
@@ -455,7 +457,7 @@ const ui_list_t main_menu = {
 };
 
 // The quick keys store the menus with the main firmware's numbers (menuSystem.h MENU_SCREENS), as the CPS knows them
-// The channel details are in the menus of the channel and VFO screens (quick_menu.c), not the main menu
+// The channel details are on the channel grid of the channel and VFO screens (channel_actions.c), not the main menu
 static const ui_item_t channel_details_item = {TEXT_CHANNEL_DETAILS, ICONS_CHANNEL, UI_ITEM_SCREEN,
                                                &channel_details_screen, NULL};
 

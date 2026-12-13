@@ -58,6 +58,8 @@ void trx_am_gain_reset(void);   // AM: the gain from the top again (a retune)
 uint8_t trx_am_gain_step(void); // AM, every 25 ms: the gain set from the RSSI; the dB taken off (0 outside AM)
 
 
+// The reference crystal's error taken off every frequency word from now on (freq_cal.h): ppb, positive raises them
+void trx_set_correction(int32_t ppb);
 // radioSetFrequency(): AF muted, the band, the frequency, the bandwidth, receive on
 void trx_set_frequency(uint32_t frequency, bool wide);
 // Receiving, to a frequency a little apart (the same band and bandwidth: the satellites' Doppler correction, the VFO

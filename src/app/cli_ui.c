@@ -42,7 +42,8 @@
 #include "settings.h"
 #include "channel_screen.h"
 #include "vfo_screen.h"
-#include "quick_menu.h"
+#include "channel_grid.h"
+#include "channel_value.h"
 #include "menus.h"
 #include "key_settings.h"
 #include "dual_watch.h"
@@ -55,7 +56,7 @@
 // The screens with a name in the state (the others: "other")
 extern const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen,
     gps_screen, rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen,
-    hotspot_screen, message_box_screen, calibration_screen;
+    hotspot_screen, message_box_screen, calibration_screen, freq_cal_screen;
 
 static const struct {
     const ui_screen_t *screen;
@@ -67,6 +68,8 @@ static const struct {
     {&pick_list_screen, "pick_list"},
     {&dual_watch_screen, "dual_watch"},
     {&channel_details_screen, "channel_details"},
+    {&channel_grid_screen, "channel_grid"},
+    {&channel_value_screen, "channel_value"},
     {&fm_radio_screen, "fm_radio"},
     {&gps_screen, "gps"},
     {&rssi_screen, "rssi"},
@@ -79,6 +82,7 @@ static const struct {
     {&key_settings_screen, "key_settings"},
     {&message_box_screen, "message_box"},
     {&calibration_screen, "calibration"},
+    {&freq_cal_screen, "freq_cal"},
     {&firmware_info_screen, "firmware_info"},
     {&radio_info_screen, "radio_info"},
 };
@@ -97,9 +101,8 @@ static void state_ui(cli_out_t *out)
             screen = SCREENS[i].name;
         }
     }
-    if (quick_menu_describe(buffer, sizeof(buffer))) {
-        screen = "quick_menu";
-    } else if (!ui_list_describe(buffer, sizeof(buffer)) && !key_settings_describe(buffer, sizeof(buffer))) {
+    if (!ui_list_describe(buffer, sizeof(buffer)) && !key_settings_describe(buffer, sizeof(buffer)) &&
+        !channel_grid_describe(buffer, sizeof(buffer))) {
         buffer[0] = '\0';
     }
     cli_put(out, "screen", "%s", screen);

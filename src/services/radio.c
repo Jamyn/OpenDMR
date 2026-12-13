@@ -391,6 +391,16 @@ void radio_set_channel(const codeplug_channel_t *new_channel)
     }
 }
 
+void radio_retune(void)
+{
+    taskENTER_CRITICAL();
+    if (rs.has_requested) {
+        rs.has_new_channel = true; // the same channel again: tune_channel() moves the receiver (only_retuned())
+    }
+    taskEXIT_CRITICAL();
+    radio_wake();
+}
+
 void radio_monitor(const codeplug_channel_t *channel)
 {
     bool on = (channel != NULL) && codeplug_mode_is_analog(channel->mode);

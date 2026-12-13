@@ -51,13 +51,13 @@ try:
           str(zone_channels(5)[:5]))
 
     go_to(radio, 'New channel 5')
-    radio.quick_menu('Add to zone')
-    radio.key('green')  # the row opens the zone list
-    radio.wait(lambda s: s.get('title') != 'Channel quick menu')
+    radio.edit('Add zone')
+    radio.key('green')  # the tile opens the zone list
+    radio.wait(lambda s: s['screen'] != 'channel_grid')
     radio.row('Test zone')
     radio.key('green')
     channel_screen(radio)
-    check('Quick Menu -> Add to zone appends 5', zone_channels(5) == [1, 2, 3, 4, 5], str(zone_channels(5)))
+    check('Editing screen -> Add to zone appends 5', zone_channels(5) == [1, 2, 3, 4, 5], str(zone_channels(5)))
 finally:
     zone.restore()
     print('\n%d of %d passed' % (sum(1 for _, ok in results if ok), len(results)))

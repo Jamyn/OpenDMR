@@ -127,11 +127,6 @@ void ui_list_open_item(const ui_item_t *item);
 
 // The lists' SK2 + digit (the quick keys, set by the app); true: the event was taken. NULL: none
 extern bool (*ui_list_quick_item)(const ui_event_t *ev, const ui_item_t *item);
-// OK / Cancel (set by the app, config_snapshot.c): a copy of the settings taken before a list's first change, put back
-// on Cancel, dropped on OK. NULL: changes are kept at once
-extern void (*ui_list_settings_take)(void);
-extern void (*ui_list_settings_restore)(void);
-extern void (*ui_list_settings_drop)(void);
 extern bool (*ui_list_quick_pick)(const ui_event_t *ev, const ui_pick_list_t *pick, int index);
 
 extern const ui_screen_t not_yet_screen;   // arg: the text id of the title, as (void *)(uintptr_t)
@@ -141,6 +136,13 @@ void list_handle_back(const ui_event_t *ev);
 // The item shown on a row of LIST_VIEW_ROWS: the first item on the top row, the last on the bottom one, the selected
 // one in the middle between (the highlight moves at the ends); -1: none
 int list_row_index(int row, int32_t selected, int count);
+// The number shown before a list's row (list_view_row_t.number, the digit keys jump to it): 1 .. LIST_NUMBER_MAX, 0
+// after them
+#define LIST_NUMBER_MAX 99
+uint8_t list_row_number(int index);
+// A digit key in a list of count rows: the row (0 ..) its number jumps to, -1 none. Digits typed one soon after the
+// other are one number ("1" "2": the 12th) while there is such a row, else the last digit starts a new one
+int list_digit_jump(int digit, int count);
 
 // The last place in each menu: a menu opens where it was left, also after a restart (kept in a custom data block,
 // written when the radio is switched off). id: the menu's (ui_list_id() of a name that stays), count: its items now

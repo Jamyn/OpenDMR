@@ -42,3 +42,8 @@ for name, size, weight, extra in FONTS:
 for name, size, weight, extra in SAIRA_FONTS:
     cmd = [sys.executable, MKFONT, SAIRA, str(size), name, '--weight', weight, '--licence', 'OFL-Saira.txt'] + extra
     subprocess.check_call(cmd)
+
+# The grid's tiles (grid_view.c): Atkinson Hyperlegible, drawn anti-aliased (font.c), Latin only (Han: Roboto 17 px)
+ATKINSON = os.path.join(HERE, 'ttf', 'AtkinsonHyperlegible-Regular.ttf')
+subprocess.check_call([sys.executable, MKFONT, ATKINSON, '15', 'font_atkinson15', '--latin-ext',
+                       '--licence', 'OFL-AtkinsonHyperlegible.txt'])

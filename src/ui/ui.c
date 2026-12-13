@@ -229,7 +229,7 @@ void ui_home(void)
     if (depth <= 1) {
         return;
     }
-    while (depth > 1) { // each level left as it is taken off, a covered one again (list.c: changes not confirmed go)
+    while (depth > 1) { // each level left as it is taken off, a covered one again
         remove_top();
         depth--;
     }

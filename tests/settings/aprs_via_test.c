@@ -107,6 +107,46 @@ static void cps_sector_write(void)
     check("clearing the gateway restores its default", extra_options_aprs_dmr_gateway() == APRS_DMR_GATEWAY_DEFAULT);
 }
 
+// #498: P25's voice channel hang in the block's last octet, the spare until then: step + 1, an old block's 0xFF or 0
+// read as the first step (0.4 s); saved only when changed, past the last step refused; kept over a CPS sector write
+#define HANG_OCTET 15
+static void p25_hang(void)
+{
+    static const uint32_t ms[EXTRA_OPTIONS_P25_HANGS] = {400, 1000, 2000, 3000, 5000, 10000};
+    uint8_t b[16];
+    static uint8_t sector[FLASH_SECTOR_SIZE];
+
+    old_block(0x00);
+    check("an old block (0xFF): the first step, 0.4 s", extra_options_p25_hang() == 0 &&
+                                                         extra_options_p25_hang_ms() == 400);
+    fw_erase();
+    restart();
+    check("a new radio: 0.4 s", extra_options_p25_hang() == 0 && extra_options_p25_hang_ms() == 400);
+    for (uint8_t step = 0; step < EXTRA_OPTIONS_P25_HANGS; step++) {
+        extra_options_set_p25_hang(step);
+        restart();
+        fw_get(BLOCK, b, sizeof(b));
+        check("each step kept over a power cycle, stored as step + 1",
+              extra_options_p25_hang() == step && extra_options_p25_hang_ms() == ms[step] &&
+                  b[HANG_OCTET] == step + 1);
+    }
+    extra_options_set_p25_hang(3);
+    int writes = fw_writes;
+    extra_options_set_p25_hang(3);
+    check("the same step again: nothing written", fw_writes == writes);
+    extra_options_set_p25_hang(EXTRA_OPTIONS_P25_HANGS);
+    check("past the last step: refused, nothing written", fw_writes == writes && extra_options_p25_hang() == 3);
+    fw_get(BLOCK, b, sizeof(b));
+    b[HANG_OCTET] = EXTRA_OPTIONS_P25_HANGS + 1;
+    fw_put(BLOCK, b, sizeof(b));
+    restart();
+    check("a byte past the last step: the first step", extra_options_p25_hang() == 0);
+    extra_options_set_p25_hang(4);
+    memset(sector, 0xA5, sizeof(sector));
+    extra_options_keep_block(BLOCK & ~(FLASH_SECTOR_SIZE - 1), sector);
+    check("a CPS sector write: the hang's octet kept", sector[(BLOCK % FLASH_SECTOR_SIZE) + HANG_OCTET] == 5);
+}
+
 int main(void)
 {
     // Since #72 Send via was kept in bits 1..2 of the extra options, but bit 2 is "hide the recent callers" (#59). The
@@ -148,6 +188,7 @@ int main(void)
     expect("upgraded from Both, callers then shown, after a power cycle", APRS_VIA_BOTH, false);
 
     cps_sector_write();
+    p25_hang();
 
     if (failures) {
         printf("%d checks failed\n", failures);

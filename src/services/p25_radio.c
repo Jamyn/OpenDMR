@@ -64,6 +64,7 @@
 #include "dmr_ids.h"
 #include "voice_play.h"
 #include "afrx.h"
+#include "extra_options.h"
 
 #define PCM_FRAMES     20 // 400 ms of decoded voice
 #define PLAY_START     3  // frames queued before the playback starts: they come as their parts of the LDU are in, a
@@ -104,7 +105,8 @@ static bool trunk_follow_enabled; // a P25 control channel (codeplug_channel_p25
 static bool following_call;
 static p25_group_grant followed; // the grant followed: the call starts with its voice (call_begin()), not before
 static uint32_t followed_freq;
-static TickType_t followed_at;
+static TickType_t followed_at;   // the grant followed, or (hanging) the call's end
+static bool hanging;             // a followed call ended: on its voice channel extra_options_p25_hang_ms() (#498)
 static volatile uint16_t drop_group; // p25_radio_drop_group(): the call followed ended by poll()
 // p25_radio_hold() (#402): only this talk group's grants followed (0: none); kept while the receiver restarts on the
 // same control channel (after a transmission), dropped on another one or without trunk following
@@ -218,11 +220,15 @@ static void call_publish(void)
     ui_post(&ev);
 }
 
-static void call_end(void)
+// The call ended. hang: a followed call's end (its TDU, its voice gone), the radio on the voice channel
+// extra_options_p25_hang_ms() (a reply there played, as a call of its own); else, or after it, back to the control
+// channel at once
+static void call_end(bool hang)
 {
-    bool restore_control = following_call;
     bool was_active = call.active; // a followed call can end before its voice came
-    if (restore_control && call.encrypted) { // found encrypted on the voice channel: its updates not followed
+    hang = hang && was_active && following_call && !call.encrypted && (extra_options_p25_hang_ms() > CALL_TIMEOUT);
+    bool restore_control = following_call && !hang;
+    if (following_call && call.encrypted) { // found encrypted on the voice channel: its updates not followed
         note_encrypted(call.tgid, true);
     }
     if (call.active) {
@@ -243,7 +249,11 @@ static void call_end(void)
     }
     call.active = false;
     call.voice_freq = 0;
-    following_call = false;
+    following_call = hang;
+    hanging = hang;
+    if (hang) {
+        followed_at = xTaskGetTickCount();
+    }
     if (was_active) {
         voice_play_end(); // what is queued played out, then the speaker off
     }
@@ -256,6 +266,7 @@ static void call_end(void)
 static void call_begin(void)
 {
     if (!call.active) {
+        hanging = false; // a reply in the hang: a call of its own
         memset(&call, 0, sizeof(call));
         call.active = true;
         imbe_dec_init(&dec);
@@ -492,7 +503,7 @@ static void unit(int duid)
     case P25_DUID_TDU:
     case P25_DUID_TDULC:
         if (call.active) {
-            call_end(); // the voice queued plays out
+            call_end(true); // the voice queued plays out
         }
         break;
     case P25_DUID_TSDU:
@@ -600,22 +611,22 @@ static void poll(void)
     uint16_t drop = drop_group;
     if (drop != 0) {
         drop_group = 0;
-        if (following_call && call.active && (followed.group_id == drop)) {
-            call_end(); // back to the control channel
+        if (following_call && (call.active || hanging) && (followed.group_id == drop)) {
+            call_end(false); // back to the control channel
         }
     }
+    uint32_t wait = hanging ? extra_options_p25_hang_ms() : CALL_TIMEOUT;
     if (call.active && ((xTaskGetTickCount() - last_ldu) >= pdMS_TO_TICKS(CALL_TIMEOUT))) {
-        call_end();
-    } else if (following_call && !call.active &&
-               ((xTaskGetTickCount() - followed_at) >= pdMS_TO_TICKS(CALL_TIMEOUT))) {
-        call_end(); // no voice on the voice channel: back to the control channel
+        call_end(true);
+    } else if (following_call && !call.active && ((xTaskGetTickCount() - followed_at) >= pdMS_TO_TICKS(wait))) {
+        call_end(false); // no voice on the voice channel (or no reply in the hang): back to the control channel
     }
 }
 
 static void end_call(void)
 {
-    if (call.active) {
-        call_end();
+    if (call.active || hanging) {
+        call_end(false);
     }
 }
 
@@ -782,6 +793,7 @@ void p25_radio_start(void)
         load_rx_group();
     }
     following_call = false;
+    hanging = false;
     drop_group = 0;
     retune_reset = false;
     tsdu_heard = false;
@@ -825,6 +837,7 @@ void p25_radio_stop(void)
     afrx_stop();
     call.active = false;
     following_call = false;
+    hanging = false;
     retune_reset = false;
     call_publish();
 }

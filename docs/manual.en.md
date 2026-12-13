@@ -79,7 +79,8 @@ on the selected path. On a digital channel a bubble says "FM, AM, SSB only".
 contact picked go back to the channel's own after another channel, the VFO, the channel details or power off; nothing
 is written into the codeplug. To change a channel for good, use the channel details (SK2 + menu key). The timeslot is
 the channel's: its own contact doesn't change it; a contact picked for now (contacts, # entry, call back, stepping
-through the TG list) brings its own timeslot. On a VFO, what the keys change is kept.
+through the TG list) brings its own timeslot. On a VFO, what the keys change is kept; a contact, TG list or timeslot
+changed in its channel details is used from then on, over a talk group picked or a timeslot set with the keys.
 
 Also: SK2 + menu key opens the channel details directly; SK2 + a digit is a quick key (see [12](#12-lock-quick-keys-key-settings)).
 
@@ -239,7 +240,8 @@ comes the talk group, with the NAC on the right of its line (e.g. `NAC 293`).
 system's control channel, its talk group to the one to listen to and its NAC to the system's (`F7E` if unknown). On the control channel the radio reads the band plan and the voice channel
 grants; a grant takes it to the voice channel, by the **DMR filt** tile of the editing screen: None any talk group in clear
 (encrypted calls are skipped), TGL that talk group or one of the channel's TG list, TG and Ct that talk group. At the
-end of the call (a terminator, or about 0.4 s without voice) it goes back to the control channel. No registration, no affiliation and no
+end of the call (a terminator, or about 0.4 s without voice) it goes back to the control channel; with **P25 VC hang**
+(Options → Radio options) longer it first stays on the voice channel that long, and a reply there is played. No registration, no affiliation and no
 transmitting on the system. Standard messages only (vendor grants such as Motorola's are not followed), no Phase 2
 (TDMA). Not while scanning or changing channels. Channels and the VFO both work. **\*** during a followed call locks its talk group out of trunk following
 (the call ends): short until power off, held for good (up to 32 each, on every P25 system); they are listed in
@@ -684,6 +686,7 @@ then 2: the 12th row), slower the digit is a number of its own; else ▲ ▼.
 | User Power | PA drive of the "user" power level (+W-), 0 - 4100 (steps of 10 with SK2 held) |
 | DMR crc | Off: DMR data CRC errors are ignored |
 | DMR SMS format | The format DMR messages are sent in, see [Messages](#messages) |
+| P25 VC hang | P25 trunk following: how long the radio stays on the voice channel after a call, a reply there played (0.4 s, the default: back to the control channel at once; 1, 2, 3, 5, 10 s) |
 | SSB TX | On: USB / LSB channels transmit (a test: the other sideband is not suppressed far enough yet). Off again at every power on |
 
 RAS repeaters need `DMR crc = Off`: their LC CRC is computed with a secret key, so the standard check fails on purpose.
@@ -772,6 +775,24 @@ The first row says where the calibration comes from:
   lower power of the two). Digital modes transmit and receive, but frequency and power are not this radio's own.
 
 Once the stock sector is back (a backup written back, for example), it is used again from the next start.
+
+### Freq calibration
+
+Corrects this radio's frequency to another station that you take as right (a radio with a GPS-locked or recently
+calibrated reference). The correction is in ppm, so it holds on every band, receive and transmit alike; the factory
+calibration is not changed.
+
+1. Put the VFO or a channel on the other station's frequency, then open Options -> Freq calibration.
+2. Ask the other station to transmit FM with the PTT held (no need to talk; a CTCSS or DCS tone is fine). The radio
+   only listens here: it receives USB 1.5 kHz below and measures the carrier twice a second, up to +-1.2 kHz.
+3. Station: the frequency measured on. Offset: how far the other station is from ours, in Hz and ppm (the median of
+   the last 10 readings); Readings: how many so far; Spread: the largest minus the smallest; Correction: the one in use.
+   "No carrier": nothing strong enough yet.
+4. With 10 readings, **Save** adds the offset to the correction. The readings start over on the corrected frequency
+   and show what is left: within 5 Hz (the radio tunes in 10 Hz steps).
+
+With a correction saved and no new result, the left key **Clears** it (after a question). A strong signal is needed;
+with a weak one the readings spread. The correction is kept when the CPS writes a codeplug (it belongs to this radio).
 
 ### APRS options
 
@@ -915,7 +936,8 @@ firmware: see the README.
 ## 14. Current limits
 
 - No voice prompts (the radio has no voice data).
-- The calibration is read only: power and oscillator can't be changed.
+- The factory calibration is read only: power can't be changed; the frequency can be corrected against another
+  station (Freq calibration).
 - Safe Pwr-On and Sat (Manual / Auto) have no effect yet.
 - P25: simplex group calls in clear only; trunked systems can only be followed and listened to (Phase 1, see P25
   trunk following); known issues in [docs/p25.md](p25.md), section 6.

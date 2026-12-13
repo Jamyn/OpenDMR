@@ -72,6 +72,7 @@
 #include "cps_screen.h"
 #include "security.h"
 #include "extra_options.h"
+#include "freq_cal.h"
 #include "pin_screen.h"
 #include "lock_screen.h"
 #include "boot_screen.h"
@@ -125,6 +126,7 @@ int main(void)
     ui_list_places_load();
     quick_keys_init();
     radio_init(); // the factory calibration, the FD6818 and the baseband
+    freq_cal_load(); // the frequency correction, before the first channel is tuned
     datetime_init();
     adc_init();
     battery_sample_1s(); // a first value before the screen shows it

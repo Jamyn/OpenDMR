@@ -53,6 +53,7 @@
 #include "codeplug_text.h"
 #include "vfo_screen.h"
 #include "channel_screen.h"
+#include "tx_target.h"
 #include "tones.h"
 #include "text_entry.h"
 #include "power.h"
@@ -838,6 +839,12 @@ static void save(void)
         return;
     }
     if (is_vfo()) {
+        if ((edit->contact != original.contact) || (edit->rx_group_list != original.rx_group_list)) {
+            tx_target_vfo_forget(-1 - ref); // the new contact used, not a TG picked before (#516)
+        }
+        if ((edit->flag2 ^ original.flag2) & FLAG2_TIMESLOT_2) { // the new timeslot used, not one set with * (#516)
+            tx_target_vfo_set_timeslot(-1 - ref, (edit->flag2 & FLAG2_TIMESLOT_2) ? 2 : 1);
+        }
         vfo_screen_save(-1 - ref);
     } else {
         codeplug_write_channel(ref, edit);

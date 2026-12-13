@@ -74,5 +74,7 @@ void tx_target_toggle_timeslot(const codeplug_channel_t *channel);
 void tx_target_clear_timeslot(void);                                // long *: the contact's or channel's again
 int tx_target_step_group(const codeplug_channel_t *channel, int step); // the TG's position; -1: no group of 2+
 void tx_target_channel_forget(void); // a codeplug channel's TG, RX group TG and timeslot picked: back to its own
+void tx_target_vfo_forget(int vfo);  // VFO A 0 / B 1: the same, after its contact or TG list changed (#516)
+void tx_target_vfo_set_timeslot(int vfo, int timeslot); // 1 / 2 set in its details: used, as * would (#516)
 
 #endif

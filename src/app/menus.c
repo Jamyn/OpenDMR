@@ -47,6 +47,7 @@
 #include "gps_screen.h"
 #include "satellite_screen.h"
 #include "calibration.h"
+#include "freq_cal_screen.h"
 #include "lock_screen.h"
 #include "last_heard_screen.h"
 #include "sms_screen.h"
@@ -404,6 +405,7 @@ static const ui_item_t options_items[] = {
     {TEXT_KEY_SETTINGS, ICONS_KEYPAD, UI_ITEM_SCREEN, &key_settings_screen, (void *)1},
     {TEXT_LANGUAGE_MENU, ICONS_LANGUAGE, UI_ITEM_CUSTOM, &language, NULL}, // "Language" in every language
     {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen, NULL},
+    {TEXT_FREQ_CAL, ICONS_WRENCH, UI_ITEM_SCREEN, &freq_cal_screen, (void *)1},
     {TEXT_APRS_OPTIONS, ICONS_LOCATION, UI_ITEM_LIST, &aprs_options, NULL},
 };
 

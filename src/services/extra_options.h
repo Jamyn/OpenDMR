@@ -74,7 +74,7 @@ typedef struct {
     uint8_t sms_format;      // the DMR text messages' format (dmr_sms.h); another value (a block before it): Motorola
     uint8_t aprs_via;        // APRS_VIA_x; 0xFF (a block before it): taken once from bits 1..2 (extra_options_load())
     uint8_t sat_elevation;   // the satellite list's filter (#438): degrees + 1; 0 / above 90 (a block before it): 20
-    uint8_t spare;
+    uint8_t p25_hang;        // P25 trunking's voice channel hang (#498): its step + 1; 0 / 0xFF (a block before it): 0
 } extra_options_block_t;
 
 void extra_options_load(void); // after flash_init()
@@ -92,6 +92,12 @@ uint32_t extra_options_aprs_dmr_gateway(void);            // 24 bit DMR ID, defa
 void extra_options_set_aprs_dmr_gateway(uint32_t id);     // saved at once
 uint8_t extra_options_sat_elevation(void);                // degrees: the satellite list's # filter, passes above it
 void extra_options_set_sat_elevation(uint8_t degrees);    // saved at once; at most EXTRA_OPTIONS_SAT_ELEVATION_MAX
+// P25 trunk following: how long the radio stays on the voice channel after a call (a reply there followed), the
+// steps 0.4 (as before, the default), 1, 2, 3, 5, 10 s
+#define EXTRA_OPTIONS_P25_HANGS 6
+uint8_t extra_options_p25_hang(void);                     // its step, 0 .. EXTRA_OPTIONS_P25_HANGS - 1
+void extra_options_set_p25_hang(uint8_t step);            // saved at once
+uint32_t extra_options_p25_hang_ms(void);                 // the step's time
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector); // a CPS sector write keeps the block
 
 #endif

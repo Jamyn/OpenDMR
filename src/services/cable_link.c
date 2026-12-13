@@ -58,6 +58,7 @@
 #include "cps_screen.h"
 #include "security.h"
 #include "extra_options.h"
+#include "freq_cal.h"
 #include "language.h"
 #include "font_cjk.h"
 #include "debug_log.h"
@@ -459,6 +460,7 @@ static uint32_t handle_write(void)
 
                 security_keep_block(address, sector_buffer); // the CPS can't change the lock PIN
                 extra_options_keep_block(address, sector_buffer);
+                freq_cal_keep_block(address, sector_buffer); // this radio's crystal, not the codeplug's
                 ok = flash_write_sector_raw(FLASH_WINDOW_BASE + address, sector_buffer);
                 if (ok && (((address >= DMR_IDS_AREA_1) && (address < DMR_IDS_AREA_1_END)) ||
                            ((address >= DMR_IDS_AREA_2) && (address < DMR_IDS_AREA_2_END)))) {

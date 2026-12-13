@@ -229,7 +229,10 @@ comes the talk group, with the NAC on the right of its line (e.g. `NAC 293`).
 
 - The **NAC** (network access code, 12 bits in hex, 293 by default) works like DMR's colour code: only calls with the
   same NAC are received; `F7E` receives them all. It is set in the channel details (on a P25 channel the colour code
-  row becomes the NAC; ◀ ▶ step 1, held 0x10).
+  row becomes the NAC; ◀ ▶ step 1, held 0x10), or typed there with the digit keys: 3 hex digits, **2** pressed again
+  within 1 s gives A, B, C and **3** gives D, E, F (as on a phone keypad), the digit taken after 1 s or at the next key.
+  A channel set to `F7E` (or `F7F`) shows on the home screen the NAC it has heard (e.g. the trunked system's
+  `NAC 2CD`), `NAC All` until a signal comes, again after a change of channel.
 - The **talk group** is chosen as in DMR (▶ ◀, typed, contacts); only group calls are sent.
 - An encrypted call only shows a lock and is not played. The CPS sees a P25 channel as DMR: **editing that channel in
   the CPS may change its NAC**.
@@ -454,6 +457,7 @@ screen with one more path watched: the **selected path** is the home screen's ch
   the back key switches between channel and VFO (held: VFO A ↔ B). To put another channel or VFO in a path, select it
   and change it there.
 - Both paths the same: both panels shown, the same, one path watched; a change shows on both.
+- A path on an APRS channel decodes the packets while the dual watch stays on it (its signal and the moment after).
 - The paths are watched in turn; a path with a signal is kept while the signal lasts and a moment after (for the
   answer).
 - A P25 path can be a trunked system's control channel ([P25 trunk following](#p25-trunk-following)): a grant it
@@ -656,6 +660,7 @@ then 2: the 12th row), slower the digit is a number of its own; else ▲ ▼.
 |---|---|
 | Key long / Key rpt | Long press time; repeat interval of a held key |
 | Auto lock | Locks the keypad and the PTT after this long without use (Off / minutes) |
+| Auto lock PTT | On (default): the auto lock locks the PTT too; Off: only the keypad, the PTT still transmits. With a Lock PIN the PTT is always locked |
 | Lock PIN / Power-on PIN / Change PIN | See [PINs](#pins) |
 | Hotspot | Off / MMDVM / BlueDV (see [13](#13-cps-hotspot-firmware-update)) |
 | Batt. Cal | Correction of the battery voltage shown (±0.5 V) |
@@ -745,6 +750,7 @@ each in the source (`src/graphics/themes/`).
 | VOX Thres. / VOX Tail | VOX: 0 = off, smaller is more sensitive; how long it keeps transmitting after you stop |
 | Prompt | Silent (no key beeps, no prompt beeps) / Beep / No Keys (key beeps off, prompts still beep); no voice prompts yet |
 | Rx AGC | Automatic gain of digital voice receive: DMR, P25, YSF, D-STAR, M17, NXDN (Off / Very soft / Soft / Medium / Loud / Max: how loud it levels the voice; Loud suits most, Max is at the edge of clipping); FM is not processed |
+| APRS denoise | On (default): on a channel that receives APRS, the FM sound (played through the radio's CPU there) has its background hiss and whine reduced; Off: played as received |
 
 <img src="manual/en/fm-tx-tones.png" alt="FM Tx tones">
 
@@ -845,7 +851,8 @@ with a weak one the readings spread. The correction is kept when the CPS writes 
 - Locking and unlocking show a bubble (a closed / open padlock); while locked an amber padlock stays on the status
   bar. A key pressed while locked shows "Locked SK1 + # to unlock" again (the main firmware's SK2 + \* can't
   be pressed on the DM-32: a held SK2 hides the keys 1, 4, 7, \*). With only the keypad locked the PTT still transmits.
-- General options → Auto lock: locks the keypad and the PTT after a time without use.
+- General options → Auto lock: locks the keypad and the PTT after a time without use (Auto lock PTT Off: the keypad
+  only, unless a Lock PIN is set).
 - While the cable is in use (CPS, firmware update) the radio doesn't lock, and the auto lock time starts again after
   it.
 

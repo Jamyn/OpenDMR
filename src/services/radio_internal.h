@@ -104,6 +104,7 @@ typedef struct {
     volatile bool speaker_open;    // the squelch open: the carrier, and the tone if one is set
     volatile bool is_scanning;     // the UI scans (radio_set_scanning())
     volatile bool dual_watch;      // the scan is the dual watch's (radio_set_dual_watch()): P25 trunk following too
+    volatile bool dual_watch_held; // the dual watch stays on its path (a signal, the hang): the APRS receiver there
     // The monitor (radio_monitor()): the squelch of this frequency and mode held open, its tone not checked
     volatile bool monitor;
     uint32_t monitor_freq;

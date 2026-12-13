@@ -469,7 +469,7 @@ static const struct {
     {5, &main_menu_items[7]},  {6, &main_menu_items[6]},  {7, &options_items[0]},    {8, &options_items[1]},
     {9, &options_items[2]},    {10, &options_items[3]},   {11, &main_menu_items[9]}, {12, &main_menu_items[10]},
     {19, &options_items[6]},   {23, &channel_details_item}, {24, &main_menu_items[4]},
-    {25, &options_items[7]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
+    {25, &options_items[8]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
 };
 
 const ui_item_t *menus_quick_item(int menu)

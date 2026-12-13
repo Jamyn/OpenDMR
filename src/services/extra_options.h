@@ -49,6 +49,10 @@
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
 #define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
+#define EXTRA_OPTION_APRS_DENOISE_OFF    (1UL << 11) // APRS channels' FM straight from the baseband, its noise as it is
+                                                    // (aprs_radio.c; off: through the CPU, the noise reduced)
+#define EXTRA_OPTION_AUTOLOCK_PTT_FREE   (1UL << 12) // the auto lock takes the keypad only (#442; off: the PTT too, as
+                                                    // the main firmware)
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 

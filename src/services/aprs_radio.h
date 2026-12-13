@@ -40,9 +40,8 @@
 
 #define APRS_RADIO_TAP 20000 // 2.5 s at 8 kHz
 #define APRS_RADIO_HEARD 4   // the last frames decoded
-#define APRS_RADIO_LEVELS 64 // the last halves' levels kept (tests)
 
-// Over the cable: aprs_radio_tap_arm set to 1, the next halves go into aprs_radio_tap (aprs_radio_tap_n samples in
+// Over the cable: aprs_radio_tap_arm set to 1, the next samples go into aprs_radio_tap (aprs_radio_tap_n samples in
 // so far) until it is full, then it is 0 again.
 extern int16_t aprs_radio_tap[APRS_RADIO_TAP];
 extern volatile uint32_t aprs_radio_tap_n;
@@ -62,11 +61,15 @@ typedef struct {
 } aprs_radio_stats_t;
 extern volatile aprs_radio_stats_t aprs_radio_stats;
 
-bool aprs_radio_start(void); // the radio task (radio_rx.c aprs_rx_update()); false: the recording is busy
+// The radio task (radio_rx.c aprs_rx_update()); false: the recording is busy. speaker: the FM played from here
+// (aprs_radio_denoise), the whine out
+bool aprs_radio_start(bool speaker);
 void aprs_radio_stop(void);
-// Flags heard right after a flag since the start (a preamble; one per slicer that sees it): only while it runs
-uint32_t aprs_radio_flag_runs(void);
-// Halves (32 ms) heard loud since the start: audio on the channel, not a quiet carrier or the switch high
-uint32_t aprs_radio_loud_halves(void);
+// The speaker's FM played from here or not (the broadcast receiver has the speaker); off: returns with the audio path
+// back. Only while running with aprs_radio_denoise
+void aprs_radio_play(bool on);
+bool aprs_radio_playing(void); // the speaker's FM from here: the modem's own FM audio left off
+bool aprs_radio_denoise_wanted(void);  // the option (Sound options' APRS denoise)
+bool aprs_radio_denoise_changed(void); // running with the option as it was: to be restarted
 
 #endif

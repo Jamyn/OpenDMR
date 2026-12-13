@@ -120,6 +120,7 @@ static volatile bool tsdu_heard;
 static bool control_shown; // what the screens were told (poll())
 static TickType_t last_ldu;
 static volatile TickType_t heard_at; // a data unit with the channel's NAC decoded (p25_radio_heard_within())
+static volatile uint16_t heard_nac;  // its NAC, shown for a channel set to any NAC (p25_radio_shown_nac()); 0: none yet
 static volatile bool heard;
 static void ev(uint16_t event, uint16_t arg);
 static void note_encrypted(uint16_t group_id, bool encrypted);
@@ -466,6 +467,7 @@ static void unit(int duid)
     ev(10, (uint16_t)duid);
     heard_at = xTaskGetTickCount();
     heard = true;
+    heard_nac = f->nac | 0x8000; // bit 15: one heard (0 is a NAC too)
     radio_eco_activity(); // the receive power saving ends (it knows the FM carrier and the DMR sync only)
     switch (duid) {
     case P25_DUID_HDU:
@@ -777,6 +779,14 @@ bool p25_radio_heard_within(uint32_t ms)
     return heard && ((xTaskGetTickCount() - heard_at) < pdMS_TO_TICKS(ms));
 }
 
+uint16_t p25_radio_shown_nac(uint16_t channel_nac)
+{
+    uint16_t value = heard_nac;
+    bool any = (channel_nac == CODEPLUG_P25_NAC_RX_ANY) || (channel_nac == 0xF7F);
+
+    return (any && (value != 0)) ? (uint16_t)(value & CODEPLUG_P25_NAC_MAX) : channel_nac;
+}
+
 void p25_radio_start(void)
 {
     uint32_t control_before = control_frequency;
@@ -798,6 +808,7 @@ void p25_radio_start(void)
     retune_reset = false;
     tsdu_heard = false;
     control_shown = false;
+    heard_nac = 0; // another channel: its NAC isn't known
     if (afrx_start(&ops)) {
         heard = false;
         memset(&published, 0, sizeof(published));

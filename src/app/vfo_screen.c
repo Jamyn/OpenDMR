@@ -910,7 +910,7 @@ static bool handle_event(const ui_event_t *ev)
                 return true;
             }
             if ((ev->what & UI_DATA_AUTOLOCK) && !lock_screen_is_keypad_locked()) {
-                lock_screen_lock(true, true); // the auto lock (keypad and PTT, as the main firmware)
+                lock_screen_auto_lock();
                 return false;
             }
             if ((ev->what & UI_DATA_DUAL_WATCH) && dual_watch_show()) {
@@ -1176,7 +1176,7 @@ static void draw(void)
         } else if (v->mode == CODEPLUG_MODE_P25) {
             char nac[12];
 
-            codeplug_text_nac(codeplug_p25_nac(v), nac, sizeof(nac));
+            codeplug_text_nac(p25_radio_shown_nac(codeplug_p25_nac(v)), nac, sizeof(nac));
             // "CC": trunk following, the control channel heard (p25_radio_control_heard()); "HOLD": a talk group held
             snprintf(buffer, sizeof(buffer), "%s%s",
                      (p25_radio_held_group() != 0) ? "HOLD  " : (p25_radio_control_heard() ? "CC  " : ""), nac);

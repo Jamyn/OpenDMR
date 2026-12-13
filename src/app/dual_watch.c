@@ -455,6 +455,7 @@ static bool watch(uint32_t now)
             }
             break;
     }
+    radio_set_dual_watch_held((state == STATE_RECEIVING) || (state == STATE_HANG)); // the APRS receiver there
     if ((state != was) || ((state == STATE_RECEIVING) && ((now - redraw_ms) >= DW_REDRAW_RX_MS))) {
         redraw_ms = now;
         return true;
@@ -493,6 +494,7 @@ static void enter(void *arg)
 
 static void leave(void)
 {
+    radio_set_dual_watch_held(false);
     radio_set_dual_watch(false);
     radio_set_scanning(false);
 }

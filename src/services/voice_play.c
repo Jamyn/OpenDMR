@@ -309,7 +309,7 @@ static void feed_task(void *arg)
             write_block(false);
             if (waited(PATH_SETTLE_MS)) {
                 p25_ev_log(51, (uint16_t)(pcm_in - pcm_out)); // the amplifier on (arg: frames queued)
-                amps(want_voice, want_beep);
+                amps(want_voice && !cfg.squelch_amp, want_beep);
                 go(AMP);
             }
             break;
@@ -332,7 +332,7 @@ static void feed_task(void *arg)
                 first_block = true;
                 agc_reset();
             }
-            amps(want_voice, want_beep);
+            amps(want_voice && !cfg.squelch_amp, want_beep);
             write_block(true);
             break;
         default: // STOP: the amplifier off, then the path back
@@ -424,6 +424,11 @@ void voice_play_end(void)
     wanted = false;
     call_on = false;
     have_first = false;
+}
+
+bool voice_play_idle(void)
+{
+    return state == OFF;
 }
 
 /* ---- the beeps (sound.c) ---- */

@@ -985,7 +985,7 @@ static bool handle(const ui_event_t *ev)
                 return true; // a test's values (cli_ui.c): this channel's until it is loaded again, not written
             }
             if ((ev->what & UI_DATA_AUTOLOCK) && !lock_screen_is_keypad_locked()) {
-                lock_screen_lock(true, true); // the auto lock (keypad and PTT, as the main firmware)
+                lock_screen_auto_lock();
                 return false;
             }
             if ((ev->what & UI_DATA_DUAL_WATCH) && dual_watch_show()) {
@@ -1128,7 +1128,7 @@ static void draw(void)
         // long, and the status bar has the GPS and scan icons too)
         char nac[12];
 
-        codeplug_text_nac(codeplug_p25_nac(&channel), nac, sizeof(nac));
+        codeplug_text_nac(p25_radio_shown_nac(codeplug_p25_nac(&channel)), nac, sizeof(nac));
         // "CC": trunk following, the control channel heard (p25_radio_control_heard()); "HOLD": a talk group held
         snprintf(cc_text, sizeof(cc_text), "%s%s",
                  (p25_radio_held_group() != 0) ? "HOLD  " : (p25_radio_control_heard() ? "CC  " : ""), nac);

@@ -54,6 +54,7 @@
 #include "cable_link.h"
 #include "sound.h"
 #include "keymap.h"
+#include "extra_options.h"
 #include "ui.h"
 
 #define SHOW_MS  1000
@@ -121,6 +122,13 @@ void lock_screen_lock(bool keypad, bool ptt)
     security_set_locked(keypad_locked);
     ui_home();
     show();
+}
+
+// The auto lock (idle.c, UI_DATA_AUTOLOCK): the keypad, and the PTT unless General options' "Auto lock PTT" is off
+// (#442; on: as the main firmware). A PTT locked by hand stays locked
+void lock_screen_auto_lock(void)
+{
+    lock_screen_lock(true, ptt_locked || !extra_option(EXTRA_OPTION_AUTOLOCK_PTT_FREE));
 }
 
 void lock_screen_unlock(void)

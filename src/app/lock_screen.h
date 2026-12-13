@@ -35,6 +35,7 @@
 // The keypad and PTT lock (uiLockScreen.c). The main menu locks: * the keypad, # toggles the PTT lock.
 void lock_screen_lock(bool keypad, bool ptt); // goes home and shows "Locked" a moment; false, false: unlocks
 void lock_screen_unlock(void);                // shows "Unlocked" (the PIN screen, after the lock PIN)
+void lock_screen_auto_lock(void);             // the home screens' auto lock: the keypad, the PTT as the option has it
 // At start: locked when the lock PIN is on (not the power-on PIN); the lock screen to show over the home screen,
 // or NULL
 const ui_screen_t *lock_screen_start(void);

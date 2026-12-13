@@ -33,8 +33,9 @@
  * the event (ui_tune()). A change is in use at once and kept (no OK / Cancel): the channel is written to the codeplug
  * (a VFO saved) once, when the screen is left (the right key, held: home) or at the power off.
  * Rx, Tx and DMR ID: the keypad enters a number (8 digits, then the left key or the 8th digit sets it, LEFT deletes,
- * the right key cancels); LEFT / RIGHT on Rx / Tx set Tx to Rx plus a repeater shift. The name is edited in place
- * with text_entry.c (keypad letters, LEFT / RIGHT move, SK2 + LEFT deletes, SK2 + RIGHT inserts).
+ * the right key cancels); P25's NAC the same in 3 hex digits, 2 and 3 tapped again giving A - C and D - F (#474).
+ * LEFT / RIGHT on Rx / Tx set Tx to Rx plus a repeater shift. The name is edited in place with text_entry.c (keypad
+ * letters, LEFT / RIGHT move, SK2 + LEFT deletes, SK2 + RIGHT inserts).
  *
  * The main firmware changes a copy, applied by the left key, written to the codeplug only with SK2 held (else the
  * change lasts until the channel is left); here the change is in use at once and always written.
@@ -120,6 +121,7 @@ enum {
 #define NAME_LENGTH    CODEPLUG_NAME_LENGTH
 #define DIGITS         8
 #define FREQ_DOT_AFTER 3
+#define NAC_DIGITS     3 // P25's NAC in hex
 #define VALUE_SIZE     32
 
 // Repeater shifts of LEFT / RIGHT on Rx / Tx, in 100 kHz
@@ -734,7 +736,8 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
 
 static bool is_number_item(int item)
 {
-    return (item == ITEM_RX) || (item == ITEM_TX) || ((item == ITEM_DMR_ID) && is_dmr());
+    return (item == ITEM_RX) || (item == ITEM_TX) || ((item == ITEM_DMR_ID) && is_dmr()) ||
+           ((item == ITEM_COLOUR_CODE) && is_p25()); // the NAC: 3 hex digits (#474)
 }
 
 // The number entered: true when it was set
@@ -745,6 +748,8 @@ static bool entry_set(uint32_t value)
             return false;
         }
         set_dmr_id(value);
+    } else if (entry_item == ITEM_COLOUR_CODE) {
+        codeplug_set_p25_nac(edit, (uint16_t)value); // 3 hex digits: 0x000 - 0xFFF, all of them NACs
     } else if (!codeplug_frequency_is_valid(value)) {
         return false;
     } else if (entry_item == ITEM_RX) {
@@ -1082,6 +1087,12 @@ static bool handle(const ui_event_t *ev)
     }
 
     if ((ev->type == UI_EVENT_KEY_PRESS) && (digit >= 0) && !(ev->modifiers & UI_MODIFIER_SK2)) {
+        if ((item == ITEM_COLOUR_CODE) && is_p25()) { // the NAC typed in hex (#474): 2 / 3 tapped give A - F
+            entry = (digit_entry_t){.max = NAC_DIGITS, .hex = true};
+            entry_item = item;
+            entry_keeps_offset = false;
+            return digit_entry_handle(&entry, ev, entry_set);
+        }
         if (is_number_item(item) && ((item == ITEM_DMR_ID) || (digit != 0))) { // no frequency under 100 MHz
             bool id = (item == ITEM_DMR_ID);
 
@@ -1123,15 +1134,17 @@ static void draw_entry(int item)
 {
     const int32_t card_y = HEADER_LINE_Y + 6;
     const int32_t card_h = 68;
-    bool id = (item == ITEM_DMR_ID);
+    bool id = (item == ITEM_DMR_ID) || (item == ITEM_COLOUR_CODE); // a number, not a frequency (the ID, the NAC)
     // a frequency: after the card's colour edge (the frequency cards only have one), the ID on a plain card
     const int32_t x = id ? (WIDGET_SAFE + 10) : (WIDGET_SAFE + CARD_EDGE + 8);
     theme_colour_t colour = id ? THEME_COLOUR_ACCENT : ((item == ITEM_TX) ? THEME_COLOUR_TX : THEME_COLOUR_RX);
 
     bars_draw_title(text(TEXT_CHANNEL_DETAILS), NULL);
     card_draw(card_y, card_y + card_h, CARD_RADIUS, !id, theme_colour(colour));
-    draw_text(x, card_y + 3, (id ? text(TEXT_DMR_ID) : text((item == ITEM_TX) ? TEXT_UI_TX : TEXT_UI_RX)),
-              &font_roboto12_bold, FONT_ALIGN_LEFT, colour);
+    const char *title = (item == ITEM_COLOUR_CODE) ? "NAC"
+                        : id                       ? text(TEXT_DMR_ID)
+                                                   : text((item == ITEM_TX) ? TEXT_UI_TX : TEXT_UI_RX);
+    draw_text(x, card_y + 3, title, &font_roboto12_bold, FONT_ALIGN_LEFT, colour);
     if (id) {
         digit_entry_draw(&entry, x, card_y + 10); // roboto44: the digits' baseline 51 rows down the card
     } else {

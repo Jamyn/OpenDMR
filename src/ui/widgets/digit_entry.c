@@ -27,6 +27,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include "widgets.h"
 #include "draw.h"
 #include "fonts.h"
@@ -49,12 +50,20 @@ void digit_entry_stop(digit_entry_t *entry)
 uint32_t digit_entry_value(const digit_entry_t *entry)
 {
     uint32_t value = 0;
+    uint32_t base = entry->hex ? 16 : 10;
     int count = (entry->zero_fill ? entry->max : entry->count);
 
     for (int i = 0; i < count; i++) {
-        value = (value * 10) + ((i < entry->count) ? (uint32_t)(entry->digits[i] - '0') : 0);
+        char c = (i < entry->count) ? entry->digits[i] : '0';
+        value = (value * base) + (uint32_t)((c >= 'A') ? (c - 'A' + 10) : (c - '0'));
     }
     return value;
+}
+
+// hex: what a key gives when tapped again (the letters printed on it), NULL: the digit only
+static const char *hex_taps(int digit)
+{
+    return (digit == 2) ? "2ABC" : ((digit == 3) ? "3DEF" : NULL);
 }
 
 // The number entered to set(): the entry ends when it was set
@@ -71,11 +80,67 @@ static void apply(digit_entry_t *entry, digit_entry_set_t set)
     }
 }
 
+// hex: the digit being tapped taken (the last one: the number set)
+static void take_tapped(digit_entry_t *entry, digit_entry_set_t set)
+{
+    if (entry->tapping == 0) {
+        return;
+    }
+    entry->tapping = 0;
+    if (entry->count == entry->max) {
+        apply(entry, set);
+    }
+}
+
+static bool handle_hex_digit(digit_entry_t *entry, int digit, digit_entry_set_t set)
+{
+    const char *taps = hex_taps(digit);
+
+    if (taps && (entry->tapping == (digit + 1)) && (entry->count > 0)) { // tapped again: the next of its characters
+        char *last = &entry->digits[entry->count - 1];
+        const char *at = strchr(taps, *last);
+
+        *last = ((at != NULL) && (at[1] != 0)) ? at[1] : taps[0];
+        ui_timer_start(DIGIT_ENTRY_TAP_MS);
+        return true;
+    }
+    bool was_full = (entry->count == entry->max);
+
+    take_tapped(entry, set);
+    if (was_full || (entry->count >= entry->max)) {
+        return true; // the number was set (or refused) by the tapped one: this key not a new digit
+    }
+    entry->digits[entry->count++] = (char)('0' + digit);
+    if (taps) {
+        entry->tapping = (uint8_t)(digit + 1);
+        ui_timer_start(DIGIT_ENTRY_TAP_MS);
+    } else if (entry->count == entry->max) {
+        apply(entry, set);
+    }
+    return true;
+}
+
 bool digit_entry_handle(digit_entry_t *entry, const ui_event_t *ev, digit_entry_set_t set)
 {
     int digit = ui_key_digit(ev->key);
     bool press = (ev->type == UI_EVENT_KEY_PRESS);
 
+    if (entry->hex) {
+        if (ev->type == UI_EVENT_TIMER) {
+            if (entry->tapping == 0) {
+                return false;
+            }
+            take_tapped(entry, set);
+            return true;
+        }
+        if (press && (digit >= 0)) {
+            return handle_hex_digit(entry, digit, set);
+        }
+        if ((press || (ev->type == UI_EVENT_KEY_LONG)) && (digit < 0)) {
+            entry->tapping = 0; // another key pressed: the tapped digit taken as it is (left / right / ok below); a
+                                // digit's own release keeps the tapping
+        }
+    }
     if (press && (digit >= 0) && (entry->count < entry->max)) {
         entry->digits[entry->count++] = (char)('0' + digit);
         if (entry->count == entry->max) {

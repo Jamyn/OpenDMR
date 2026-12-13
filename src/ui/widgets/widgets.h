@@ -349,14 +349,20 @@ typedef struct {
     uint8_t dot_after;  // digits before the decimal point, 0: no point
     bool zero_fill;     // the value counts the digits not entered as zeros (a frequency)
     bool ok_on_release; // the left key sets on its release (else on its press)
+    bool hex;           // hexadecimal: 2 and 3 tapped again within DIGIT_ENTRY_TAP_MS give A B C, D E F (the letters on
+                        // the keys); the screen passes its UI_EVENT_TIMER on (the tapped digit taken)
+    uint8_t tapping;    // hex: the key being tapped + 1, 0: none
 } digit_entry_t;
+
+#define DIGIT_ENTRY_TAP_MS 1000 // as the names' (text_entry.h)
 
 bool digit_entry_active(const digit_entry_t *entry);
 void digit_entry_stop(digit_entry_t *entry);
 uint32_t digit_entry_value(const digit_entry_t *entry);
 // A key: a digit pressed is added (it starts the entry: the caller filters the digits that can't start one); while
 // entering, LEFT deletes, the left key or the last digit gives the number to set() (refused: the last digit is taken
-// back), the right key's release cancels. true: handled; false: not one of these keys
+// back), the right key's release cancels. hex: a digit tapped on 2 or 3 is taken by the time (UI_EVENT_TIMER), another
+// key or the left key; true: handled; false: not one of these keys
 bool digit_entry_handle(digit_entry_t *entry, const ui_event_t *ev, digit_entry_set_t set);
 // The digits entered, then unlit zeros, the next one underlined; font_roboto44_bold from x, y
 void digit_entry_draw(const digit_entry_t *entry, int32_t x, int32_t y);

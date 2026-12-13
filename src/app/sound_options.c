@@ -39,6 +39,7 @@
 #include "text.h"
 #include "options.h"
 #include "sound.h"
+#include "extra_options.h"
 
 #define TIMEOUT_BEEP_ON 2 // the value kept for on (settings.c default)
 #define BEEP_VOLUME_ZERO     2 // divider: (2 - divider) x 3 dB, from +6 dB (0) to -24 dB (10)
@@ -328,6 +329,24 @@ static void dmr_rx_agc_change(int direction, uint8_t modifiers)
     settings.dmr_rx_agc = (uint8_t)CLAMP(v + direction, 0, DMR_RX_AGC_MAX);
 }
 
+// The noise reduction of the FM on the APRS channels (aprs_radio.c; the receiver restarts with it, radio_rx.c)
+static void aprs_denoise_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_APRS_DENOISE_OFF) ? TEXT_OFF : TEXT_ON));
+}
+
+static void aprs_denoise_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_APRS_DENOISE_OFF, direction < 0); // the radio task's next tick restarts it
+}
+
+static const ui_custom_t aprs_denoise = {
+    .format = aprs_denoise_format,
+    .change = aprs_denoise_change,
+    .is_bool = true,
+};
+
 static const ui_custom_t dmr_rx_agc = {
     .format = dmr_rx_agc_format,
     .change = dmr_rx_agc_change,
@@ -503,6 +522,7 @@ static const ui_item_t sound_options_items[] = {
     {TEXT_VOX_TAIL, ICONS_COUNT, UI_ITEM_CUSTOM, &vox_tail, NULL},
     {TEXT_AUDIO_PROMPT, ICONS_COUNT, UI_ITEM_CUSTOM, &prompt, NULL},
     {TEXT_DMR_RX_AGC, ICONS_COUNT, UI_ITEM_CUSTOM, &dmr_rx_agc, NULL},
+    {TEXT_APRS_DENOISE, ICONS_COUNT, UI_ITEM_CUSTOM, &aprs_denoise, NULL},
 };
 
 const ui_list_t sound_options = {

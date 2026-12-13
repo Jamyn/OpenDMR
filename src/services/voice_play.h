@@ -47,6 +47,8 @@ typedef struct {
     volatile uint32_t *writes;              //   voice blocks written
     void (*tap)(const int16_t *x, int n);   // the voice written (debug taps), or NULL
     bool agc;                               // the receive AGC (settings.dmr_rx_agc) on this voice (not on SSB)
+    bool squelch_amp;                       // the amplifier and the green LED left to the FM squelch (APRS channels):
+                                            //   played all the time, heard while the squelch has the speaker on
 } voice_play_cfg_t;
 
 // The queue empty, the playback allowed (a receiver starting, or back from transmitting)
@@ -65,6 +67,8 @@ uint32_t voice_play_queued_samples(void);
 void voice_play_put(void);
 // The call over: what is queued played out, then the speaker off
 void voice_play_end(void);
+// Nothing played, the audio path back (the task's state off)
+bool voice_play_idle(void);
 // The beeps (sound.c), mixed into the voice: the source on (the speaker turned on if it is off); ready: playing (the
 // amplifier started); a block of 16 samples at a time (false: the last not taken yet; the FIFO paces them); off (the
 // speaker off once no source is left)

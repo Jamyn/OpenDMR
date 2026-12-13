@@ -58,7 +58,7 @@ EDITORS = CProgram(
 
 CHANNEL_DETAILS = ('cd_row_order', 'cd_rows', 'cd_fm_rows', 'cd_save', 'cd_back', 'cd_back_unchanged', 'cd_colour_code',
                    'cd_squelch', 'cd_power', 'cd_tot', 'cd_step', 'cd_ssb_step', 'cd_dmr_id', 'cd_dmr_id_limits', 'cd_frequencies', 'cd_shift',
-                   'cd_flags', 'cd_tones', 'cd_modes', 'cd_lists', 'cd_name', 'cd_vfo', 'cd_no_channel',
+                   'cd_flags', 'cd_tones', 'cd_modes', 'cd_lists', 'cd_name', 'cd_vfo', 'cd_vfo_target', 'cd_no_channel',
                    'cd_power_off')
 CHANNEL_DETAILS_BUGS = (
     fault('cd_deleted_contact', 'channel_details.c format_item(): a channel contact whose slot was deleted shows an '
@@ -124,12 +124,16 @@ def test_contacts(check_c, scenario):
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_timeout_beep', 'op_rx_agc', 'op_rx_beep', 'op_vox', 'op_prompt',
            'op_tx_tones', 'op_saved_on_change', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps',
            'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_aprs_smart_ranges', 'op_display', 'op_ranges',
-           'op_main_menu_keys', 'op_quick_ids', 'op_row_numbers', 'op_digit_jump')
+           'op_main_menu_keys', 'op_row_numbers', 'op_digit_jump', 'op_p25_hang')
 OPTIONS_BUGS = (
     fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
                               'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
+    fault('op_quick_ids', 'menus.c quick_menus[]: the quick keys point into options_items[] by index, and Freq cal '
+                          'was put in before APRS options: quick menu 25 (APRS options in the CPS) opens the '
+                          'frequency correction',
+          'quick menu 25'),
 )
 
 

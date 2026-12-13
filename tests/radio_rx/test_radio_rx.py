@@ -27,7 +27,11 @@ SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_f
              # #507: a signal for the APRS gate from two readings in a row
              'aprs_gate_dip', 'aprs_gate_dip_open',
              # #517: one reading opens the squelch while scanning; #510 NXDN96's receiver and IF bandwidth
-             'squelch_scan_one_read', 'nxdn96_rx')
+             'squelch_scan_one_read', 'nxdn96_rx',
+             # #394: the APRS gate's signal under the channel's quiet noise
+             'aprs_gate_quiet_noise',
+             # radio_retune(): the frequency correction in use at once (freq_cal.h)
+             'radio_retune')
 FAULTS = (
     fixed('digital_retune_s_meter'),  # #447
     fault('digital_tuned_on_call', "radio_rx.c noise_floor(): on another frequency the first reading after the 500 ms "

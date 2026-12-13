@@ -1512,6 +1512,35 @@ static void ysf_gps(void)
     aprs_has_config = false;
 }
 
+// #394: the PTT with the APRS receiver running and the speaker on (squelch 1): the amplifier off first and silent
+// (APRS_GATE_AMP_STOP_MS, 20 ms) before the recording stops and the audio switch goes high, then the transmission
+static void fm_tx_aprs_amp(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    chan(&c, CODEPLUG_MODE_FM, 14439000);
+    c.sql = 1; // the speaker always on
+    air_noise = 255;
+    tune(&c);
+    radio_aprs_receive(RADIO_APRS_RX_CABLE, true);
+    passes(2);
+    check(rs.aprs_running && pins[PIN_AUDIO_AMP] == 1, "the APRS receiver %d, the speaker %d before the PTT",
+          rs.aprs_running, pins[PIN_AUDIO_AMP]);
+    log_reset();
+    radio_transmit(true);
+    passes(1);
+    ORDER("PTT with the APRS receiver", "gpio(35,0)", "delay(20)", "aprs_radio_stop", "gpio(2f,1)",
+          "trx_set_frequency(14439000,0)", "trx_transmit(0)");
+    check(count("gpio(35,1)") == 0, "the speaker's amplifier on again %d times at the PTT", count("gpio(35,1)"));
+    check(radio_is_transmitting() && !rs.aprs_running, "not transmitting, or the APRS receiver kept");
+    radio_transmit(false);
+    passes(2);
+    check(rs.aprs_running, "the APRS receiver not back after the transmission");
+    radio_aprs_receive(RADIO_APRS_RX_CABLE, false);
+    passes(1);
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1524,7 +1553,7 @@ int main(int argc, char **argv)
         {"vox_holds", vox_holds}, {"vox_release_refused", vox_release_refused},
         {"vox_release_ptt_held", vox_release_ptt_held}, {"vox_late_start", vox_late_start},
         {"ssb_tx", ssb_tx}, {"ssb_tx_cpu", ssb_tx_cpu}, {"ssb_test", ssb_test}, {"ssb_test_dmr", ssb_test_dmr},
-        {"ssb_to_digital", ssb_to_digital}, {"vox_ssb_off", vox_ssb_off}, {"ysf_gps", ysf_gps},
+        {"ssb_to_digital", ssb_to_digital}, {"fm_tx_aprs_amp", fm_tx_aprs_amp}, {"vox_ssb_off", vox_ssb_off}, {"ysf_gps", ysf_gps},
     };
 
     if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)

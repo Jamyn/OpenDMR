@@ -27,3 +27,12 @@ def test_trx_afc(check_c, scenario, checks):
 @pytest.mark.parametrize('scenario,checks', plain(BANDWIDTH))
 def test_trx_bandwidth(check_c, scenario, checks):
     run(check_c, TRX, scenario, checks)
+
+
+# The frequency correction (freq_cal.h): every frequency word, receive, transmit and the DMR bursts
+CORRECTION = ('fd6818_correction', 'fd6818b_correction')
+
+
+@pytest.mark.parametrize('scenario,checks', plain(CORRECTION))
+def test_trx_correction(check_c, scenario, checks):
+    run(check_c, TRX, scenario, checks)

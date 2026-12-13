@@ -382,6 +382,7 @@ static void scenario_state_ui(void)
         {&message_box_screen, "message_box"},   {&calibration_screen, "calibration"},
         {&firmware_info_screen, "firmware_info"}, {&radio_info_screen, "radio_info"},
         {&channel_grid_screen, "channel_grid"}, {&channel_value_screen, "channel_value"},
+        {&freq_cal_screen, "freq_cal"},
     };
     static const ui_screen_t another = {0};
 

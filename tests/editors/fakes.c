@@ -197,6 +197,11 @@ void tx_target_set(uint32_t id, bool private_call)
     fake_tx_sets++;
 }
 void tx_target_set_timeslot(int timeslot) { fake_tx_timeslot = timeslot; }
+// #516: a VFO's details giving way to a changed contact or TG list, and a changed timeslot (VFO A 0, B 1)
+int fake_vfo_forgets[2];
+int fake_vfo_timeslot[2];
+void tx_target_vfo_forget(int vfo) { fake_vfo_forgets[vfo & 1]++; }
+void tx_target_vfo_set_timeslot(int vfo, int timeslot) { fake_vfo_timeslot[vfo & 1] = timeslot; }
 #if !defined(TX_SCREEN_ONLY) // the transmit screen's program has the real one
 bool tx_screen_send_dtmf(const uint8_t *code)
 {

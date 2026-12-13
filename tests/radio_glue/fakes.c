@@ -59,6 +59,8 @@ bool fake_fifo_finish_keyed;
 uint32_t fake_fifo_underruns;
 uint32_t fake_mod_scale;
 bool fake_low_power;
+uint32_t fake_p25_hang_ms = 400; // extra_options_p25_hang_ms(): its first step, the default (#498)
+uint32_t extra_options_p25_hang_ms(void) { return fake_p25_hang_ms; }
 static uint32_t rx_start_us;
 
 static void receive_again(void)

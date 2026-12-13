@@ -112,6 +112,8 @@ extern uint32_t fake_tx_id;
 extern bool fake_tx_private;
 extern int fake_tx_sets;
 extern int fake_tx_timeslot;
+extern int fake_vfo_forgets[2];  // tx_target_vfo_forget() per VFO (#516)
+extern int fake_vfo_timeslot[2]; // tx_target_vfo_set_timeslot()'s last timeslot per VFO, 0: none
 extern radio_tx_check_t fake_tx_check; // what radio_tx_check() answers
 extern int fake_own_id;
 extern bool fake_dtmf_ok;

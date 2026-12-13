@@ -40,7 +40,7 @@ volatile uint8_t ssb_tx_enabled; // ssb_tx.c: Radio options' SSB TX (codeplug_mo
 const ui_screen_t channel_screen, vfo_screen, dual_watch_screen, channel_details_screen, fm_radio_screen, gps_screen,
     rssi_screen, satellite_screen, last_heard_screen, number_entry_screen, pin_screen, cps_screen, hotspot_screen,
     message_box_screen, calibration_screen, list_screen, pick_list_screen, key_settings_screen, firmware_info_screen,
-    radio_info_screen, channel_grid_screen, channel_value_screen;
+    radio_info_screen, channel_grid_screen, channel_value_screen, freq_cal_screen;
 
 static int ui_taken; // the posted events the fake UI task has seen
 

@@ -993,6 +993,58 @@ static void trunk_no_voice(void)
     check("no call shown or logged", !call_now(&c) && (p25_call_log_head == log0) && (fake_play_ends == 0));
 }
 
+// #498: the voice channel hang (Radio options, 2 s here): after a followed call's TDU the radio stays on its voice
+// channel, a reply there followed and played as a call of its own with its own hang after it, back to the control
+// channel when the hang passes with nothing; a call whose voice just stops hangs as well; its talk group locked out
+// in the hang: back at once. At the default 0.4 s (trunk_follow) nothing hangs
+static void trunk_hang(void)
+{
+    p25_call_t c;
+
+    fake_p25_hang_ms = 2000;
+    trunk_start(DMR_DESTINATION_FILTER_NONE);
+    air_tsdu(NAC, IDEN, grant(0, 1, 100, 100, 1234), FILLER);
+    air_call(NAC, 100, 1234, P25_ALGID_CLEAR, 2, true);
+    channel_quiet(400);
+    glue_feed_audio();
+    check("the TDU: the call ended", !call_now(&c));
+    check("the TDU: on the voice channel for the hang", p25_radio_following() && (follows_n == 1));
+    glue_idle(1000);
+    check("1 s into the hang: still on the voice channel", p25_radio_following() && (follows_n == 1));
+
+    uint32_t log0 = p25_call_log_head;
+    int ends = fake_play_ends;
+    air_call(NAC, 100, 5678, P25_ALGID_CLEAR, 2, false); // the reply, on the voice channel
+    glue_feed_audio();
+    check("the reply: a call of its own, its caller", call_now(&c) && (c.tgid == 100) && (c.src == 5678));
+    check_int("the reply followed where it was: not tuned again", follows_n, 1);
+    air_tdu(NAC);
+    channel_quiet(400);
+    glue_feed_audio();
+    check("the reply ended, logged", !call_now(&c) && (p25_call_log_head == log0 + 1) && (fake_play_ends > ends));
+    glue_idle(1500);
+    check("the reply's own hang: 1.5 s on, still on the voice channel", p25_radio_following() && (follows_n == 1));
+    glue_idle(700);
+    check("the hang over: back to the control channel", !p25_radio_following() && (follows_n == 2) &&
+                                                         (follows[1] == CONTROL));
+
+    // the voice gone without a TDU (CALL_TIMEOUT): hangs too
+    channel_reset();
+    channel_quiet(1600);
+    air_tsdu(NAC, IDEN, grant(0, 1, 100, 100, 1234), FILLER);
+    air_call(NAC, 100, 1234, P25_ALGID_CLEAR, 2, false);
+    glue_feed_audio();
+    check("followed again", call_now(&c) && (follows_n == 3));
+    glue_idle(600);
+    check("the voice gone 600 ms: the call ended, hanging", !call_now(&c) && p25_radio_following() &&
+                                                            (follows_n == 3));
+    // its talk group locked out in the hang: back at once
+    p25_radio_drop_group(100);
+    glue_poll(8);
+    check("locked out in the hang: back to the control channel", !p25_radio_following() && (follows_n == 4) &&
+                                                                 (follows[3] == CONTROL));
+}
+
 // The followed call's talk group locked out meanwhile (p25_radio_drop_group()): back at the next poll; another
 // group's: nothing
 static void trunk_drop(void)
@@ -1570,6 +1622,7 @@ const scenario_t p25_scenarios[] = {
     {"p25_trunk_follow", trunk_follow},
     {"p25_trunk_no_voice", trunk_no_voice},
     {"p25_trunk_drop", trunk_drop},
+    {"p25_trunk_hang", trunk_hang}, // #498
     {"p25_trunk_off", trunk_off},
     {"p25_trunk_lockout", trunk_lockout},
     {"p25_trunk_encrypted", trunk_encrypted},

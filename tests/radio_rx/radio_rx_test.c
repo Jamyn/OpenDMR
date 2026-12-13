@@ -1185,6 +1185,41 @@ static void squelch_uptime(void)
 }
 
 // A strong DMR signal on one channel, then a change to a silent one: the passes after it
+// radio_retune() (a new frequency correction, freq_cal.h): the channel tuned again where it is, an FM one moved
+// (trx_tune(), the squelch kept open), a digital one set up again; no channel: nothing
+static void radio_retune_same(void)
+{
+    codeplug_channel_t c;
+
+    boot();
+    log_reset();
+    radio_retune();
+    passes(1);
+    check(count_prefix("trx_tune") == 0 && count_prefix("trx_set_frequency") == 0, "no channel: tuned");
+
+    chan(&c, CODEPLUG_MODE_FM, 14652000);
+    air_noise = 0;
+    tune(&c);
+    passes(SQUELCH_READS);
+    expect_squelch("FM before the retune", true, true);
+    log_reset();
+    radio_retune();
+    passes(1);
+    check(has("trx_tune(14652000)") && count_prefix("trx_set_frequency") == 0,
+          "FM: radio_retune() not a trx_tune() to the same frequency");
+    check(!has("gpio(35,0)"), "FM: the retune closed the squelch");
+    expect_squelch("FM after the retune", true, true);
+
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    air_noise = 255;
+    tune(&c);
+    passes(2);
+    log_reset();
+    radio_retune();
+    passes(1);
+    check(count_prefix("trx_set_frequency(43000000") == 1, "DMR: radio_retune() did not set the channel up again");
+}
+
 static void retune_from_signal(void)
 {
     codeplug_channel_t a, b;
@@ -2017,15 +2052,21 @@ static void aprs_gate_packet(void)
     expect_gate("that packet's end", false, false);
     check(has("trx_af_out(0)"), "that packet's end: the FD6818's audio out not muted again");
 
-    // just after a tune the reading is not settled: no look
+    // just after a tune the reading is not settled: no look. #394: the settled readings are the new channel's quiet
+    // noise, so a signal already on it at the tune is not looked at; once it goes, the next one is
     chan(&c, CODEPLUG_MODE_FM, 14480000);
     air_noise = 60;
     tune(&c);
     expect_gate("a signal in the settle after a tune", false, false);
     passes(1);
     expect_gate("one settled reading: the settle's not counted", false, false);
-    passes(1);
-    expect_gate("a signal once settled", true, false);
+    passes(4);
+    expect_gate("a signal on the channel from the tune: its quiet noise, not looked at", false, false);
+    air_noise = 255;
+    passes(2);
+    air_noise = 60;
+    passes(GATE_READS);
+    expect_gate("the next signal after it", true, false);
 
     // the receiver stopped (a scan): the switch high
     log_reset();
@@ -2231,6 +2272,71 @@ static void aprs_gate_amp_wake(void)
     expect_gate("the amplifier off 20 ms: the switch high", false, false);
 }
 
+// #394: a signal is a reading APRS_GATE_QUIET_MARGIN (12) under the channel's quiet noise (its highest readings, down 1
+// a second while nothing is heard), aprs_gate_level at most: a channel whose noise alone reads around the level (437.8
+// MHz: 53-66) never starts a look on its own dips, a signal well under it does; the quiet noise taken again after a tune
+#define GATE_QUIET_MARGIN 12
+static void aprs_gate_quiet_noise(void)
+{
+    codeplug_channel_t c;
+
+    aprs_channel(5);
+    chan(&c, CODEPLUG_MODE_FM, 43780000);
+    c.sql = 9; // the squelch opens under 46: these readings are the gate's alone
+    air_noise = 66; // a noisy channel: its quiet noise 66, a signal under 54
+    tune(&c);
+    passes(4);
+    log_reset();
+    for (int i = 0; i < 400; i++) { // 10 s of the noise between 54 and 66, two dips in a row now and then
+        static const uint8_t NOISE[] = {66, 58, 55, 63, 54, 54, 60, 65, 57, 56};
+        air_noise = NOISE[i % 10];
+        passes(1);
+        if (pins[PIN_AUDIO_SW] == 0) {
+            expect_gate("the noise alone around the gate's level", false, false);
+            break;
+        }
+    }
+    check(!has("trx_af_out(1)"), "the noise alone around the gate's level: the FD6818's audio out opened");
+    air_noise = 53; // 13 under the quiet noise
+    passes(GATE_READS);
+    expect_gate("a signal 13 under the quiet noise", true, false);
+    air_noise = 255;
+    passes(GATE_HANG_MS / SAMPLE_MS + 2);
+    expect_gate("that signal gone", false, false);
+
+    // the quiet noise held at its highest reading, then down 1 a second while nothing is heard
+    chan(&c, CODEPLUG_MODE_FM, 14480000);
+    c.sql = 9;
+    air_noise = 72; // its quiet noise 72: a signal under 60
+    tune(&c);
+    passes(4);
+    air_noise = 66;
+    passes(1000 / SAMPLE_MS + 1);
+    air_noise = 59;
+    passes(GATE_READS + 1);
+    expect_gate("the quiet noise down from 72 to 71 after 1 s: 59 not a signal", false, false);
+    air_noise = 66;
+    passes(8 * 1000 / SAMPLE_MS);
+    air_noise = 54;
+    passes(GATE_READS + 1);
+    expect_gate("the quiet noise down to the readings' 66, not under them: 54 not a signal", false, false);
+    air_noise = 53;
+    passes(GATE_READS);
+    expect_gate("53: a signal", true, false);
+    air_noise = 255;
+    passes(GATE_HANG_MS / SAMPLE_MS + 2);
+
+    // a quiet channel: aprs_gate_level the most a signal reads (the margin never lifts it)
+    air_noise = 255;
+    passes(4);
+    air_noise = (uint8_t)aprs_gate_level;
+    passes(GATE_READS + 1);
+    expect_gate("at the gate's level under a quiet noise of 255: not a signal", false, false);
+    air_noise = (uint8_t)(aprs_gate_level - 1);
+    passes(GATE_READS);
+    expect_gate("under the gate's level: a signal", true, false);
+}
+
 // The FM broadcast receiver playing keeps the switch high; its amplifier coming on while looking puts it high at once
 static void aprs_gate_broadcast(void)
 {
@@ -2359,7 +2465,8 @@ int main(int argc, char **argv)
         {"aprs_gate_quiet", aprs_gate_quiet}, {"aprs_gate_amp", aprs_gate_amp},
         {"aprs_gate_amp_wake", aprs_gate_amp_wake},
         {"aprs_gate_dip", aprs_gate_dip}, {"aprs_gate_dip_open", aprs_gate_dip_open},
-        {"aprs_gate_broadcast", aprs_gate_broadcast}, {"ssb_rx", ssb_rx},
+        {"aprs_gate_broadcast", aprs_gate_broadcast}, {"aprs_gate_quiet_noise", aprs_gate_quiet_noise},
+        {"radio_retune", radio_retune_same}, {"ssb_rx", ssb_rx},
     };
 
     if (argc < 2) { // [--no-dump]: nothing else is printed anyway (testlib/known_fault.py)

@@ -1942,6 +1942,15 @@ static bool card_of_scan(const char *title, const char *right)
     return at && rx && (at->y >= rx->bottom) && !shown_find(text(TEXT_UI_TX)) && (!right || shown_find(right));
 }
 
+// #528: the range in MHz without the zeros at its end, drawn clear of the card's title on its line
+static bool range_clear_of_title(const char *title, const char *range)
+{
+    const shown_t *t = shown_find(title);
+    const shown_t *r = shown_find(range);
+
+    return t && r && ((r->y >= t->bottom) || (r->bottom <= t->y) || (r->x >= t->end));
+}
+
 // Manual 7: SK1 + UP scans the VFO's range (the band without limits) on the scan's card (#382); a signal pauses it, *
 // skips the frequency; UP / DOWN pause it there, again go on that way at once; the knob goes on its way; RED stops it
 static void vfo_scan(void)
@@ -1953,7 +1962,8 @@ static void vfo_scan(void)
     start_vfo();
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("SK1 + UP: scanning", radio_scanning && vfo_screen_scanning() == 1);
-    CHECK("the card: scanning, the band as its range", card_of_scan(text(TEXT_SCAN_SCANNING), "137.000 - 180.000"));
+    CHECK("the card: scanning, the band as its range", card_of_scan(text(TEXT_SCAN_SCANNING), "137 - 180"));
+    CHECK("the range clear of the title", range_clear_of_title(text(TEXT_SCAN_SCANNING), "137 - 180"));
     CHECK("the card's keys", shown_find(text(TEXT_SCAN_HINT_SCANNING)) != NULL);
     advance(35);
     CHECK("one step up", radio_channel.rx_freq == 14551250);
@@ -2002,7 +2012,8 @@ static void vfo_scan(void)
     type("14600000");
     tap_with(UI_KEY_UP, UI_MODIFIER_SK1);
     CHECK("out of the range: the scan starts at its low end", radio_channel.rx_freq == 14500000);
-    CHECK("the range on the card", card_of_scan(text(TEXT_SCAN_SCANNING), "145.000 - 145.025"));
+    CHECK("the range on the card", card_of_scan(text(TEXT_SCAN_SCANNING), "145 - 145.025"));
+    CHECK("that range clear of the title", range_clear_of_title(text(TEXT_SCAN_SCANNING), "145 - 145.025"));
     advance(35);
     advance(35);
     advance(35);

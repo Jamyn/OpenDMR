@@ -224,7 +224,82 @@ static void fd6818b_bandwidth(void)
     bandwidths();
 }
 
+/* ---- the frequency correction (freq_cal.h): every word the chip is tuned to, receive, transmit and the DMR bursts,
+   moved by ppb of the frequency, rounded to its 10 Hz ---- */
+
+static uint32_t word(void)
+{
+    return (uint32_t)regs[0x38] | ((uint32_t)regs[0x39] << 16);
+}
+
+static void expect_word(const char *step, int32_t ppb, uint32_t frequency, uint32_t want)
+{
+    static const char *const ways[] = {"trx_set_frequency()", "trx_tune()", "trx_dmr_burst_tx()",
+                                       "trx_dmr_burst_rx()"};
+    char what[128];
+
+    for (int way = 0; way < 4; way++) {
+        if (way >= 2) { // the FD6818B's bursts skip the frequency they were last on: another one first
+            trx_dmr_burst_rx(frequency + 100000);
+        }
+        regs[0x38] = regs[0x39] = 0;
+        switch (way) {
+        case 0: trx_set_frequency(frequency, false); break;
+        case 1: trx_tune(frequency); break;
+        case 2: trx_dmr_burst_tx(frequency); break;
+        default: trx_dmr_burst_rx(frequency); break;
+        }
+        snprintf(what, sizeof(what), "%s: %s, %ld ppb at %lu: the word %lu, expected %lu", chip, ways[way],
+                 (long)ppb, (unsigned long)frequency, (unsigned long)word(), (unsigned long)want);
+        check(what, word() == want);
+    }
+    (void)step;
+}
+
+static void corrections(void)
+{
+    static const struct {
+        int32_t ppb;
+        uint32_t frequency; // 10 Hz
+        uint32_t want;
+    } cases[] = {
+        {0, 43300000, 43300000},           // none: the frequency as it is
+        {1000, 43300000, 43300043},        // +1 ppm at 433 MHz: +433 Hz, 43.3 steps
+        {-1000, 43300000, 43299957},       // -433 Hz
+        {1150, 43300000, 43300050},        // 49.795 steps: rounded up, not cut
+        {-1150, 43300000, 43299950},
+        {20000, 14452000, 14452289},       // +20 ppm at 144.52 MHz: 289.04 steps
+        {-20000, 48000000, 47999040},      // -20 ppm at 480 MHz: -960 steps
+        {70, 13600000, 13600001},          // 70 ppb at 136 MHz: 0.952 steps, 1
+        {30, 13600000, 13600000},          // 30 ppb: 0.408 steps, 0
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        trx_set_correction(cases[i].ppb);
+        expect_word("", cases[i].ppb, cases[i].frequency, cases[i].want);
+    }
+    trx_set_correction(0);
+    expect_word("", 0, 14452000, 14452000);
+}
+
+static void fd6818_correction(void)
+{
+    chip = "FD6818";
+    power_on(trx_fd6818.id);
+    digital();
+    corrections();
+}
+
+static void fd6818b_correction(void)
+{
+    chip = "FD6818B";
+    power_on(trx_fd6818b.id);
+    digital();
+    corrections();
+}
+
 static const scenario_t scenarios[] = {
+    {"fd6818_correction", fd6818_correction},
+    {"fd6818b_correction", fd6818b_correction},
     {"fd6818_afc", fd6818_modes},
     {"fd6818_bandwidth", fd6818_bandwidth},
     {"fd6818b_bandwidth", fd6818b_bandwidth},

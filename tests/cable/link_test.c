@@ -164,6 +164,7 @@ uint32_t flash_part_id(void) { return 0x4018; }
 bool security_secured(void) { return secured; }
 void security_keep_block(uint32_t sector_address, uint8_t *sector) {}
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector) {}
+void freq_cal_keep_block(uint32_t sector_address, uint8_t *sector) {}
 void dmr_ids_init(void) { id_inits++; }
 void cps_screen_transfer(int area, uint32_t address, uint32_t bytes, bool writing) {}
 void cps_screen_close(void) { closes++; }

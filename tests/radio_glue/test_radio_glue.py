@@ -116,7 +116,7 @@ def test_dstar_glue(check_c, scenario, checks):
 
 P25 = ('p25_rx_call', 'p25_rx_late', 'p25_rx_frames_early', 'p25_rx_timeout', 'p25_rx_short_gap',
        'p25_rx_tdulc', 'p25_rx_other_nac', 'p25_rx_encrypted', 'p25_rx_late_encrypted', 'p25_rx_lc_encrypted_clear_algid', 'p25_rx_unit_call', 'p25_rx_lc_bad', 'p25_rx_repeat', 'p25_rx_playback_full',
-       'p25_rx_retune', 'p25_rx_stop_start', 'p25_trunk_follow', 'p25_trunk_no_voice', 'p25_trunk_drop',
+       'p25_rx_retune', 'p25_rx_stop_start', 'p25_trunk_follow', 'p25_trunk_no_voice', 'p25_trunk_drop', 'p25_trunk_hang',
        'p25_trunk_off', 'p25_trunk_lockout', 'p25_trunk_encrypted', 'p25_trunk_voice_encrypted',
        'p25_trunk_filter_tg', 'p25_trunk_filter_rxg', 'p25_trunk_refused', 'p25_trunk_return_refused', 'p25_tx_call', 'p25_tx_partial',
        'p25_tx_rf_after', 'p25_tx_lead', 'p25_tx_fifo_full', 'p25_tx_key_fails', 'p25_tx_test_frames', 'p25_tx_tone', 'p25_tx_target',

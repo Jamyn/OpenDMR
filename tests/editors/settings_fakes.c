@@ -101,6 +101,23 @@ void extra_options_set_sat_elevation(uint8_t degrees) // written only when the s
         fake_extra_saves++;
     }
 }
+// As extra_options.c: the P25 voice channel hang (#498) kept as its step + 1, 0 or past the last step read as step 0
+uint8_t fake_p25_hang_stored;
+static const uint16_t P25_HANG_MS[EXTRA_OPTIONS_P25_HANGS] = {400, 1000, 2000, 3000, 5000, 10000};
+uint8_t extra_options_p25_hang(void)
+{
+    return ((fake_p25_hang_stored == 0) || (fake_p25_hang_stored > EXTRA_OPTIONS_P25_HANGS))
+               ? 0
+               : (uint8_t)(fake_p25_hang_stored - 1);
+}
+void extra_options_set_p25_hang(uint8_t step) // written only when the stored byte changes
+{
+    if ((step < EXTRA_OPTIONS_P25_HANGS) && ((step + 1) != fake_p25_hang_stored)) {
+        fake_p25_hang_stored = (uint8_t)(step + 1);
+        fake_extra_saves++;
+    }
+}
+uint32_t extra_options_p25_hang_ms(void) { return P25_HANG_MS[extra_options_p25_hang()]; }
 volatile uint8_t ssb_tx_enabled; // ssb_tx.c: the menu's SSB TX, off at every start
 
 // dmr_ids.c's choice of which modes' callers are looked up, as the firmware has it (the P25 one is an extra option)
@@ -119,11 +136,13 @@ void extra_options_get_block(extra_options_block_t *copy)
     copy->bits = fake_extra_bits;
     copy->aprs_via = fake_aprs_via;
     copy->sat_elevation = sat_stored();
+    copy->p25_hang = fake_p25_hang_stored;
 }
 void extra_options_set_block(const extra_options_block_t *copy)
 {
     if ((copy->bits != fake_extra_bits) || (copy->aprs_via != fake_aprs_via) ||
-        (copy->sat_elevation != sat_stored())) {
+        (copy->sat_elevation != sat_stored()) || (copy->p25_hang != fake_p25_hang_stored)) {
+        fake_p25_hang_stored = copy->p25_hang;
         fake_extra_bits = copy->bits;
         fake_aprs_via = copy->aprs_via;
         sat_erased = (copy->sat_elevation == 0) || (copy->sat_elevation > EXTRA_OPTIONS_SAT_ELEVATION_MAX + 1);
@@ -138,6 +157,7 @@ static bool none_handle(const ui_event_t *ev) { (void)ev; return false; }
 static void none_draw(void) {}
 #define EMPTY_SCREEN(name) const ui_screen_t name = {.handle = none_handle, .draw = none_draw}
 EMPTY_SCREEN(calibration_screen);
+EMPTY_SCREEN(freq_cal_screen); // the frequency correction's screen (freq_cal_screen.c)
 EMPTY_SCREEN(firmware_info_screen);
 EMPTY_SCREEN(aprs_station_screen); // an APRS station's details from the last heard list (#381)
 #if !defined(FM_RADIO_ONLY) // its program has the real one

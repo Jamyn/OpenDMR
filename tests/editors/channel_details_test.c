@@ -857,6 +857,64 @@ static void vfo_details(void)
     check_int("the current ref of channel 3", channel_details_current_ref(), 3);
 }
 
+// #516: a VFO's contact or TG list changed in its details forgets what was picked on it (tx_target_vfo_forget()), its
+// timeslot changed is set as * sets it (tx_target_vfo_set_timeslot()); another change does neither, nor a channel's
+#define VFO_FLAG2_TIMESLOT_2 0x40 // channel_details.c's FLAG2_TIMESLOT_2: flag2's timeslot 2 bit
+static void vfo_target(void)
+{
+    home_vfo(1);
+    memset(fake_vfo_forgets, 0, sizeof(fake_vfo_forgets));
+    memset(fake_vfo_timeslot, 0, sizeof(fake_vfo_timeslot));
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    go(COLOUR_CODE);
+    right(1);
+    tap(UI_KEY_RED);
+    check("a colour code: nothing forgotten, no timeslot set",
+          (fake_vfo_forgets[0] == 0) && (fake_vfo_forgets[1] == 0) && (fake_vfo_timeslot[1] == 0));
+
+    uint16_t contact = fake_vfos[1].contact;
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    go(CONTACT);
+    right(1);
+    tap(UI_KEY_RED);
+    check("the contact changed", fake_vfos[1].contact != contact);
+    check_int("the contact changed: VFO B's pick forgotten", fake_vfo_forgets[1], 1);
+    check_int("the contact changed: VFO A's kept", fake_vfo_forgets[0], 0);
+    check_int("the contact changed: no timeslot set", fake_vfo_timeslot[1], 0);
+
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    go(TIMESLOT);
+    right(1);
+    tap(UI_KEY_RED);
+    check_str("VFO B on timeslot 2", (fake_vfos[1].flag2 & VFO_FLAG2_TIMESLOT_2) ? "2" : "1", "2");
+    check_int("the timeslot changed: set to 2", fake_vfo_timeslot[1], 2);
+    check_int("the timeslot changed: nothing forgotten", fake_vfo_forgets[1], 1);
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    go(TIMESLOT);
+    left(1);
+    tap(UI_KEY_RED);
+    check_int("back to timeslot 1: set to 1", fake_vfo_timeslot[1], 1);
+
+    uint8_t list = fake_vfos[1].rx_group_list;
+    ui_push(&channel_details_screen, NULL);
+    at = NAME;
+    go(TG_LIST);
+    right(1);
+    tap(UI_KEY_RED);
+    check("the TG list changed", fake_vfos[1].rx_group_list != list);
+    check_int("the TG list changed: VFO B's pick forgotten", fake_vfo_forgets[1], 2);
+
+    open_channel(2);
+    go(CONTACT);
+    right(1);
+    tap(UI_KEY_RED);
+    check("a channel's contact: no VFO's pick forgotten", (fake_vfo_forgets[0] == 0) && (fake_vfo_forgets[1] == 2));
+}
+
 static void no_channel(void)
 {
     home_channel(0);
@@ -924,6 +982,7 @@ const scenario_t channel_details_scenarios[] = {
     {"cd_deleted_contact", deleted_contact},
     {"cd_name", name_edit},
     {"cd_vfo", vfo_details},
+    {"cd_vfo_target", vfo_target}, // #516
     {"cd_no_channel", no_channel},
     {"cd_power_off", power_off},
     {NULL, NULL},

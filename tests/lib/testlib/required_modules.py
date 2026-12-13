@@ -29,6 +29,8 @@ REQUIRED = {
     'tests/language/test_language.py': 'the interface language slots and the English fallback',
     'tests/calibration/test_factory_cal.py':
         'factory calibration selection, read-only stock table, and fallback after flash timeout',
+    'tests/calibration/test_freq_cal.py':
+        "the frequency correction's block kept over CPS writes, its limits, and the carrier found in a recording",
     'tests/codeplug/test_dcs_codes.py': 'the DCS code list and D345 read as D346 (#206)',
     'tests/codeplug/test_dtmf_timing.py': 'DTMF timing from the codeplug (#177)',
     'tests/display/test_s_meter.py': 'the S meter scale and bars (#42)',

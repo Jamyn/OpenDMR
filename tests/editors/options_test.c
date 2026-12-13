@@ -535,6 +535,46 @@ static void sat_elevation(void)
     check_int("back: 89 degrees kept", fake_sat_elevation, 89);
 }
 
+// #498: P25 trunking's voice channel hang in Radio options, its steps 0.4, 1, 2, 3, 5, 10 s; an erased or a past-the-top
+// byte read as the first step; each change saved at once, nothing written past either end
+static void p25_hang(void)
+{
+    static const char *const STEPS[] = {"0.4 s", "1 s", "2 s", "3 s", "5 s", "10 s"};
+
+    fixture();
+    fake_p25_hang_stored = 0xFF; // a block from before the option
+    open_list(&radio_options);
+    check_value(TEXT_P25_HANG, "0.4 s");
+    int saves = fake_extra_saves;
+    tap(UI_KEY_LEFT); // the old block's byte becomes the first step's, once
+    check_str("LEFT at 0.4 s on an old block: still 0.4 s", value(), "0.4 s");
+    check_int("LEFT at 0.4 s on an old block: stored as the first step", fake_p25_hang_stored, 1);
+    saves = fake_extra_saves;
+    tap(UI_KEY_LEFT);
+    check_int("LEFT at 0.4 s again: nothing written", fake_extra_saves, saves);
+    for (int i = 1; i < 6; i++) {
+        char what[40];
+
+        tap(UI_KEY_RIGHT);
+        snprintf(what, sizeof(what), "RIGHT %d: %s", i, STEPS[i]);
+        check_str(what, value(), STEPS[i]);
+        snprintf(what, sizeof(what), "RIGHT %d: stored", i);
+        check_int(what, fake_p25_hang_stored, i + 1);
+        check_int("each step saved at once", fake_extra_saves, saves + i);
+    }
+    saves = fake_extra_saves;
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT stops at 10 s", value(), "10 s");
+    check_int("RIGHT at 10 s: nothing written", fake_extra_saves, saves);
+    left(2);
+    check_str("LEFT twice: 3 s", value(), "3 s");
+    tap(UI_KEY_RED);
+    check_int("back: 3 s kept", fake_p25_hang_stored, 4);
+    fake_p25_hang_stored = 0;
+    open_list(&radio_options);
+    check_value(TEXT_P25_HANG, "0.4 s");
+}
+
 // #481: SSB TX, a switch in RAM only (off at every start): RIGHT on, LEFT off, in neither the settings nor the extra
 // options (settings.c and extra_options.c write only what changed)
 static void ssb_tx(void)
@@ -1196,5 +1236,6 @@ const scenario_t options_scenarios[] = {
     {"op_ranges", ranges},
     {"op_main_menu_keys", main_menu_keys},
     {"op_quick_ids", quick_ids},
+    {"op_p25_hang", p25_hang},
     {NULL, NULL},
 };

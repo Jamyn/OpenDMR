@@ -23,7 +23,9 @@ RADIO_TX = CProgram(
 
 SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',
              'vox_keying', 'vox_off', 'vox_holds', 'vox_release_ptt_held', 'ssb_tx', 'ssb_tx_cpu', 'ssb_test',
-             'ssb_to_digital', 'ysf_gps')
+             'ssb_to_digital', 'ysf_gps',
+             # #394: the speaker's amplifier off before the APRS receiver stops at the PTT
+             'fm_tx_aprs_amp')
 BUGS = (
     fixed('vox_release_refused'),
     fault('vox_late_start', "radio_vox.c vox_setup(): vox_next_ms (0 at start) is not set when the VOX goes on, so "

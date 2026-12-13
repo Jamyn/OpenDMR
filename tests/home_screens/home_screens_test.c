@@ -740,10 +740,10 @@ static void channel_shortcuts(void)
     tap_with(UI_KEY_HASH, UI_MODIFIER_SK1);
     CHECK("SK1 + #: the keypad lock", lock_calls == 1 && keypad_locked);
     data_event(UI_DATA_AUTOLOCK);
-    CHECK("locked already: the auto lock does nothing more", lock_calls == 1);
+    CHECK("locked already: the auto lock does nothing more", lock_calls == 1 && auto_lock_calls == 0);
     keypad_locked = false;
     data_event(UI_DATA_AUTOLOCK);
-    CHECK("the auto lock locks the keypad", lock_calls == 2);
+    CHECK("the auto lock locks the keypad", lock_calls == 2 && auto_lock_calls == 1);
     dual_watch_on = true;
     data_event(UI_DATA_DUAL_WATCH);
     CHECK("dual watch back after a scan: shown", dual_watch_shows >= 2);
@@ -1822,7 +1822,7 @@ static void vfo_keys(void)
     CHECK("SK1 + #: lock", lock_calls == 1);
     keypad_locked = false;
     data_event(UI_DATA_AUTOLOCK);
-    CHECK("the auto lock", lock_calls == 2);
+    CHECK("the auto lock", lock_calls == 2 && auto_lock_calls == 1);
     data_event(UI_DATA_AUTOLOCK);
     CHECK("locked already: nothing", lock_calls == 2);
     dual_watch_on = true;
@@ -2403,6 +2403,9 @@ static void channel_p25_hold(void)
     data_event(UI_DATA_SIGNAL);
     CHECK("released: CC by the NAC again", shown_find("CC  NAC 3A5") && !shown_contains("HOLD"));
     p25_control = false;
+    p25_nac_heard = 0x5C1;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("P25 Ch: the NAC to show is the radio's, the one heard (#454)", shown_find("NAC 5C1"));
 }
 
 // #402 on the VFO: the same key, HOLD on its P25 chip
@@ -2423,6 +2426,9 @@ static void vfo_p25_hold(void)
     p25_held_tg = 0;
     data_event(UI_DATA_SIGNAL);
     CHECK("VFO, released: the NAC alone", shown_contains("293") && !shown_contains("HOLD"));
+    p25_nac_heard = 0x5C1;
+    data_event(UI_DATA_SIGNAL);
+    CHECK("VFO P25: the NAC to show is the radio's, the one heard (#454)", shown_contains("5C1"));
 }
 
 // #487: the battery's percentage always in the top bar, the time beside it once the clock is set

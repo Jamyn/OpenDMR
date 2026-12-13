@@ -612,6 +612,84 @@ static void lockout_states(void)
     check("lockout stops at off", fake_lockout == LOCKOUT_OFF);
 }
 
+// The TX knob steps from TX's offset as it is now, a typed frequency's too (PR #553)
+static void tx_knob_typed(void)
+{
+    open_channel(1); // simplex
+    go_card(true);
+    type("14752000");
+    check_str("typed: +1 MHz", tile(), "TX+1M");
+    rotary(1);
+    check_str("typed +1 MHz, up: +1.5 MHz", tile(), "TX+1.500M");
+}
+
+// An offset that is no repeater shift steps from simplex, as a screen just opened does (PR #553's choice)
+static void tx_knob_off_table(void)
+{
+    open_channel(1);
+    go_card(true);
+    type("14752000");
+    tap(UI_KEY_RED);
+
+    open_channel(1); // opened at +1 MHz
+    go_card(true);
+    type("14732000");
+    check_str("typed: +0.8 MHz", tile(), "TX+0.800M");
+    rotary(1);
+    check_str("off the table, up: +0.6 MHz", tile(), "TX+0.600M");
+}
+
+// The Lockout tile writes the channel's skip flag itself: leaving after another change keeps it (PR #554)
+static void lockout_kept(void)
+{
+    codeplug_channel_t c;
+
+    fake_lockout_stores = true;
+    open_channel(2);
+    go_text(TEXT_SCAN_LOCKOUT);
+    rotary(2);
+    check("added: stored at once", (stored(2).flag4 & FAKE_ALL_SKIP) != 0);
+    go_text(TEXT_TOT);
+    rotary(-1);
+    tap(UI_KEY_RED);
+    check("added: kept after another change", (stored(2).flag4 & FAKE_ALL_SKIP) != 0);
+
+    c = stored(2);
+    c.flag4 |= FAKE_ALL_SKIP;
+    check("seed", codeplug_write_channel(2, &c));
+    fake_lockout = LOCKOUT_PERMANENT;
+    open_channel(2);
+    go_text(TEXT_SCAN_LOCKOUT);
+    rotary(-2);
+    check("removed: stored at once", (stored(2).flag4 & FAKE_ALL_SKIP) == 0);
+    go_text(TEXT_TOT);
+    rotary(-1);
+    tap(UI_KEY_RED);
+    check("removed: still off after another change", (stored(2).flag4 & FAKE_ALL_SKIP) == 0);
+}
+
+// VFO A / B changed on the grid: the next change is the new VFO's (PR #555)
+static void vfo_switch(void)
+{
+    codeplug_channel_t a, b;
+
+    for (int i = 0; i < 2; i++) {
+        fake_vfos[i].mode = CODEPLUG_MODE_FM;
+        fake_vfos[i].sql = i ? 15 : 8;
+        check("seed", codeplug_write_vfo(i, &fake_vfos[i]));
+    }
+    open_vfo(0);
+    go("VFO");
+    rotary(1);
+    check_int("VFO B selected", settings.current_vfo_number, 1);
+    go_text(TEXT_SQUELCH);
+    rotary(1);
+    tap(UI_KEY_RED);
+    check("read", codeplug_read_vfo(0, &a) && codeplug_read_vfo(1, &b));
+    check_int("VFO A's squelch kept", a.sql, 8);
+    check_int("VFO B's squelch changed", b.sql, 16);
+}
+
 /* ---- the value page ---- */
 
 // The menu key on a tile: its value page (OK keeps, the back key puts back the value it had, held: home, kept)
@@ -943,5 +1021,9 @@ const scenario_t channel_grid_scenarios[] = {
     {"cg_scan_limits", scan_limits},
     {"cg_tone_scan", tone_scan},
     {"cg_add_to_zone", add_to_zone},
+    {"cg_tx_knob_typed", tx_knob_typed},
+    {"cg_tx_knob_off_table", tx_knob_off_table},
+    {"cg_lockout_kept", lockout_kept},
+    {"cg_vfo_switch", vfo_switch},
     {NULL, NULL},
 };

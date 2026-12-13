@@ -106,6 +106,8 @@ extern bool fake_dual_watch;
 extern int fake_dual_watch_sets;
 extern lockout_t fake_lockout;
 extern bool fake_lockout_fails;
+extern bool fake_lockout_stores; // the skip flag written to the channel
+#define FAKE_ALL_SKIP 0x10      // codeplug flag4, channel_details.c FLAG4_ALL_SKIP
 extern int fake_settings_saves;
 extern bool fake_settings_dirty;
 extern uint32_t fake_tx_id;

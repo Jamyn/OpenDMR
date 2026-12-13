@@ -220,10 +220,6 @@ bool aprs_is_active(void) { return aprs_active; }
 bool aprs_channel_has_config(void) { return aprs_has_config; }
 void ysf_radio_set_gps(bool on) { ev("ysf_gps(%d)", on); }
 
-// The APRS carrier gate's counts (radio_rx.c, #475): none here
-uint32_t aprs_radio_flag_runs(void) { return 0; }
-uint32_t aprs_radio_loud_halves(void) { return 0; }
-
 // SSB (#481): received through the CPU when ssb_rx_wanted; transmitted by ssb_tx.c (the interrupt), the calls logged
 static bool ssb_rx_wanted, ssb_running, ssb_start_ok = true;
 volatile uint8_t ssb_tx_enabled;
@@ -301,9 +297,12 @@ uint32_t aprs_config_frequency(const codeplug_aprs_config_t *c)
     (void)c;
     return aprs_config_freq;
 }
-bool aprs_radio_start(void)
+void aprs_radio_play(bool on) { (void)on; }
+bool aprs_radio_playing(void) { return false; }
+bool aprs_radio_denoise_changed(void) { return false; }
+bool aprs_radio_start(bool speaker)
 {
-    ev("aprs_radio_start");
+    ev("aprs_radio_start(%d)", speaker);
     return aprs_start_ok;
 }
 void aprs_radio_stop(void) { ev("aprs_radio_stop"); }
@@ -1513,7 +1512,7 @@ static void ysf_gps(void)
 }
 
 // #394: the PTT with the APRS receiver running and the speaker on (squelch 1): the amplifier off first and silent
-// (APRS_GATE_AMP_STOP_MS, 20 ms) before the recording stops and the audio switch goes high, then the transmission
+// (APRS_AMP_STOP_MS, 20 ms) before the recording stops and the audio switch goes high, then the transmission
 static void fm_tx_aprs_amp(void)
 {
     codeplug_channel_t c;
@@ -1530,13 +1529,15 @@ static void fm_tx_aprs_amp(void)
     log_reset();
     radio_transmit(true);
     passes(1);
-    ORDER("PTT with the APRS receiver", "gpio(35,0)", "delay(20)", "aprs_radio_stop", "gpio(2f,1)",
+    ORDER("PTT with the APRS receiver", "gpio(35,0)", "delay(20)", "aprs_radio_stop", "gpio(2f,1)", "delay(10)",
           "trx_set_frequency(14439000,0)", "trx_transmit(0)");
     check(count("gpio(35,1)") == 0, "the speaker's amplifier on again %d times at the PTT", count("gpio(35,1)"));
     check(radio_is_transmitting() && !rs.aprs_running, "not transmitting, or the APRS receiver kept");
+    log_reset();
     radio_transmit(false);
     passes(2);
     check(rs.aprs_running, "the APRS receiver not back after the transmission");
+    ORDER("back with the APRS receiver", "aprs_radio_start(1)", "gpio(2f,0)");
     radio_aprs_receive(RADIO_APRS_RX_CABLE, false);
     passes(1);
 }

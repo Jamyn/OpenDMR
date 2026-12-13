@@ -82,6 +82,8 @@ extern bool contact_list_dtmf;
 extern int aprs_toggles;
 extern int aprs_sends;
 extern int lock_calls;
+extern int auto_lock_calls;
+extern uint16_t p25_nac_heard;
 extern bool keypad_locked;
 extern int dgid_opens;
 extern void (*dgid_set)(uint8_t dgid);

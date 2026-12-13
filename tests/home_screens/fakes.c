@@ -312,6 +312,8 @@ bool lockouts_hold_followed_group(void)
 }
 bool dmr_has_sync(void) { return false; }
 bool p25_radio_heard_within(uint32_t ms) { (void)ms; return false; }
+uint16_t p25_nac_heard; // p25_radio.c p25_radio_shown_nac() on a channel set to any NAC; 0: the channel's own
+uint16_t p25_radio_shown_nac(uint16_t channel_nac) { return p25_nac_heard ? p25_nac_heard : channel_nac; }
 // The scan of NXDN, M17, YSF and D-STAR: a frame heard by the receiver of frame_heard_mode
 uint8_t frame_heard_mode;
 bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix
@@ -486,6 +488,12 @@ void lock_screen_lock(bool keypad, bool ptt)
     (void)ptt;
     lock_calls++;
     keypad_locked = keypad;
+}
+int auto_lock_calls; // the home screens' auto lock: the PTT as General options have it (lock_screen.c, #442)
+void lock_screen_auto_lock(void)
+{
+    auto_lock_calls++;
+    lock_screen_lock(true, true);
 }
 bool lock_screen_is_keypad_locked(void) { return keypad_locked; }
 bool lock_screen_is_ptt_locked(void) { return false; }

@@ -43,7 +43,6 @@ const ui_screen_t fake_home = {.draw = home_draw};
 
 volatile int channel_screen_channel;
 static bool vfo_home;
-static int vfo_current;
 static codeplug_channel_t channel_edit; // the channel screen's channel, changed in place by the details
 codeplug_channel_t fake_vfos[2];
 int fake_vfo_saves;
@@ -80,7 +79,7 @@ void home_channel(int number)
 void home_vfo(int vfo)
 {
     vfo_home = true;
-    vfo_current = vfo;
+    settings.current_vfo_number = (uint8_t)vfo;
 }
 
 codeplug_channel_t *home_channel_edit(void)
@@ -98,7 +97,7 @@ codeplug_channel_t *channel_screen_edit(void)
 }
 void channel_screen_zone_changed(void) { fake_zone_changed++; }
 bool vfo_screen_is_home(void) { return vfo_home; }
-int vfo_screen_current(void) { return vfo_current; }
+int vfo_screen_current(void) { return (settings.current_vfo_number == 1) ? 1 : 0; } // as vfo_screen.c
 codeplug_channel_t *vfo_screen_vfo(int vfo) { return &fake_vfos[vfo & 1]; }
 void vfo_screen_save(int vfo)
 {
@@ -139,6 +138,7 @@ void dual_watch_set(bool on)
 
 lockout_t fake_lockout;
 bool fake_lockout_fails;
+bool fake_lockout_stores;
 lockout_t lockouts_current(void) { return fake_lockout; }
 bool lockouts_set_current(lockout_t state)
 {
@@ -146,6 +146,12 @@ bool lockouts_set_current(lockout_t state)
         return false;
     }
     fake_lockout = state;
+    // lockouts.c writes a memory channel's skip flag itself (outside a zone: All Skip)
+    codeplug_channel_t c;
+    if (fake_lockout_stores && !vfo_home && codeplug_get_channel(channel_screen_channel, &c)) {
+        c.flag4 = (uint8_t)((c.flag4 & ~FAKE_ALL_SKIP) | ((state == LOCKOUT_PERMANENT) ? FAKE_ALL_SKIP : 0));
+        return codeplug_write_channel(channel_screen_channel, &c);
+    }
     return true;
 }
 
@@ -369,7 +375,7 @@ void fakes_reset(void)
     fake_custom_writes = 0;
     channel_screen_channel = 0;
     vfo_home = false;
-    vfo_current = 0;
+    settings.current_vfo_number = 0;
     memset(&channel_edit, 0, sizeof(channel_edit));
     memset(fake_vfos, 0, sizeof(fake_vfos));
     fake_vfo_saves = fake_vfo_shown = fake_vfo_left = 0;
@@ -380,6 +386,7 @@ void fakes_reset(void)
     fake_dual_watch_sets = 0;
     fake_lockout = LOCKOUT_OFF;
     fake_lockout_fails = false;
+    fake_lockout_stores = false;
     memset(&settings, 0, sizeof(settings));
     fake_settings_saves = 0;
     fake_settings_dirty = false;

@@ -91,6 +91,17 @@ CHANNEL_GRID_BUGS = (
                               'the grid of a DMR, P25, AM or SSB channel or VFO, showing N/A',
           'a DMR channel: no Tone tile', 'a DMR channel: no Tone(TX) tile', 'a DMR VFO: no Tone tile',
           'an AM channel: no Tone(TX) tile'),
+    fault('cg_tx_knob_typed', 'channel_details.c apply_shift(): the TX knob steps from the shift it last picked '
+                              '(shift_index), not from a TX frequency typed since (PR #553)',
+          'typed +1 MHz, up: +1.5 MHz'),
+    fault('cg_tx_knob_off_table', 'channel_details.c apply_shift(): after a typed offset that is no repeater shift the '
+                                  'TX knob goes on from the shift the screen was opened with (PR #553)',
+          'off the table, up: +0.6 MHz'),
+    fault('cg_lockout_kept', 'channel_actions.c: the Lockout tile writes the skip flag past the edit, so leaving after '
+                             'another change writes the old flag back (PR #554)',
+          'added: kept after another change', 'removed: still off after another change'),
+    fault('cg_vfo_switch', 'channel_details.c: the grid goes on editing VFO A after its VFO tile picks B (PR #555)',
+          "VFO A's squelch kept", "VFO B's squelch changed"),
 )
 
 
@@ -124,16 +135,13 @@ def test_contacts(check_c, scenario):
 OPTIONS = ('op_sound_rows', 'op_sound_silent', 'op_timeout_beep', 'op_rx_agc', 'op_rx_beep', 'op_vox', 'op_prompt',
            'op_tx_tones', 'op_saved_on_change', 'op_general', 'op_sat_elevation', 'op_ssb_tx', 'op_apo', 'op_gps',
            'op_radio', 'op_power_to_all', 'op_aprs_fields', 'op_aprs_smart_ranges', 'op_display', 'op_ranges',
-           'op_main_menu_keys', 'op_row_numbers', 'op_digit_jump', 'op_p25_hang')
+           'op_main_menu_keys', 'op_row_numbers', 'op_digit_jump', 'op_p25_hang', 'op_aprs_denoise')
 OPTIONS_BUGS = (
     fault('op_aprs_via_left', 'aprs_options.c via_change(): CLAMP() of an int against the APRS_VIA_* bounds, unsigned '
                               'macros: -1 compares as a large unsigned value, so LEFT at AFSK jumps to the last '
                               'choice, All (Both before #483)',
           'LEFT at AFSK: AFSK', 'LEFT at AFSK: stored AFSK'),
-    fault('op_quick_ids', 'menus.c quick_menus[]: the quick keys point into options_items[] by index, and Freq cal '
-                          'was put in before APRS options: quick menu 25 (APRS options in the CPS) opens the '
-                          'frequency correction',
-          'quick menu 25'),
+    fixed('op_quick_ids'),  # #546
 )
 
 

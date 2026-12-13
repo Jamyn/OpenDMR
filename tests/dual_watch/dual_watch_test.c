@@ -336,6 +336,8 @@ void radio_set_scanning(bool on)
 static uint16_t p25_nac, p25_tg;
 static int p25_targets;
 void radio_set_dual_watch(bool on) { dual_watch_radio = on; }
+static bool path_held; // radio_set_dual_watch_held(): the APRS receiver runs there (#541)
+void radio_set_dual_watch_held(bool held) { path_held = held; }
 bool radio_monitoring_channel(const codeplug_channel_t *c) { return monitored && (c != NULL); }
 bool p25_radio_following(void) { return p25_following; }
 // NXDN, M17, YSF and D-STAR: a frame heard by the receiver of frame_heard_mode (audit C-05)
@@ -720,6 +722,7 @@ static void checking(void)
     (void)tick(1029);
     CHECK(state == STATE_WATCHING, "a carrier in the first 30 ms (settling) is not looked at");
     CHECK(tick(1030) && (state == STATE_CHECKING), "a carrier after the settle: checked (and redrawn)");
+    CHECK(!path_held, "checking: the radio told the watch stays on the path");
     (void)tick(1300);
     CHECK(listening() == FREQ_A, "checking: stays on A past its dwell");
     (void)tick(1529);
@@ -764,7 +767,9 @@ static void hold(void)
     (void)tick(1135); // on B
     audio = true;
     CHECK(!tick(1164) && (state == STATE_WATCHING), "audio on B in its 30 ms settle: not looked at yet");
+    CHECK(!path_held, "watching: the radio told the watch stays on the path");
     CHECK(tick(1165) && (state == STATE_RECEIVING), "audio on B: receiving, redrawn");
+    CHECK(path_held, "receiving: the radio not told the watch stays on the path");
     for (uint32_t t = 1175; t <= 2000; t += 10) {
         (void)tick(t);
     }
@@ -772,10 +777,12 @@ static void hold(void)
     CHECK(tick(2400), "receiving: redrawn at least every 250 ms (the S meter)");
     audio = false;
     CHECK(tick(2410) && (state == STATE_HANG), "audio gone: the hang, redrawn");
+    CHECK(path_held, "the hang: the radio not told the watch stays on the path");
     (void)tick(2400 + 2999);
     CHECK(listening() == FREQ_B && (state == STATE_HANG), "held on B at 2999 ms after the audio");
     (void)tick(2400 + 3000);
     CHECK(listening() == FREQ_B && (state == STATE_WATCHING), "watching again 3 s after the audio, from B");
+    CHECK(!path_held, "watching again: the radio still told the watch stays on the path");
     (void)tick(2400 + 3000 + 135);
     CHECK(listening() == FREQ_A, "the watch goes on: A after B's dwell");
 
@@ -795,6 +802,9 @@ static void hold(void)
     (void)tick(3020);
     (void)tick(3010 + 2999);
     CHECK(state == STATE_HANG && (listening() == FREQ_A), "the hang counted from the last audio");
+    CHECK(path_held, "held: the radio not told");
+    dual_watch_screen.leave();
+    CHECK(!path_held, "leave in the hang: the radio still told the watch stays on the path");
 }
 
 // Audio heard on B (several ticks), then silence; returns when the hang is over (watching, from B)

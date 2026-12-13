@@ -135,6 +135,7 @@ bool radio_has_carrier(void) { return false; }
 bool radio_is_receiving(void) { return false; }
 void radio_set_scanning(bool on) { (void)on; }
 void radio_set_dual_watch(bool on) { (void)on; }
+void radio_set_dual_watch_held(bool held) { (void)held; }
 bool radio_monitoring_channel(const codeplug_channel_t *c) { (void)c; return false; }
 bool p25_radio_following(void) { return false; }
 bool dstar_radio_heard_within(uint32_t ms); // not in dstar_radio.h before audit C-05's fix

@@ -205,7 +205,7 @@ static void sound_rows(void)
         {TEXT_TIMEOUT_BEEP, NULL},  {TEXT_BEEP_VOLUME, "0dB"},     {TEXT_DMR_BEEP, NULL},
         {TEXT_RX_BEEP, NULL},       {TEXT_FM_TX_TONES, NULL},      {TEXT_DMR_MIC_GAIN, "16dB"},
         {TEXT_FM_MIC_GAIN, "26"},   {TEXT_VOX_THRESHOLD, "0"},     {TEXT_VOX_TAIL, NULL},
-        {TEXT_AUDIO_PROMPT, NULL},  {TEXT_DMR_RX_AGC, NULL},
+        {TEXT_AUDIO_PROMPT, NULL},  {TEXT_DMR_RX_AGC, NULL},     {TEXT_APRS_DENOISE, NULL},
     };
 
     fixture();
@@ -226,7 +226,22 @@ static void sound_rows(void)
     check_value(TEXT_TIMEOUT_BEEP, text(TEXT_ON)); // #470: a switch
     check_value(TEXT_AUDIO_PROMPT, text(TEXT_BEEP));
     check_value(TEXT_DMR_RX_AGC, text(TEXT_OFF));
+    check_value(TEXT_APRS_DENOISE, text(TEXT_ON));
     check_int("nothing saved by looking", fake_settings_saves, 0);
+}
+
+// APRS denoise: on unless its option bit says off; LEFT off, RIGHT on
+static void aprs_denoise_row(void)
+{
+    fixture();
+    open_list(&sound_options);
+    go(TEXT_APRS_DENOISE);
+    tap(UI_KEY_LEFT);
+    check_str("LEFT: off", value(), text(TEXT_OFF));
+    check("off: its bit set", extra_option(EXTRA_OPTION_APRS_DENOISE_OFF));
+    tap(UI_KEY_RIGHT);
+    check_str("RIGHT: on", value(), text(TEXT_ON));
+    check("on: its bit clear", !extra_option(EXTRA_OPTION_APRS_DENOISE_OFF));
 }
 
 // Silent: the beep rows show N/A and do not change
@@ -1212,6 +1227,7 @@ static void quick_ids(void)
 
 const scenario_t options_scenarios[] = {
     {"op_sound_rows", sound_rows},
+    {"op_aprs_denoise", aprs_denoise_row},
     {"op_sound_silent", sound_silent},
     {"op_timeout_beep", timeout_beep},
     {"op_rx_agc", rx_agc},

@@ -17,8 +17,9 @@ RADIO_TX = CProgram(
     # tests/dmr/hal.h: hal.h without the C-SKY interrupt instructions, before src/hal
     includes=('tests/dmr', 'tests/lib/c', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
               'src/ui', 'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803'),
-    # clang: the CK803 port's inline asm, never run here; -fno-inline: one-line backends keep their own lines
-    flags=('-Wno-asm-operand-widths', '-fno-inline'),
+    # clang: the CK803 port's inline asm, never run here; -fno-inline: one-line backends keep their own lines;
+    # radio_rx.c's idle hook reads flash by a 32-bit address (never called here)
+    flags=('-Wno-asm-operand-widths', '-fno-inline', '-Wno-error=int-to-pointer-cast'),
 )
 
 SCENARIOS = ('power', 'fm_tx', 'fm_tones', 'mdc', 'signal', 'dmr_tx', 'digital_tx', 'refused', 'beacon', 'data',

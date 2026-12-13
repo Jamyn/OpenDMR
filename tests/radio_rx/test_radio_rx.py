@@ -14,22 +14,21 @@ RADIO_RX = CProgram(
     # tests/dmr/hal.h: hal.h without the C-SKY interrupt instructions, before src/hal
     includes=('tests/dmr', 'tests/lib/c', 'src/services', 'src/drivers', 'src/dmr', 'src/hal', 'src/config',
               'src/ui', 'src/graphics', 'src/ui/text', 'src/freertos/include', 'src/freertos/portable/CK803'),
-    flags=('-Wno-asm-operand-widths',),  # clang: the CK803 port's inline asm, never run here
+    # clang: the CK803 port's inline asm, never run here; radio_rx.c's idle hook reads flash by a 32-bit address
+    # (never called here)
+    flags=('-Wno-asm-operand-widths', '-Wno-error=int-to-pointer-cast'),
 )
 
 SCENARIOS = ('init', 'squelch_fm', 'tones', 'squelch_am_ssb', 'monitor', 'tune_fm', 'tune_digital', 'retune',
              'p25_follow', 'digital_signal', 'beeps', 'quiet', 'audio_path', 'scan', 'read_skips', 'ptt', 'beacon', 'data',
              # digital_retune: the last channel's signal read busy after a change (fixed by #404's floor settle)
              'digital_retune', 'noise_floor',
-             # #480 the FM squelch's levels; #475 the APRS receiver's carrier gate; #481 USB / LSB through the CPU
-             'squelch_curve', 'aprs_gate_packet', 'aprs_gate_voice', 'aprs_gate_quiet', 'aprs_gate_amp',
-             'aprs_gate_broadcast', 'ssb_rx',
-             # #507: a signal for the APRS gate from two readings in a row
-             'aprs_gate_dip', 'aprs_gate_dip_open',
+             # #480 the FM squelch's levels; #481 USB / LSB through the CPU
+             'squelch_curve', 'ssb_rx',
              # #517: one reading opens the squelch while scanning; #510 NXDN96's receiver and IF bandwidth
              'squelch_scan_one_read', 'nxdn96_rx',
-             # #394: the APRS gate's signal under the channel's quiet noise
-             'aprs_gate_quiet_noise',
+             # #394: the APRS receiver holds the audio switch low; #541: it runs in the dual watch's hold
+             'aprs_switch', 'aprs_amp', 'aprs_broadcast', 'aprs_denoise', 'aprs_scan',
              # radio_retune(): the frequency correction in use at once (freq_cal.h)
              'radio_retune')
 FAULTS = (
@@ -52,12 +51,6 @@ FAULTS = (
                                   "and nothing resets it at a tune: the first settled reading under the level opens "
                                   "the squelch, one dip of the noise on each new channel or scan step (#480)",
           'one settled reading under the level after a change'),
-    fault('aprs_gate_amp_wake', "radio_rx.c aprs_gate(): GATE_UP and GATE_LEAVE move the switch once audio_needs_amp "
-                                "is false, and squelch_check() turns the amplifier off in the same pass: woken "
-                                "sooner than its 25 ms pass, the task moves the switch under an amplifier still "
-                                "stopping, not APRS_GATE_AMP_STOP_MS after it (#475)",
-          'a wake 1 ms after the amplifier went off', 'the amplifier off 19 ms',
-          'the amplifier off 20 ms: the switch high'),
     fault('queued_channel', "radio_fsm.c drain(): a request queued while another listened runs after a channel "
                             "change, on the new channel (audit C-20, U4-12)",
           "a report asked on the last channel sent on the new one"),

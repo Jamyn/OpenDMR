@@ -118,6 +118,8 @@ REQUIRED = {
     'tests/p25/test_p25_phy.py':
         'the HR_C7000 physical layer: P25 receive set up and blocks, the transmit FIFO and send RAM halves (a call '
         'decoded whole), the FM recording for the software receivers read back sample for sample',
+    'tests/p25/test_imbe_errors.py':
+        "the p25 submodule's IMBE decoder on speech with bit errors: the error-free frames decoded exactly",
     'tests/language/test_font_cjk.py':
         'the font files in the flash: glyphs at the right size drawn level for level, GB2312 names, damaged files',
     'tests/radio_glue/test_radio_glue.py':

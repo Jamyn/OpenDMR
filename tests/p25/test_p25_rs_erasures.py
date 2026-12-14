@@ -1,5 +1,5 @@
 """The p25 submodule's receiver with words marked erased (tests/p25/p25_rs_erasures_test.c): its Reed-Solomon keeps
-two checks back when symbols are missing, so at most n - k - 2 erasures (LDU1 and TDULC 10, HDU 14), fewer with
+two checks back when symbols are missing, so at most n - k - 2 erasures (LDU1 and TDULC 10, LDU2 6, HDU 14), fewer with
 unknown errors besides. Erasures that held a codeword already give a zero syndrome, and must not get past that limit:
 with all of an LDU1's parity erased, a word the receiver took as right can be another source."""
 import pytest
@@ -18,6 +18,8 @@ BUGS = (
           "parity words erased: source 1 received as 0, lc.ok set)",
           'LDU1 11 erasures that hold the codeword: refused',
           'LDU1 12 parity erased as zeros, source word zeroed: refused',
+          'LDU2 7 erasures that hold the codeword: refused',
+          'LDU2 8 parity erased as zeros, key ID word zeroed: refused',
           'TDULC 6 words erased that hold the codeword: refused',
           'TDULC 6 parity words erased as zeros, source word zeroed: refused',
           'HDU 15 erasures that hold the codeword: refused',

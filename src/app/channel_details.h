@@ -31,6 +31,7 @@
 
 #include "ui.h"
 #include "widgets.h"
+#include "lockouts.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -54,6 +55,8 @@ void channel_details_preview(int item, int steps, char *value, size_t value_size
 // The channel as it is now kept aside, and put back (the value editor's undo)
 void channel_details_mark(void);
 void channel_details_back_to_mark(void);
+// The Lockout tile's change (lockouts_set_current()), kept by the edit when the screen is left; false: not done
+bool channel_details_set_lockout(lockout_t state);
 bool channel_details_is_bool(int item);                 // a switch
 // The channel's name (a VFO's: VFO A / B), its receive frequency and its mode
 void channel_details_heading(char *title, size_t title_size, char *frequency, size_t frequency_size, char *mode,

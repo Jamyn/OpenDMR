@@ -148,7 +148,9 @@ more tiles above / below (blue: more; grey: the end). The VFO's editing screen i
 - **The menu key** opens the tile's **value page** (below); on a tile with a **›** it does that action.
 - **The back key** goes back, held: home.
 - The frequencies: the knob on the receive frequency steps it (the transmit frequency moves with it, the same
-  offset), on the transmit frequency picks the next repeater shift; the digits (or the menu key) type a frequency,
+  offset, unless the new transmit frequency is outside every band the radio supports: then it stays), on the
+  transmit frequency picks the next repeater shift from the current offset, including one set by typing a transmit
+  frequency (from simplex when that offset is none of the shifts); the digits (or the menu key) type a frequency,
   set after the 8th digit or with the menu key, ◀ deletes a digit, the back key cancels; a receive frequency typed
   keeps the offset. The transmit card shows the offset on the right (e.g. `-5M`), `MHz` when it is the same.
 
@@ -183,8 +185,8 @@ CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, Trunking (P25 trunk follo
 talker alias transmit on TS1 / TS2, APRS configuration.
 
 - ▲ ▼ choose, ◀ ▶ or the knob change;
-- Frequencies and the DMR ID are typed with the digits (8 digits, ◀ deletes one); ◀ ▶ on Rx / Tx set Tx to Rx plus a
-  repeater shift;
+- Frequencies and the DMR ID are typed with the digits (8 digits, ◀ deletes one); ◀ ▶ on Rx / Tx set Tx to Rx plus the
+  next repeater shift, from the offset Tx has (as the knob on the editing screen's Tx tile);
 - Name: letters on the digit keys, ◀ ▶ move, SK2 + ◀ deletes, SK2 + ▶ inserts;
 - TG list, contact and APRS configuration are chosen by name;
 - **A change takes effect and is saved at once** (written into the codeplug when you leave the page): there is no

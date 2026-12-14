@@ -195,7 +195,7 @@ void channel_actions_change(int item, int direction)
             int state = (int)lockouts_current() + direction;
 
             if ((state >= LOCKOUT_OFF) && (state <= LOCKOUT_PERMANENT)) {
-                ui_key_beep(lockouts_set_current((lockout_t)state) ? SOUND_KEY : SOUND_ERROR);
+                ui_key_beep(channel_details_set_lockout((lockout_t)state) ? SOUND_KEY : SOUND_ERROR);
             }
             return;
         }

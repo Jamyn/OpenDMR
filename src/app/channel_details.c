@@ -60,6 +60,7 @@
 #include "power.h"
 #include "channel_details.h"
 #include "channel_actions.h"
+#include "lockouts.h"
 
 enum {
     ITEM_NAME = 0,
@@ -236,9 +237,12 @@ static void set_dmr_id(uint32_t id)
 
 /* Values */
 
-// Tx = Rx + the next repeater shift (applyShiftOffset())
+static void find_shift(void);
+
+// Tx = Rx + the next repeater shift (applyShiftOffset()), from the offset Tx has now (a frequency typed changes it)
 static void apply_shift(int direction)
 {
+    find_shift();
     int next = shift_index + direction;
 
     if ((next < -SHIFT_MAX) || (next > SHIFT_MAX)) {
@@ -779,11 +783,12 @@ static bool handle_entry(const ui_event_t *ev)
 
 static void power_off_save(void);
 
-// The repeater shift Tx has now, when it is one of them (the next LEFT / RIGHT from there)
+// The repeater shift Tx has now, when it is one of them, else none (the next LEFT / RIGHT from there)
 static void find_shift(void)
 {
     int32_t offset = (int32_t)(edit->tx_freq - edit->rx_freq);
 
+    shift_index = 0;
     for (int i = -SHIFT_MAX; i <= SHIFT_MAX; i++) {
         if (((int32_t)shifts[(i < 0) ? -i : i] * ((i < 0) ? -10000 : 10000)) == offset) {
             shift_index = i;
@@ -800,11 +805,10 @@ void channel_details_open(void)
         registered = true;
         power_off_save_register(power_off_save);
     }
-    active = true;
+    active = false; // true last: the power off's save (input task) never sees edit without its original
     ref = channel_details_current_ref();
     digit_entry_stop(&entry);
     entry_open = false;
-    shift_index = 0;
     edit = (ref < 0) ? vfo_screen_vfo(-1 - ref) : ((ref > 0) ? channel_screen_edit() : NULL);
     if (edit == NULL) {
         ref = 0;
@@ -813,11 +817,11 @@ void channel_details_open(void)
         return;
     }
     memcpy(&original, edit, sizeof(original));
-    find_shift();
 
     codeplug_name_to_string(edit->name, name, NAME_LENGTH);
     name_editable = !is_vfo();
     text_entry_start(&name_entry, name, NAME_LENGTH, false);
+    active = true;
 }
 
 // Pushed: on the item arg - 1 (the grid's), else the first; back on top: where it was
@@ -914,10 +918,13 @@ void channel_details_format(int item, char *label, size_t label_size, char *valu
     format_item(item, label, label_size, value, value_size);
 }
 
+static void follow_vfo(void);
+
 void channel_details_change(int item, int direction)
 {
     if (channel_actions_owns(item)) {
         channel_actions_change(item, direction);
+        follow_vfo();
         return;
     }
     change(item, direction, false, 0);
@@ -945,10 +952,53 @@ void channel_details_preview(int item, int steps, char *value, size_t value_size
 
 static codeplug_channel_t marked; // channel_details_mark()
 
+// VFO A / B changed on the grid: the VFO left written, the other one edited from now on (Undo puts back the VFO in
+// use, channel_actions_back_to_mark(), not this one's values)
+static void follow_vfo(void)
+{
+    if ((ref < 0) && (channel_details_current_ref() != ref)) {
+        active = false; // as channel_details_close(): the power off's save not run with this one
+        save();
+        channel_details_open();
+        marked = *edit;
+    }
+}
+
 void channel_details_mark(void)
 {
     marked = *edit;
     channel_actions_mark();
+}
+
+// A memory channel's skip flags as stored; -1: not one, or not read
+static int stored_skips(void)
+{
+    codeplug_channel_t stored;
+
+    return ((ref > 0) && codeplug_get_channel(ref, &stored)) ? (stored.flag4 & (FLAG4_ZONE_SKIP | FLAG4_ALL_SKIP)) : -1;
+}
+
+static void take_skips(codeplug_channel_t *c, uint8_t moved, uint8_t now)
+{
+    c->flag4 = (uint8_t)((c->flag4 & ~moved) | (now & moved));
+}
+
+// The Lockout tile writes a memory channel's skip flags itself: the ones it changed are taken into the edit (and into
+// what it is compared with and Undo's mark), else leaving after another change writes the old ones back
+bool channel_details_set_lockout(lockout_t state)
+{
+    int before = stored_skips();
+    bool done = lockouts_set_current(state);
+    int after = stored_skips();
+
+    if ((before >= 0) && (after >= 0) && (before != after)) {
+        uint8_t moved = (uint8_t)(before ^ after);
+
+        take_skips(edit, moved, (uint8_t)after);
+        take_skips(&original, moved, (uint8_t)after);
+        take_skips(&marked, moved, (uint8_t)after);
+    }
+    return done;
 }
 
 void channel_details_back_to_mark(void)

@@ -20,7 +20,7 @@ def _sources(pattern):
 GRAPHICS = ('src/graphics/draw.c', 'src/graphics/icons.c', 'src/graphics/theme.c', 'src/graphics/paint.c',
             *_sources('src/graphics/fonts/*.c'), *_sources('src/graphics/themes/*.c'))
 WIDGETS = tuple('src/ui/widgets/%s.c' % w for w in ('bars', 'card', 'channel_panel', 'digit_entry', 'freq_text',
-                                                   'layout', 'list_view', 's_meter'))
+                                                   'layout', 'layout_fit', 'list_view', 's_meter'))
 
 HOME = CProgram(
     'home_screens',

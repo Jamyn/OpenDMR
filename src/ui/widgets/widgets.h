@@ -37,6 +37,7 @@
 #include "theme.h"
 #include "framebuffer.h"
 #include "font.h"
+#include "layout_fit.h"
 
 // Building blocks of the screens (docs/ui-design.md, 5 and 6.5). They only draw what they are given, in LCD pixels;
 // the screens collect the radio data. Areas of the screen:
@@ -115,6 +116,24 @@ int32_t chip_draw(int32_t x, int32_t y, const char *text, const font_t *font, th
 int32_t chip_draw_icon(int32_t x, int32_t y, icons_id_t icon, const char *text, const font_t *font,
                        theme_colour_t colour, bool strong);
 int32_t chip_width(icons_id_t icon, const char *text, const font_t *font); // without the gap after it
+// A row of chips (the channel and VFO screens' talk group, tone, squelch, code): left to right from x, a chip that
+// doesn't fit the width after the one before on the next line (CHIP_ROW_PITCH lower); a chip wider than the width alone
+// on its line, its text cut with "..."
+#define CHIP_ROW_MAX   4
+#define CHIP_ROW_PITCH (WIDGET_CHIP_HEIGHT + 4)
+typedef struct {
+    icons_id_t icon; // ICONS_COUNT: none
+    const char *text;
+    theme_colour_t colour;
+    bool strong; // as chip_draw()
+} chip_t;
+typedef struct {
+    chip_t chip[CHIP_ROW_MAX];
+    uint8_t count;
+} chip_row_t;
+void chip_row_add(chip_row_t *row, icons_id_t icon, const char *text, theme_colour_t colour, bool strong);
+int chip_row_lines(const chip_row_t *row, const font_t *font, int32_t width); // 0: no chip
+void chip_row_draw(const chip_row_t *row, int32_t x, int32_t y, int32_t width, const font_t *font);
 // A mode's name (codeplug_mode_name()) on a box of the accent colour, small corners as the chips', as wide for every
 // mode (what follows it doesn't move when it changes): the bottom bar, the dual watch. Returns the x after it
 int32_t mode_box_draw(int32_t x, int32_t y, int32_t h, const char *mode, const font_t *font);

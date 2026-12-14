@@ -1160,37 +1160,37 @@ static void draw(void)
     }
 
     // A row of chips: the TG or contact transmitted to and the mode's code (DMR, P25, NXDN, M17, YSF, D-STAR); the tone
-    // and the squelch (FM, AM, SSB), or the monitor (#313) in its place
-    const font_t *chip_font = &font_roboto17;
-    int32_t cx = WIDGET_SAFE;
+    // and the squelch (FM, AM, SSB), or the monitor (#313) in its place. On a second line when they don't fit one
+    // (chip_row_draw(), #551): there is room for it above the S meter
+    char code[24];
+    chip_row_t chips = {0};
     bool pc = ((target.id >> 24) == TX_TARGET_PC_FLAG);
 
     if ((v->mode == CODEPLUG_MODE_DMR) || (v->mode == CODEPLUG_MODE_NXDN) || (v->mode == CODEPLUG_MODE_P25)) {
         if (target.id != 0) {
-            cx = chip_draw_icon(cx, TONE_Y, (pc ? ICONS_CONTACT : ICONS_TALKGROUP), target.name, chip_font,
-                                THEME_COLOUR_ACCENT, true);
+            chip_row_add(&chips, (pc ? ICONS_CONTACT : ICONS_TALKGROUP), target.name, THEME_COLOUR_ACCENT, true);
         }
         if (v->mode == CODEPLUG_MODE_NXDN) {
-            snprintf(buffer, sizeof(buffer), "RAN %u", (unsigned)codeplug_nxdn_ran(v));
-            (void)chip_draw(cx, TONE_Y, buffer, chip_font, THEME_COLOUR_TEXT_DIM, false);
+            snprintf(code, sizeof(code), "RAN %u", (unsigned)codeplug_nxdn_ran(v));
+            chip_row_add(&chips, ICONS_COUNT, code, THEME_COLOUR_TEXT_DIM, false);
         } else if (v->mode == CODEPLUG_MODE_P25) {
             char nac[12];
 
             codeplug_text_nac(p25_radio_shown_nac(codeplug_p25_nac(v)), nac, sizeof(nac));
             // "CC": trunk following, the control channel heard (p25_radio_control_heard()); "HOLD": a talk group held
-            snprintf(buffer, sizeof(buffer), "%s%s",
+            snprintf(code, sizeof(code), "%s%s",
                      (p25_radio_held_group() != 0) ? "HOLD  " : (p25_radio_control_heard() ? "CC  " : ""), nac);
-            (void)chip_draw(cx, TONE_Y, buffer, chip_font, THEME_COLOUR_TEXT_DIM, false);
+            chip_row_add(&chips, ICONS_COUNT, code, THEME_COLOUR_TEXT_DIM, false);
         }
     } else if ((v->mode == CODEPLUG_MODE_M17) || (v->mode == CODEPLUG_MODE_YSF) || (v->mode == CODEPLUG_MODE_DSTAR)) {
         // to ALL (m17_radio.h, ysf_radio.h, dstar_radio.h), the CAN or the DG-ID beside
-        cx = chip_draw_icon(cx, TONE_Y, ICONS_TALKGROUP, text(TEXT_ALL), chip_font, THEME_COLOUR_ACCENT, true);
+        chip_row_add(&chips, ICONS_TALKGROUP, text(TEXT_ALL), THEME_COLOUR_ACCENT, true);
         if (v->mode == CODEPLUG_MODE_M17) {
-            snprintf(buffer, sizeof(buffer), "CAN %u", (unsigned)codeplug_m17_can(v));
-            (void)chip_draw(cx, TONE_Y, buffer, chip_font, THEME_COLOUR_TEXT_DIM, false);
+            snprintf(code, sizeof(code), "CAN %u", (unsigned)codeplug_m17_can(v));
+            chip_row_add(&chips, ICONS_COUNT, code, THEME_COLOUR_TEXT_DIM, false);
         } else if (v->mode == CODEPLUG_MODE_YSF) {
-            snprintf(buffer, sizeof(buffer), "DG-ID %u", (unsigned)codeplug_ysf_dgid(v));
-            (void)chip_draw(cx, TONE_Y, buffer, chip_font, THEME_COLOUR_TEXT_DIM, false);
+            snprintf(code, sizeof(code), "DG-ID %u", (unsigned)codeplug_ysf_dgid(v));
+            chip_row_add(&chips, ICONS_COUNT, code, THEME_COLOUR_TEXT_DIM, false);
         }
     } else {
         uint16_t tone = ((v->rx_tone != CODEPLUG_CSS_NONE) ? v->rx_tone : v->tx_tone);
@@ -1198,16 +1198,16 @@ static void draw(void)
 
         if (tone != CODEPLUG_CSS_NONE) {
             tones_format(tone, buffer, sizeof(buffer));
-            cx = chip_draw_icon(cx, TONE_Y, ICONS_TONE, buffer, chip_font, THEME_COLOUR_ACCENT, true);
+            chip_row_add(&chips, ICONS_TONE, buffer, THEME_COLOUR_ACCENT, true);
         }
         if (radio_monitoring_channel(v)) {
-            (void)chip_draw_icon(cx, TONE_Y, ICONS_SOUND, text(TEXT_KEY_MONITOR), chip_font, THEME_COLOUR_WARNING,
-                                 true);
+            chip_row_add(&chips, ICONS_SOUND, text(TEXT_KEY_MONITOR), THEME_COLOUR_WARNING, true);
         } else {
-            snprintf(buffer, sizeof(buffer), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
-            (void)chip_draw_icon(cx, TONE_Y, ICONS_SQUELCH, buffer, chip_font, THEME_COLOUR_TEXT_DIM, false);
+            snprintf(code, sizeof(code), "%d%%", (sql - SQUELCH_MIN) * SQUELCH_PERCENT_STEP);
+            chip_row_add(&chips, ICONS_SQUELCH, code, THEME_COLOUR_TEXT_DIM, false);
         }
     }
+    chip_row_draw(&chips, WIDGET_SAFE, TONE_Y, FB_WIDTH - (2 * WIDGET_SAFE), &font_roboto17);
 
     if (digit_entry_active(&entry)) {
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_DELETE));

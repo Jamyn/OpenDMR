@@ -1009,7 +1009,8 @@ static void channel_scan(void)
     tap(UI_KEY_DOWN);
     advance(SCAN_TICK_MS);
     CHECK("DOWN again: on at once", radio_scanning && tuned_to(6 - held) && channel_screen_scanning() == 1);
-    CHECK("the card: scanning", shown_find(text(TEXT_SCAN_SCANNING)) && shown_find(text(TEXT_SCAN_HINT_SCANNING)));
+    // no hint line here: this P25 channel's chips take two lines, and the card only one (#551)
+    CHECK("the card: scanning", shown_find(text(TEXT_SCAN_SCANNING)));
     knob(1);
     advance(SCAN_TICK_MS);
     CHECK("the knob: on to the next, still scanning", radio_scanning && tuned_to(held));

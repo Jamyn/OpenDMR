@@ -55,6 +55,10 @@ FAULTS = (
                              "back to the control channel carries the new channel's generation: the radio leaves the "
                              "control channel just chosen for the one left (audit F11)",
           'tuned back to the control channel left'),
+    fault('p25_hold_channel', "the P25 talk group hold (#402) is dropped only when the P25 receiver starts again on another "
+                              "control channel: a channel of another mode leaves it on, and back on the trunking channel "
+                              "the other talk groups are still ignored (audit F10)",
+          'an FM channel: the hold still on', 'a DMR channel: the hold still on', 'no channel: the hold still on'),
     fault('queued_channel', "radio_fsm.c drain(): a request queued while another listened runs after a channel "
                             "change, on the new channel (audit C-20, U4-12)",
           "a report asked on the last channel sent on the new one"),

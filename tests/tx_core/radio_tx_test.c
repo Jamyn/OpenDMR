@@ -197,6 +197,7 @@ static bool dig_on[DIGS], dig_tail[DIGS];
 static void dig_transmit(int d, bool on) { dig_on[d] = on; ev("%s_transmit(%d)", dig_name[d], on); }
 void p25_radio_start(void) { ev("p25_start"); }
 void p25_radio_stop(void) { ev("p25_stop"); }
+void p25_radio_hold(uint16_t tg) { (void)tg; }
 void p25_radio_rx_retuned(void) {}
 void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
 void p25_radio_transmit(bool on) { dig_transmit(DIG_P25, on); }

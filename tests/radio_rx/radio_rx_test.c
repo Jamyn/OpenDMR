@@ -136,6 +136,8 @@ void p25_radio_stop(void)
     }
 }
 void p25_radio_rx_retuned(void) { ev("p25_retuned"); }
+static uint16_t p25_held; // the talk group hold
+void p25_radio_hold(uint16_t tg) { p25_held = tg; }
 void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
 void nxdn_radio_start(bool nxdn96) { ev(nxdn96 ? "nxdn96_start" : "nxdn_start"); }
 void nxdn_radio_stop(void) { ev("nxdn_stop"); }
@@ -1024,6 +1026,43 @@ static void p25_stop_follow(void)
     check(radio_p25_follow_frequency(45300000), "following refused on the new channel");
     passes(1);
     check(has("trx_tune(45300000)"), "a grant on the new channel not followed");
+}
+
+// The talk group hold (#402, docs/manual.en.md: "it also ends on another channel"): ended by another mode's channel,
+// kept through the radio's own retunes and the dual watch's other path (another P25 channel: p25_radio_start())
+static void p25_hold_channel(void)
+{
+    codeplug_channel_t a, b, c;
+
+    boot();
+    chan(&a, CODEPLUG_MODE_P25, 45112500);
+    a.flag3 = CODEPLUG_FLAG3_P25_TRUNK;
+    chan(&b, CODEPLUG_MODE_FM, 14652000);
+    chan(&c, CODEPLUG_MODE_DMR, 43000000);
+    tune(&a);
+    p25_held = 100;
+    tune(&a);
+    check(p25_held == 100, "the same channel again ended the hold");
+    tune_channel(&b, true); // as the beacon's: away and back, the channel asked for unchanged
+    tune_channel(&a, true);
+    check(p25_held == 100, "the radio's own retune ended the hold");
+    radio_set_dual_watch(true);
+    tune(&b);
+    tune(&a);
+    radio_set_dual_watch(false);
+    check(p25_held == 100, "the dual watch's other path ended the hold");
+
+    tune(&b);
+    check(p25_held == 0, "an FM channel: the hold still on");
+    tune(&a);
+    p25_held = 100;
+    tune(&c);
+    check(p25_held == 0, "a DMR channel: the hold still on");
+    tune(&a);
+    p25_held = 100;
+    radio_set_channel(NULL);
+    passes(1);
+    check(p25_held == 0, "no channel: the hold still on");
 }
 
 // A digital channel's signal (#398, #404): measured from the channel's noise floor, not at a fixed -105 / -110 dBm
@@ -2339,6 +2378,7 @@ int main(int argc, char **argv)
         {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
         {"monitor", monitor},
         {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow}, {"p25_stop_follow", p25_stop_follow},
+        {"p25_hold_channel", p25_hold_channel},
         {"digital_signal", digital_signal}, {"digital_retune", digital_retune},
         {"digital_retune_s_meter", digital_retune_s_meter},
         {"noise_floor", noise_floor}, {"digital_tuned_on_call", digital_tuned_on_call},

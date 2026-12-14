@@ -657,12 +657,61 @@ static void restart(const char *stage, const char *image)
     }
 }
 
+// A saved VFO lockout the flash has no room for: not done, not shown, and a temp one kept
+static void vfo_add_fails(void)
+{
+    static uint8_t filler[CUSTOM_SIZE - 100]; // leaves less than the list needs
+
+    fresh();
+    check("a block that fills the custom data", custom_data_write(0x7E570001u, filler, sizeof(filler)));
+    on_vfo(F1);
+    check("no room: permanent not done", !lockouts_set_current(LOCKOUT_PERMANENT));
+    check("no room: still off", lockouts_current() == LOCKOUT_OFF);
+    check("no room: a second try not done either", !lockouts_set_current(LOCKOUT_PERMANENT));
+    check("no room: nothing in the list", scan_skip_count() == 0);
+    check("temp", lockouts_set_current(LOCKOUT_TEMP));
+    check("no room: temp to permanent not done", !lockouts_set_current(LOCKOUT_PERMANENT));
+    check("no room: still temp", lockouts_current() == LOCKOUT_TEMP);
+}
+
+// A saved VFO lockout the flash does not let go of (no erase ends): still saved, the error beep from the list
+static void vfo_remove_fails(void)
+{
+    fresh();
+    on_vfo(F1);
+    check("saved", lockouts_set_current(LOCKOUT_PERMANENT));
+    flashsim_busy = true;
+    check("busy: off not done", !lockouts_set_current(LOCKOUT_OFF));
+    check("busy: still saved after off", lockouts_current() == LOCKOUT_PERMANENT);
+    check("busy: temp not done", !lockouts_set_current(LOCKOUT_TEMP));
+    check("busy: still saved after temp", lockouts_current() == LOCKOUT_PERMANENT);
+    open_list();
+    key_beep = NULL;
+    lockouts_list.pick(0);
+    check("busy: the list's row kept, the error beep", scan_skip_has(F1) && (key_beep == SOUND_ERROR));
+    open_list();
+    key_beep = NULL;
+    lockouts_list.pick(lockouts_list.count() - 1); // unlock all
+    check("busy: unlock all kept, the error beep", scan_skip_has(F1) && (key_beep == SOUND_ERROR));
+    flashsim_busy = false;
+    check("off once the flash is back", lockouts_set_current(LOCKOUT_OFF) && (lockouts_current() == LOCKOUT_OFF));
+}
+
 int main(int argc, char **argv)
 {
+    bool ended = (argc == 3) && (strcmp(argv[2], "--no-dump") == 0); // testlib/known_fault.py
+
+    if (ended) {
+        argc = 2;
+    }
     if (argc == 3) {
         restart(argv[1], argv[2]);
     } else if ((argc == 2) && (strcmp(argv[1], "vfo") == 0)) {
         vfo_lockout();
+    } else if ((argc == 2) && (strcmp(argv[1], "vfo_add_fails") == 0)) {
+        vfo_add_fails();
+    } else if ((argc == 2) && (strcmp(argv[1], "vfo_remove_fails") == 0)) {
+        vfo_remove_fails();
     } else if ((argc == 2) && (strcmp(argv[1], "channel") == 0)) {
         channel_lockout();
     } else if ((argc == 2) && (strcmp(argv[1], "rows") == 0)) {
@@ -686,6 +735,10 @@ int main(int argc, char **argv)
     } else {
         printf("usage: lockouts_test <scenario> | <stage> <image>\n");
         return 2;
+    }
+    if (ended) {
+        printf("END %d\n", failures);
+        return failures ? 1 : 0;
     }
     if (failures) {
         printf("%d checks failed\n", failures);

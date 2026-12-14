@@ -2,6 +2,7 @@
 and the custom data store on the simulated flash. The C test is tests/lockouts/lockouts_test.c."""
 import pytest
 
+from testlib import known_fault
 from testlib.cc import CProgram
 
 LOCKOUTS = CProgram(
@@ -15,10 +16,21 @@ LOCKOUTS = CProgram(
 )
 
 
-@pytest.mark.parametrize('scenario', ('vfo', 'channel', 'rows', 'many', 'picks', 'p25_lists', 'p25_write_fails',
-                                      'p25_followed', 'p25_hold', 'p25_rows', 'p25_load'))
-def test_lockouts(check_c, scenario):
-    check_c(LOCKOUTS, args=(scenario,))
+SCENARIOS = known_fault.plain(('vfo', 'channel', 'rows', 'many', 'picks', 'p25_lists', 'p25_write_fails',
+                               'p25_followed', 'p25_hold', 'p25_rows', 'p25_load')) + [
+    known_fault.fault('vfo_add_fails', 'a VFO lockout whose write failed is kept in RAM and shown as Permanent',
+                      'no room: still off', 'no room: a second try not done either', 'no room: nothing in the list',
+                      'no room: still temp'),
+    known_fault.fault('vfo_remove_fails', 'a VFO lockout whose removal was not written is reported removed',
+                      'busy: off not done', 'busy: still saved after off', 'busy: temp not done',
+                      'busy: still saved after temp', "busy: the list's row kept, the error beep",
+                      'busy: unlock all kept, the error beep'),
+]
+
+
+@pytest.mark.parametrize('scenario,checks', SCENARIOS)
+def test_lockouts(check_c, scenario, checks):
+    known_fault.run(check_c, LOCKOUTS, scenario, checks)
 
 
 def test_lockouts_survive_restart(check_c, tmp_path):

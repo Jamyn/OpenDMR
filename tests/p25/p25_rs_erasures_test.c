@@ -6,6 +6,7 @@
  *
  *   p25_rs_erasures_test limits          at the limit decoded, beyond it refused, with erasures that differ
  *   p25_rs_erasures_test zero_syndrome   erasures that hold a codeword already (a zero syndrome) are held to it too
+ *   p25_rs_erasures_test refused_fields  (no check) a refused LDU1's source field, printed
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -22,7 +23,10 @@ static int failures;
 /* got, want: decode()'s result (1 decoded as sent, 0 refused, -1 taken as good but wrong, -2 no unit) */
 static void check(const char *what, int got, int want)
 {
-    if (got != want) {
+    if (got == -2) { /* not a known fault's result: a check of its own, so a lost unit never passes as one */
+        printf("FAIL unit not received: %s\n", what);
+        failures++;
+    } else if (got != want) {
         printf("FAIL %s: is %d, expected %d\n", what, got, want);
         failures++;
     }
@@ -102,12 +106,12 @@ static int decode(const unit_t *u, const uint8_t *a)
         return -2;
     }
     const p25_frame *f = &r.frame;
-    static const uint8_t sent[9] = {0, 0, 0, 0, 0, 0, 0, 0, 1};
+    static const uint8_t sent[9] = {0, 0, 0, 0, 0, 0, 0, 0, 1}, mi[9];
     if (u->duid == P25_DUID_HDU) {
-        return !f->es.ok ? 0 : (f->tgid == 1 && f->es.kid == 0 && f->es.algid == 0 && f->mfid == 0) ? 1 : -1;
+        return !f->es.ok ? 0 : (f->tgid == 1 && f->es.kid == 0 && f->es.algid == 0 && f->mfid == 0 && !memcmp(f->es.mi, mi, 9)) ? 1 : -1;
     }
     if (u->duid == P25_DUID_LDU2) {
-        return !f->es.ok ? 0 : (f->es.kid == 1 && f->es.algid == 0) ? 1 : -1;
+        return !f->es.ok ? 0 : (f->es.kid == 1 && f->es.algid == 0 && !memcmp(f->es.mi, mi, 9)) ? 1 : -1;
     }
     return !f->lc.ok ? 0 : memcmp(f->lc.bytes, sent, 9) == 0 ? 1 : -1;
 }
@@ -179,6 +183,23 @@ static void zero_syndrome(void)
     check("HDU 16 parity erased as zeros, talk group word zeroed: refused", zero_codeword(&HDU), 0);
 }
 
+/* not a check: what a refused unit's fields hold (the source word and 10 parity words erased as zeros, 11 in all) */
+static void refused_fields(void)
+{
+    uint8_t a[864];
+    p25_rx r;
+    build(&LDU1, a);
+    for (int w = LDU1.info; w < LDU1.info + 11; w++) {
+        mark(&LDU1, a, w, ZERO);
+    }
+    p25_rx_init(&r, NAC);
+    for (int i = 0; i < LDU1.len; i++) {
+        p25_rx_dibit(&r, a[i]);
+    }
+    printf("LDU1 source word and 10 parity words erased: lc.ok=%d lc.src=%u (sent 1)\n", r.frame.lc.ok,
+           (unsigned)r.frame.lc.src);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -187,6 +208,8 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "limits") == 0) {
         limits();
+    } else if (strcmp(argv[1], "refused_fields") == 0) {
+        refused_fields();
     } else if (strcmp(argv[1], "zero_syndrome") == 0) {
         zero_syndrome();
     } else {

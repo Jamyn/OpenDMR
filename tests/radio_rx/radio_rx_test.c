@@ -127,7 +127,14 @@ void dmr_channel(const codeplug_channel_t *c) { ev("dmr_channel"); memcpy(&engin
 void dmr_leave(void) { ev("dmr_leave"); }
 bool dmr_channel_busy(void) { return engine_busy; }
 void p25_radio_start(void) { ev("p25_start"); }
-void p25_radio_stop(void) { ev("p25_stop"); }
+static uint32_t p25_stop_follows; // asked as the receiver stops: end_call(), or a grant still being decoded
+void p25_radio_stop(void)
+{
+    ev("p25_stop");
+    if (p25_stop_follows != 0) {
+        radio_p25_follow_frequency(p25_stop_follows);
+    }
+}
 void p25_radio_rx_retuned(void) { ev("p25_retuned"); }
 void p25_ev_log(uint16_t event, uint16_t arg) { ev("p25_ev_log(%u,%u)", event, arg); }
 void nxdn_radio_start(bool nxdn96) { ev(nxdn96 ? "nxdn96_start" : "nxdn_start"); }
@@ -993,6 +1000,30 @@ static void p25_follow(void)
     radio_set_channel(NULL);
     passes(1);
     check(!radio_p25_follow_allowed(), "following allowed without a channel");
+}
+
+// The stopping receiver's follow request (back to the channel left) not applied to the next control channel
+static void p25_stop_follow(void)
+{
+    codeplug_channel_t a, b;
+
+    boot();
+    chan(&a, CODEPLUG_MODE_P25, 45112500);
+    a.flag3 = CODEPLUG_FLAG3_P25_TRUNK;
+    copy(&b, &a);
+    b.rx_freq = 45200000;
+    tune(&a);
+    p25_stop_follows = 45112500;
+    log_reset();
+    tune(&b);
+    passes(2);
+    check(has("p25_stop") && has("p25_start"), "the receiver not restarted");
+    check(!has("trx_tune(45112500)"), "tuned back to the control channel left");
+    p25_stop_follows = 0;
+    log_reset();
+    check(radio_p25_follow_frequency(45300000), "following refused on the new channel");
+    passes(1);
+    check(has("trx_tune(45300000)"), "a grant on the new channel not followed");
 }
 
 // A digital channel's signal (#398, #404): measured from the channel's noise floor, not at a fixed -105 / -110 dBm
@@ -2307,7 +2338,7 @@ int main(int argc, char **argv)
     } scenarios[] = {
         {"init", init_order},     {"squelch_fm", squelch_fm}, {"tones", tones},   {"squelch_am_ssb", squelch_am_ssb},
         {"monitor", monitor},
-        {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow},
+        {"tune_fm", tune_fm},     {"tune_digital", tune_digital}, {"retune", retune}, {"p25_follow", p25_follow}, {"p25_stop_follow", p25_stop_follow},
         {"digital_signal", digital_signal}, {"digital_retune", digital_retune},
         {"digital_retune_s_meter", digital_retune_s_meter},
         {"noise_floor", noise_floor}, {"digital_tuned_on_call", digital_tuned_on_call},

@@ -51,6 +51,10 @@ FAULTS = (
                                   "and nothing resets it at a tune: the first settled reading under the level opens "
                                   "the squelch, one dip of the noise on each new channel or scan step (#480)",
           'one settled reading under the level after a change'),
+    fault('p25_stop_follow', "radio_rx.c tune_channel(): p25_radio_stop() ends a followed call, whose request to go "
+                             "back to the control channel carries the new channel's generation: the radio leaves the "
+                             "control channel just chosen for the one left (audit F11)",
+          'tuned back to the control channel left'),
     fault('queued_channel', "radio_fsm.c drain(): a request queued while another listened runs after a channel "
                             "change, on the new channel (audit C-20, U4-12)",
           "a report asked on the last channel sent on the new one"),

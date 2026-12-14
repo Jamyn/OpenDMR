@@ -91,17 +91,10 @@ CHANNEL_GRID_BUGS = (
                               'the grid of a DMR, P25, AM or SSB channel or VFO, showing N/A',
           'a DMR channel: no Tone tile', 'a DMR channel: no Tone(TX) tile', 'a DMR VFO: no Tone tile',
           'an AM channel: no Tone(TX) tile'),
-    fault('cg_tx_knob_typed', 'channel_details.c apply_shift(): the TX knob steps from the shift it last picked '
-                              '(shift_index), not from a TX frequency typed since (PR #553)',
-          'typed +1 MHz, up: +1.5 MHz'),
-    fault('cg_tx_knob_off_table', 'channel_details.c apply_shift(): after a typed offset that is no repeater shift the '
-                                  'TX knob goes on from the shift the screen was opened with (PR #553)',
-          'off the table, up: +0.6 MHz'),
-    fault('cg_lockout_kept', 'channel_actions.c: the Lockout tile writes the skip flag past the edit, so leaving after '
-                             'another change writes the old flag back (PR #554)',
-          'added: kept after another change', 'removed: still off after another change'),
-    fault('cg_vfo_switch', 'channel_details.c: the grid goes on editing VFO A after its VFO tile picks B (PR #555)',
-          "VFO A's squelch kept", "VFO B's squelch changed"),
+    fixed('cg_tx_knob_typed'),  # #553
+    fixed('cg_tx_knob_off_table'),  # #553
+    fixed('cg_lockout_kept'),  # #554
+    fixed('cg_vfo_switch'),  # #555
 )
 
 

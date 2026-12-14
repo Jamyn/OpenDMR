@@ -697,6 +697,19 @@ static void vfo_remove_fails(void)
     check("off once the flash is back", lockouts_set_current(LOCKOUT_OFF) && (lockouts_current() == LOCKOUT_OFF));
 }
 
+// A full saved list: not done, and a temp one kept
+static void vfo_list_full(void)
+{
+    fresh();
+    for (uint32_t i = 0; i < SCAN_SKIP_MAX; i++) {
+        check("fill", scan_skip_add(F3 + i));
+    }
+    on_vfo(F1);
+    check("full: temp", lockouts_set_current(LOCKOUT_TEMP));
+    check("full: permanent not done", !lockouts_set_current(LOCKOUT_PERMANENT));
+    check("full: still temp", lockouts_current() == LOCKOUT_TEMP);
+}
+
 int main(int argc, char **argv)
 {
     bool ended = (argc == 3) && (strcmp(argv[2], "--no-dump") == 0); // testlib/known_fault.py
@@ -712,6 +725,8 @@ int main(int argc, char **argv)
         vfo_add_fails();
     } else if ((argc == 2) && (strcmp(argv[1], "vfo_remove_fails") == 0)) {
         vfo_remove_fails();
+    } else if ((argc == 2) && (strcmp(argv[1], "vfo_list_full") == 0)) {
+        vfo_list_full();
     } else if ((argc == 2) && (strcmp(argv[1], "channel") == 0)) {
         channel_lockout();
     } else if ((argc == 2) && (strcmp(argv[1], "rows") == 0)) {

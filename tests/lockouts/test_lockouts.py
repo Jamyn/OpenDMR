@@ -25,6 +25,8 @@ SCENARIOS = known_fault.plain(('vfo', 'channel', 'rows', 'many', 'picks', 'p25_l
                       'busy: off not done', 'busy: still saved after off', 'busy: temp not done',
                       'busy: still saved after temp', "busy: the list's row kept, the error beep",
                       'busy: unlock all kept, the error beep'),
+    known_fault.fault('vfo_list_full', 'a temporary VFO lockout is dropped when the saved list is full',
+                      'full: still temp'),
 ]
 
 

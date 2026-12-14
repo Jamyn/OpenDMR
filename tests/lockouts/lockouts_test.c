@@ -710,6 +710,41 @@ static void vfo_list_full(void)
     check("full: still temp", lockouts_current() == LOCKOUT_TEMP);
 }
 
+// The talk group hold (#402) ends when the home screen's channel is another mode's (docs/manual.en.md: "it also ends
+// on another channel"), not while the dual watch is on, whose paths alternate
+static bool dual_watch;
+bool dual_watch_is_on(void) { return dual_watch; }
+
+static void home_channel(const codeplug_channel_t *channel)
+{
+#ifdef HOME_CHANNEL // lockouts.c has the rule (test_lockouts.py); without it the hold stays
+    lockouts_home_channel(channel);
+#else
+    (void)channel;
+#endif
+}
+
+static void p25_hold_channel(void)
+{
+    static codeplug_channel_t p25, fm;
+
+    p25.mode = CODEPLUG_MODE_P25;
+    fm.mode = CODEPLUG_MODE_FM;
+    held_tg = 100;
+    home_channel(&p25);
+    check("a P25 channel: the hold kept", held_tg == 100);
+    dual_watch = true;
+    home_channel(&fm);
+    home_channel(NULL);
+    check("dual watch on: the hold kept", held_tg == 100);
+    dual_watch = false;
+    home_channel(&fm);
+    check("another mode: the hold ended", held_tg == 0);
+    held_tg = 100;
+    home_channel(NULL);
+    check("no channel: the hold ended", held_tg == 0);
+}
+
 int main(int argc, char **argv)
 {
     bool ended = (argc == 3) && (strcmp(argv[2], "--no-dump") == 0); // testlib/known_fault.py
@@ -743,6 +778,8 @@ int main(int argc, char **argv)
         p25_followed();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_hold") == 0)) {
         p25_hold();
+    } else if ((argc == 2) && (strcmp(argv[1], "p25_hold_channel") == 0)) {
+        p25_hold_channel();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_rows") == 0)) {
         p25_rows();
     } else if ((argc == 2) && (strcmp(argv[1], "p25_load") == 0)) {

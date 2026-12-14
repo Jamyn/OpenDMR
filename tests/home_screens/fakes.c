@@ -305,6 +305,7 @@ bool p25_radio_control_heard(void) { return p25_control; }
 uint16_t p25_held_tg;
 int hold_key_calls;
 uint16_t p25_radio_held_group(void) { return p25_held_tg; }
+void lockouts_home_channel(const codeplug_channel_t *channel) { (void)channel; } // lockouts.c: tests/lockouts
 bool lockouts_hold_followed_group(void)
 {
     hold_key_calls++;

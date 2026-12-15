@@ -65,8 +65,13 @@
 #define configCHECK_FOR_STACK_OVERFLOW       0
 #define configUSE_MALLOC_FAILED_HOOK         0
 #define configUSE_DAEMON_TASK_STARTUP_HOOK   0
-#define configGENERATE_RUN_TIME_STATS        0
-#define configUSE_TRACE_FACILITY             0
+#define configGENERATE_RUN_TIME_STATS        1 // services/diag575.c
+#ifndef __ASSEMBLER__
+extern unsigned long diag575_task_us(void);
+#endif
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()
+#define portGET_RUN_TIME_COUNTER_VALUE()     diag575_task_us()
+#define configUSE_TRACE_FACILITY             1
 #define configUSE_STATS_FORMATTING_FUNCTIONS 0
 #define configUSE_CO_ROUTINES                0
 #define configUSE_TIMERS                     0
@@ -83,7 +88,7 @@
 #define INCLUDE_xTaskGetCurrentTaskHandle   1
 #define INCLUDE_uxTaskGetStackHighWaterMark 1
 #define INCLUDE_xTaskGetIdleTaskHandle      0
-#define INCLUDE_eTaskGetState               0
+#define INCLUDE_eTaskGetState               1
 #define INCLUDE_xTaskResumeFromISR          1
 
 // A failed check stops here, readable with a debugger (freertos_assert_line)

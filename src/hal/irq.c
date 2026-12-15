@@ -35,6 +35,7 @@
 #include "hal.h"
 #include "uart.h"
 #include "systime.h"
+#include "diag575.h"
 
 // Interrupts: VectorIrqISR (freertos/portable/CK803/portasm.S) calls g_irqvector[n] for vector 32 + n; vectors 32 - 63
 // are masked in PIC_MASK, 64 - 95 in PIC_MASK_1 (the HR_C7000's Tx burst start is 64)
@@ -61,9 +62,24 @@ void irq_init(void)
     }
 }
 
+static irq_handler_t handlers[NR_IRQS];
+
+// Each handler timed (issue 575); they don't nest
+static void RAM_CODE timed(int irq)
+{
+    uint32_t start = systime_get_us();
+
+    handlers[irq]();
+    uint32_t took = systime_get_us() - start;
+
+    diag575_irq_of[irq] += took;
+    diag575_irq_us += took;
+}
+
 void irq_register(int irq, irq_handler_t handler)
 {
-    g_irqvector[irq] = (uint32_t)handler;
+    handlers[irq] = handler;
+    g_irqvector[irq] = (uint32_t)timed;
     if (irq < 32) {
         PIC_MASK &= ~BITSET(irq);
     } else {

@@ -54,6 +54,7 @@
 #include "aprs_heard.h"
 #include "sms.h"
 #include "input.h"
+#include "diag575.h"
 
 #define INPUT_PERIOD_MS     10
 #define INPUT_TASK_PRIORITY 3
@@ -199,6 +200,7 @@ static void input_task(void *arg)
             power_off();
         }
 
+        diag575_tick();
         scan(&last_keys, now);
 
         if (rotary != last_rotary) {

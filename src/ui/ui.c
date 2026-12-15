@@ -41,6 +41,7 @@
 #include "sound.h"
 #include "radio.h"
 #include "ui.h"
+#include "diag575.h"
 #include "widgets.h"
 
 #define STACK_DEPTH      8
@@ -137,6 +138,9 @@ bool ui_post(const ui_event_t *ev)
             data_queued = false; // its UI_DATA_x stay for the next one
             taskEXIT_CRITICAL();
         }
+    }
+    if (ok && (ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_PTT)) {
+        diag575_release_posted();
     }
     return ok;
 }
@@ -635,6 +639,9 @@ static void ui_task(void *arg)
             data_what = 0;
             data_queued = false;
             taskEXIT_CRITICAL();
+        }
+        if ((ev.type == UI_EVENT_KEY_RELEASE) && (ev.key == UI_KEY_PTT)) {
+            diag575_release_taken();
         }
         if (notice_event(&ev)) {
             continue;

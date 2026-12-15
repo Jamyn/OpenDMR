@@ -67,13 +67,18 @@ static irq_handler_t handlers[NR_IRQS];
 // Each handler timed (issue 575); they don't nest
 static void RAM_CODE timed(int irq)
 {
-    uint32_t start = systime_get_us();
+    if (!diag575_on) {
+        handlers[irq]();
+        return;
+    }
+
+    uint32_t start = diag575_counts();
 
     handlers[irq]();
-    uint32_t took = systime_get_us() - start;
+    uint32_t took = diag575_counts() - start;
 
     diag575_irq_of[irq] += took;
-    diag575_irq_us += took;
+    diag575_irq_all += took;
 }
 
 void irq_register(int irq, irq_handler_t handler)

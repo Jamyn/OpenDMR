@@ -155,6 +155,9 @@ static void scan(uint32_t *last, uint32_t now)
             if (keys & bit) {
                 press(key, modifiers, now);
             } else {
+                if (key == UI_KEY_PTT) {
+                    diag575_release_seen();
+                }
                 release(key, modifiers);
             }
         } else if (keys & bit) {

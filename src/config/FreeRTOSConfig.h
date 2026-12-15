@@ -67,10 +67,10 @@
 #define configUSE_DAEMON_TASK_STARTUP_HOOK   0
 #define configGENERATE_RUN_TIME_STATS        1 // services/diag575.c
 #ifndef __ASSEMBLER__
-extern unsigned long diag575_task_us(void);
+extern unsigned long diag575_task_counts(void);
 #endif
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()
-#define portGET_RUN_TIME_COUNTER_VALUE()     diag575_task_us()
+#define portGET_RUN_TIME_COUNTER_VALUE()     diag575_task_counts()
 #define configUSE_TRACE_FACILITY             1
 #define configUSE_STATS_FORMATTING_FUNCTIONS 0
 #define configUSE_CO_ROUTINES                0

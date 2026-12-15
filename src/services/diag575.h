@@ -33,9 +33,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-extern volatile uint32_t diag575_irq_us;     // in interrupts so far
+extern volatile uint32_t diag575_off;        // set over the cable: nothing measured, to compare the build with itself
+extern volatile bool diag575_on;             // what diag575_tick() made of it
+extern volatile uint32_t diag575_irq_all;    // in interrupts so far, in timer counts
 extern volatile uint32_t diag575_irq_of[64]; // ... of each (vector - 32)
+extern volatile uint32_t diag575_total[2];   // voice frames encoded and their us, counted when off too
+uint32_t diag575_counts(void);               // the 1 ms timer as a running count; the interrupts off
 void diag575_tick(void);                     // the input task, every 10 ms
+void diag575_release_seen(void);             // the PTT let go, as the input task sees it
 void diag575_release_posted(void);           // the PTT's release in the UI's queue
 void diag575_release_taken(void);            // ... taken by the UI task
 void diag575_begin(bool repeater);           // the software transmitter begins

@@ -81,7 +81,7 @@ typedef struct {
     uint32_t wait_from_ms, wait_max; // the UI task's first wait over STALL_MS, its longest
     uint8_t repeater, cable, gps, fix, soft;
     char clock[8]; // at the PTT
-    uint8_t cc, slot, scan, dual, ta, aprs, mic, eco, light;
+    uint8_t split, cc, slot, scan, dual, ta, aprs, mic, eco, light;
     uint32_t rows; // closed so far: row[ROWS_HEAD ..] as a ring
     row_t row[ROWS];
 } record_t;
@@ -280,6 +280,7 @@ static void settings_keep(record_t *r)
     codeplug_channel_t channel;
 
     if (radio_get_channel(&channel)) {
+        r->split = (channel.rx_freq != channel.tx_freq);
         r->cc = codeplug_colour_code(&channel);
         r->slot = (channel.flag2 & 0x40) ? 2 : 1;
     }
@@ -319,6 +320,9 @@ static void begin(uint32_t now_ms)
     r->rows = 1;
     settings_keep(r);
     (void)datetime_format_local_time(r->clock, sizeof(r->clock));
+    if (r->clock[0] == '\0') { // not set
+        r->clock[0] = '?';
+    }
     wakes_was = dmr_soft_rmo_stats[0];
     failed_was = dmr_soft_rmo_stats[2];
     drops_was = ui_post_drops;
@@ -339,9 +343,9 @@ static void end(uint32_t now_ms)
     r->taken_ms = released_ms;
     r->drops = ui_post_drops - drops_was;
     r->soft = begun;
-    rmo_now = false;
     begun = false; // not in begin(): diag575_begin() can come before it
     r->repeater = rmo_now;
+    rmo_now = false;
     r->wakes = dmr_soft_rmo_stats[0] - wakes_was;
     r->wakes_failed = dmr_soft_rmo_stats[2] - failed_was;
     r->underruns = p25_phy_tx_underrun;
@@ -387,8 +391,9 @@ static void write_line(void)
                   (unsigned long)r->wait_max, since(r->begin_ms, r->wait_from_ms), (unsigned long)r->drops,
                   (unsigned long)r->rows);
     } else if (line_at == 3) {
-        debug_log("TX%lu cc %u ts %u scan %u dual %u ta %u aprs %u mic %u eco %u light %u", (unsigned long)r->number,
-                  r->cc, r->slot, r->scan, r->dual, r->ta, r->aprs, r->mic, r->eco, r->light);
+        debug_log("TX%lu split %u cc %u ts %u scan %u dual %u ta %u aprs %u mic %u eco %u light %u",
+                  (unsigned long)r->number, r->split, r->cc, r->slot, r->scan, r->dual, r->ta, r->aprs, r->mic, r->eco,
+                  r->light);
     } else {
         uint32_t n = (line_at - LINES) / 3; // 0: before the PTT
         const row_t *w = &r->row[row_place((n < ROWS_HEAD) ? n : (n + r->rows - kept))];

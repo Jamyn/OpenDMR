@@ -77,6 +77,9 @@ static void RAM_CODE timed(int irq)
     handlers[irq]();
     uint32_t took = diag575_counts() - start;
 
+    if ((int32_t)took < 0) { // the 1 ms timer's interrupt pending for over half its period
+        return;
+    }
     diag575_irq_of[irq] += took;
     diag575_irq_all += took;
 }

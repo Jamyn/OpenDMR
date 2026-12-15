@@ -64,7 +64,8 @@
 #define ROW_US    1000000u
 #define SHOWN_MIN 5 // 1/1000: less is left out
 #define STALL_MS  300
-#define LINES     4 // of a record before its rows
+#define TAIL_MS   1500 // the release taken to the end
+#define LINES     4    // of a record before its rows
 
 typedef struct {
     uint32_t at_ms; // its end
@@ -79,6 +80,7 @@ typedef struct {
     uint32_t wakes, wakes_failed, underruns, enc_us, frames, drops;
     uint32_t wait_from_ms, wait_max; // the UI task's first wait over STALL_MS, its longest
     uint8_t repeater, cable, gps, fix, soft;
+    char clock[8]; // at the PTT
     uint8_t cc, slot, scan, dual, ta, aprs, mic, eco, light;
     uint32_t rows; // closed so far: row[ROWS_HEAD ..] as a ring
     row_t row[ROWS];
@@ -316,6 +318,7 @@ static void begin(uint32_t now_ms)
     r->row[0] = before;
     r->rows = 1;
     settings_keep(r);
+    (void)datetime_format_local_time(r->clock, sizeof(r->clock));
     wakes_was = dmr_soft_rmo_stats[0];
     failed_was = dmr_soft_rmo_stats[2];
     drops_was = ui_post_drops;
@@ -336,6 +339,7 @@ static void end(uint32_t now_ms)
     r->taken_ms = released_ms;
     r->drops = ui_post_drops - drops_was;
     r->soft = begun;
+    rmo_now = false;
     begun = false; // not in begin(): diag575_begin() can come before it
     r->repeater = rmo_now;
     r->wakes = dmr_soft_rmo_stats[0] - wakes_was;
@@ -365,12 +369,14 @@ static void write_line(void)
 
     if (line_at == 0) {
         long wait = since(r->seen_ms, r->taken_ms);
-        char clock[8] = "?";
+        long tail = since(r->taken_ms, r->end_ms);
+        const char *verdict = ((wait < 0) || (tail < 0)) ? "NO-RELEASE" : "ok";
 
-        (void)datetime_format_local_time(clock, sizeof(clock));
+        verdict = (tail > TAIL_MS) ? "LATE-END" : verdict;
+        verdict = (wait > STALL_MS) ? "STALL" : verdict;
         debug_log("TX%lu %s %s held %ld release_wait %ld queue_full %ld end %ld rx_ago %ld", (unsigned long)r->number,
-                  clock, (wait > STALL_MS) ? "STALL" : "ok", since(r->begin_ms, r->seen_ms), wait,
-                  since(r->seen_ms, r->posted_ms), since(r->taken_ms, r->end_ms), since(r->last_rx_ms, r->begin_ms));
+                  r->clock, verdict, since(r->begin_ms, r->seen_ms), wait, since(r->seen_ms, r->posted_ms),
+                  since(r->taken_ms, r->end_ms), since(r->last_rx_ms, r->begin_ms));
     } else if (line_at == 1) {
         debug_log("TX%lu soft %u rpt %u wake %lu/%lu cable %u gps %u/%u frames %lu enc_us %lu underruns %lu",
                   (unsigned long)r->number, r->soft, r->repeater, (unsigned long)r->wakes,

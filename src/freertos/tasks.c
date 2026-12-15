@@ -5242,7 +5242,7 @@ BaseType_t xTaskIncrementTick( void )
                  * overflows.  The guard against negative values is to protect
                  * against suspect run time stat counter implementations - which
                  * are provided by the application, not the kernel. */
-                if( ulTotalRunTime[ 0 ] > ulTaskSwitchedInTime[ 0 ] )
+                if( ( int32_t ) ( ulTotalRunTime[ 0 ] - ulTaskSwitchedInTime[ 0 ] ) > 0 ) /* diag575: the counter wraps */
                 {
                     pxCurrentTCB->ulRunTimeCounter += ( ulTotalRunTime[ 0 ] - ulTaskSwitchedInTime[ 0 ] );
                 }

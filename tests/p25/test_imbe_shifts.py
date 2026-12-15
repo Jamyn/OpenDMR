@@ -1,6 +1,7 @@
 """The p25 submodule's IMBE codec built without -fno-sanitize=shift-base (tests/p25/imbe_shift_test.c): its
-fixed-point scaling must not shift negative values left, which C11 leaves undefined. The encode scenario reaches
-every such site in the analysis, quantizer and decoder; decode reaches the decoder's on random parameter frames."""
+fixed-point scaling must not shift negative values left, which C11 leaves undefined. On p25-core a74450d the encode
+scenario reaches 16 such lines in the analysis, quantizer and decoder, and decode the decoder's 4, on random parameter
+frames. Other inputs may reach lines these do not."""
 import pytest
 
 from testlib import ROOT, need_path

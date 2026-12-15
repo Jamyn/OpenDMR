@@ -15,9 +15,9 @@ PROG = CProgram('p25_cli_lc', sources=('tests/p25/p25_cli_lc_test.c', 'p25/c/p25
 
 # va3bpf/p25-core: the fix is Jamyn/p25-core fix/cli-lc-format; move to fixed() when it merges
 BUGS = (
-    fault('other', "va3bpf/p25-core c/test/p25_cli.c: a channel update, another maker's or an encrypted link control is "
-          "printed as a call, with a talkgroup and a source it doesn't have",
-          "messages printed with a talkgroup, unit or source they don't have, of 6: is 6, expected 0"),
+    fault('other', "va3bpf/p25-core c/test/p25_cli.c: a link control that isn't a call, is encrypted or isn't decoded "
+          "is printed as a call, with a talkgroup and a source it doesn't have",
+          "messages printed with a talkgroup, unit or source they don't have, of 11: is 11, expected 0"),
 )
 
 

@@ -61,6 +61,9 @@ FAULTS = (
           "takeover: the second call's voice played once the first is over",
           "takeover: the second call's caller shown",
           "takeover: each call's playback and beeps begun and ended"),
+    fault('tx_encoder_priority', 'dmr_soft.c soft_transmit() encodes at its task\'s priority (3), above the UI\'s (2): '
+                                 'with the CPU full the PTT\'s release waits for seconds, still transmitting (#575)',
+          "encoder priority: encoded at 3, above the UI's 2"),
 )
 
 

@@ -86,6 +86,25 @@ uint32_t systime_get_us(void)
     return now_ms * 1000u;
 }
 
+// the running task's priority: the receivers' task (afrx.c: 3), above the UI's (ui.c: 2)
+#define AFRX_PRIORITY 3
+#define UI_PRIORITY   2
+static UBaseType_t task_priority = AFRX_PRIORITY;
+static UBaseType_t encode_priority_max; // the highest a frame was encoded at
+static UBaseType_t key_priority;        // at afrx_fifo_key()
+
+UBaseType_t uxTaskPriorityGet(const TaskHandle_t task)
+{
+    (void)task;
+    return task_priority;
+}
+
+void vTaskPrioritySet(TaskHandle_t task, UBaseType_t priority)
+{
+    (void)task;
+    task_priority = priority;
+}
+
 // the settings, the channel
 settings_t settings;
 volatile int settingsUsbMode = USB_MODE_CPS;
@@ -290,6 +309,9 @@ void vocoderDecodeFrame(const uint8_t *in9, int16_t *pcm)
 void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
 {
     (void)pcm;
+    if (task_priority > encode_priority_max) {
+        encode_priority_max = task_priority;
+    }
     if (n_encoded == underrun_at) {
         p25_phy_tx_underrun++;
     }
@@ -522,6 +544,7 @@ bool afrx_fifo_key(bool low_power)
 {
     (void)low_power;
     keys++;
+    key_priority = task_priority;
     return key_ok;
 }
 
@@ -1554,6 +1577,23 @@ static void tx_direct(void)
     }
 }
 
+// the encoder takes nearly all of the CPU: not above the UI's priority, or the PTT's release waits (#575). The keying
+// and the rest of the transmission at the task's own
+static void tx_encoder_priority(void)
+{
+    tx_start();
+    ptt_frames = 40;
+    encode_priority_max = 0;
+    ops->transmit();
+    CHECK(n_encoded == 40, "encoder priority: %d frames encoded, expected 40", n_encoded);
+    CHECK(encode_priority_max <= UI_PRIORITY, "encoder priority: encoded at %u, above the UI's %u",
+          (unsigned)encode_priority_max, (unsigned)UI_PRIORITY);
+    CHECK(key_priority == AFRX_PRIORITY, "encoder priority: keyed at %u, expected %u", (unsigned)key_priority,
+          (unsigned)AFRX_PRIORITY);
+    CHECK(task_priority == AFRX_PRIORITY, "encoder priority: %u after the transmission, expected %u",
+          (unsigned)task_priority, (unsigned)AFRX_PRIORITY);
+}
+
 // a private call (FLCO 3), with the GPS Info LC in every other superframe (TA Tx APRS, a position known), the FIFO
 // slow to empty at first, an underrun in the middle: one empty block more, the bursts in their timeslot again
 static void tx_private_gps(void)
@@ -1952,6 +1992,7 @@ int main(int argc, char **argv)
         {"rx_lrrp", rx_lrrp},
         {"rx_data_refused", rx_data_refused},
         {"tx_direct", tx_direct},
+        {"tx_encoder_priority", tx_encoder_priority},
         {"tx_private_gps", tx_private_gps},
         {"tx_key_fails", tx_key_fails},
         {"tx_engine", tx_engine},

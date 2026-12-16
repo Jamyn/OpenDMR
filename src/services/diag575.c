@@ -387,7 +387,7 @@ static void write_line(void)
                   (unsigned long)r->wakes_failed, r->cable, r->gps, r->fix, (unsigned long)r->frames,
                   (unsigned long)(r->frames ? (r->enc_us / r->frames) : 0), (unsigned long)r->underruns);
     } else if (line_at == 2) {
-        debug_log("TX%lu ui_longest %lu ui_first %ld drops %lu rows %lu", (unsigned long)r->number,
+        debug_log("TX%lu ui_longest %lu ui_first %ld drops %lu rows %lu prio_fix 1", (unsigned long)r->number,
                   (unsigned long)r->wait_max, since(r->begin_ms, r->wait_from_ms), (unsigned long)r->drops,
                   (unsigned long)r->rows);
     } else if (line_at == 3) {

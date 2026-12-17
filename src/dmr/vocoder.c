@@ -172,12 +172,13 @@ void vocoderDecodeFrameDstar(const uint8_t *in9, int16_t *pcm)
 volatile uint32_t vocoder_tx_test;
 static uint32_t enc_logged; // frames of this transmission in the delay log (p25_radio.c)
 
-void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
+bool vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
 {
+    static const uint8_t silence[9] = {0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B};
     if (vocoder_tx_test) {
         static const uint8_t tone[9] = {0xCE, 0xA8, 0xFE, 0x83, 0xAC, 0xC4, 0x58, 0x20, 0x0A};
         memcpy(out9, tone, 9);
-        return;
+        return true;
     }
     if (!encoder_ready || encoder.dstar) {
         ambe_enc_init(&encoder);
@@ -185,11 +186,15 @@ void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
         enc_logged = 0;
     }
     uint32_t t0 = systime_get_us();
-    ambe_enc_frame(&encoder, pcm, out9);
+    bool have = ambe_enc_frame(&encoder, pcm, out9) != 0;
+    if (!have) {
+        memcpy(out9, silence, 9); // the callers send out9 as it is: else the last transmission's frame
+    }
     if (enc_logged < 12) {
         enc_logged++;
         p25_ev_log(39, (uint16_t)((systime_get_us() - t0) / 100)); // the delay log: a frame encoded (0.1 ms)
     }
+    return have;
 }
 
 bool vocoderEncodeFrameDstar(const int16_t *pcm, uint8_t *out9)
